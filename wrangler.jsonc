@@ -1,0 +1,10 @@
+// Cloudflare Workers Builds ayarı: oyun statik dosya olarak public/ klasöründen yayınlanır.
+// "name", Cloudflare'deki Worker adıyla (ai-game) aynı olmalı.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "ai-game",
+  "compatibility_date": "2025-09-01",
+  "assets": {
+    "directory": "./public"
+  }
+}
