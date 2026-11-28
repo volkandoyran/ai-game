@@ -24,8 +24,30 @@ Workflow kendi yazma iznini dosya içinde tanımlar; *Workflow permissions* ayar
 - **Değişiklik:** Aynı issue'ya yorum yaz: *"Lazerler daha hızlı gitsin, dokunmatik butonlar büyüsün"*
 - Sadece repo sahibinin açtığı issue'lar ve yazdığı yorumlar tetikler (başkaları API bütçeni harcayamaz).
 
+## Şu anki oyun: Holding Başkanı
+
+`public/index.html` tek dosyalık bir holding yönetim oyunu (issue #1):
+
+- 150 Bin ₺ ile başla; Büfe, Kafe, Market, Restoran, Butik, Oto Galeri, Lojistik, Teknoloji ve Enerji sektörlerine **istediğin sırayla** gir.
+- Her sektörde 8 şubeye kadar aç, şubeleri 5 seviyeye kadar yükselt, reklam kampanyası yap.
+- **Otomasyon isteğe bağlı:** her şubede *Otomatik stok* (stok sorumlusu), *Otomatik fiyat* ve *Otomatik kadro* (müdür) anahtarları var; sektör direktörü açılırsa şube açma/yükseltmeyi o yapar. Hepsi kapalıyken her şeyi elle yönetirsin. Ayarlar sekmesinden yeni şubeler için varsayılanlar ve toplu aç/kapat var.
+- 10 gün üst üste borçta kalırsan banka güveni (❤) gider; üçü giderse iflas. 1 milyar ₺ net değerde Holding Başkanı olursun.
+- Oyun tarayıcıda otomatik kaydedilir. Hız: duraklat / 1x / 3x / 10x (klavye: Boşluk, 1, 2, 3; M ses).
+
+## Testler
+
+Tarayıcı testleri Playwright ile çalışır (oyunun kendisi hiçbir paket kullanmaz):
+
+```bash
+npm i -g playwright && npx playwright install chromium   # bir kez
+node tests/game.test.cjs
+```
+
+Testler oyunu gerçek Chromium'da açar; stok, fiyat ve kadro otomasyonunu, direktörü, iflas ve kazanma ekranlarını, kaydı, telefon ekranında taşmayı ve bot simülasyonuyla ekonomi dengesini kontrol eder.
+
 ## Dosyalar
 
 - `.github/workflows/build-game.yml` — tetikleyici ve commit/yorum adımları
 - `scripts/orchestrator.mjs` — Gemini ↔ Claude köprüsü (harici paket yok, Node 20)
 - `public/index.html` — yayınlanan oyun
+- `tests/game.test.cjs` — oyunun tarayıcı testleri
