@@ -5,7 +5,11 @@ import path from 'node:path';
 
 const GEMINI_KEY = process.env.GEMINI_API_KEY;
 const CLAUDE_KEY = process.env.ANTHROPIC_API_KEY;
-const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-4-argon';
+// Sırayla denenir: ilki kota/erişim hatası verirse sonrakine geçilir.
+// Ücretsiz Gemini katmanında Pro modellerin kotası 0 olabilir; Flash genelde açıktır.
+const GEMINI_MODELS = [...new Set([process.env.GEMINI_MODEL, 'gemini-4-argon', 'gemini-3.8-flash'].filter(Boolean))];
+let geminiModel = null; // çalıştığı görülen model
+let geminiDown = !process.env.GEMINI_API_KEY; // hiçbiri çalışmazsa Gemini adımları atlanır
 const CLAUDE_MODEL = process.env.CLAUDE_MODEL || 'claude-sonnet-5-5';
 const CLAUDE_MAX_TOKENS = 32000;
 
@@ -26,13 +30,31 @@ const currentCode = hasGame
   ? existing
   : 'Henüz kod yok. Sıfırdan mobil ve masaüstü uyumlu tek dosya HTML5 Canvas oyunu oluşturulacak.';
 
-if (!GEMINI_KEY) throw new Error('GEMINI_API_KEY secret tanımlı değil.');
 if (!CLAUDE_KEY) throw new Error('ANTHROPIC_API_KEY secret tanımlı değil.');
+if (!GEMINI_KEY) console.warn('GEMINI_API_KEY yok; Gemini adımları atlanacak, Claude tek başına çalışacak.');
 
 // ---------- GEMINI ----------
+// Gemini isteğe bağlı bir yardımcı: kullanılamazsa null döner, boru hattı Claude ile devam eder.
 async function askGemini(prompt) {
+  if (geminiDown) return null;
+  const candidates = geminiModel ? [geminiModel] : GEMINI_MODELS;
+  for (const model of candidates) {
+    try {
+      const text = await callGemini(model, prompt);
+      geminiModel = model;
+      return text;
+    } catch (err) {
+      console.warn(`Gemini (${model}) kullanılamadı: ${String(err.message).slice(0, 300)}`);
+    }
+  }
+  geminiDown = true;
+  console.warn('Hiçbir Gemini modeli çalışmadı; bu çalıştırmada Gemini adımları atlanıyor.');
+  return null;
+}
+
+async function callGemini(model, prompt) {
   const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
       method: 'POST',
       headers: {
@@ -123,8 +145,24 @@ const CLAUDE_SYSTEM =
   'Markdown kod bloğu (```html) veya açıklama ekleme; doğrudan <!DOCTYPE html> ile başla ve </html> ile bitir. ' +
   'Harici dosya, CDN veya kütüphane kullanma.';
 
+const GAME_RULES = `Kurallar:
+- Oyun tek bir self-contained HTML dosyasında çalışmalı (harici resim/ses dosyası yok; tüm grafikler Canvas çizimi, sesler prosedürel Web Audio API).
+- Hem dokunmatik ekran (mobil butonlar/sürükleme) hem klavye desteklemeli; ekran boyutuna uyum sağlamalı.
+- Skor, can, başlatma ekranı ve Game Over / Yeniden Oyna akışı eksiksiz olmalı.`;
+
+const qaPrompt = (code) => `
+Aşağıdaki HTML5 oyun kodunu syntax hatası, eksik kapanış etiketi veya oyunun çalışmasını engelleyecek bariz bir bug açısından kontrol et.
+Sorun yoksa sadece "ONAYLANDI" yaz. Kritik bir hata varsa "HATA:" ile başlayıp kısaca açıkla.
+
+${code}
+`;
+
 async function run() {
-  console.log(`Modeller: Gemini=${GEMINI_MODEL}, Claude=${CLAUDE_MODEL}`);
+  console.log(`Modeller: Gemini=${GEMINI_MODELS.join(' → ')}, Claude=${CLAUDE_MODEL}`);
+  const updateNote = hasGame
+    ? 'Bu bir GÜNCELLEME: mevcut oyunu koru, sadece istenen değişiklikleri ve gerekli düzeltmeleri uygula.'
+    : '';
+
   console.log('1/3 Gemini oyun tasarım planını hazırlıyor...');
   const designSpec = await askGemini(`
 Sen kıdemli bir 2D oyun tasarımcısı ve teknik mimarsın.
@@ -139,32 +177,24 @@ ${currentCode}
 \`\`\`
 
 Görevin: Claude'un doğrudan eksiksiz HTML5/Canvas/JS koduna dökebileceği net, hatasız bir teknik spesifikasyon yazmak.
-${hasGame ? 'Bu bir GÜNCELLEME: mevcut oyunu koru, sadece istenen değişiklikleri ve gerekli düzeltmeleri tarif et.' : ''}
-Kurallar:
-- Oyun tek bir self-contained HTML dosyasında çalışmalı (harici resim/ses dosyası yok; tüm grafikler Canvas çizimi, sesler prosedürel Web Audio API).
-- Hem dokunmatik ekran (mobil butonlar/sürükleme) hem klavye desteklemeli; ekran boyutuna uyum sağlamalı.
-- Skor, can, başlatma ekranı ve Game Over / Yeniden Oyna akışı eksiksiz olmalı.
+${updateNote}
+${GAME_RULES}
 Sadece teknik tasarım planını yaz.
 `);
 
-  console.log('2/3 Claude oyunu kodluyor...');
-  let html = extractHtml(
-    await askClaude(CLAUDE_SYSTEM, `Teknik Tasarım Planı:\n${designSpec}\n\nMevcut Kod:\n${currentCode}`)
-  );
+  console.log(designSpec ? '2/3 Claude oyunu kodluyor...' : '2/3 Gemini yok; Claude tasarlayıp kodluyor...');
+  const claudePrompt = designSpec
+    ? `Teknik Tasarım Planı:\n${designSpec}\n\nMevcut Kod:\n${currentCode}`
+    : `Kullanıcı isteği:\n"""\n${task}\n"""\n\nÖnce kısaca kafanda tasarla, sonra oyunu yaz.\n${updateNote}\n${GAME_RULES}\n\nMevcut Kod:\n${currentCode}`;
+  let html = extractHtml(await askClaude(CLAUDE_SYSTEM, claudePrompt));
   validateHtml(html);
 
   console.log('3/3 Gemini son kalite kontrolü yapıyor...');
-  const qaPrompt = (code) => `
-Aşağıdaki HTML5 oyun kodunu syntax hatası, eksik kapanış etiketi veya oyunun çalışmasını engelleyecek bariz bir bug açısından kontrol et.
-Sorun yoksa sadece "ONAYLANDI" yaz. Kritik bir hata varsa "HATA:" ile başlayıp kısaca açıkla.
-
-${code}
-`;
-  let qaVerdict = (await askGemini(qaPrompt(html))).trim();
-  console.log('QA Sonucu:', qaVerdict);
+  let qaVerdict = (await askGemini(qaPrompt(html)))?.trim() ?? null;
+  console.log('QA Sonucu:', qaVerdict ?? 'atlandı (Gemini yok)');
 
   let fixed = false;
-  if (!/ONAYLANDI/i.test(qaVerdict)) {
+  if (qaVerdict && !/ONAYLANDI/i.test(qaVerdict)) {
     console.log('QA hata buldu, Claude düzeltme turu yapıyor...');
     html = extractHtml(
       await askClaude(
@@ -173,7 +203,7 @@ ${code}
       )
     );
     validateHtml(html);
-    qaVerdict = (await askGemini(qaPrompt(html))).trim();
+    qaVerdict = (await askGemini(qaPrompt(html)))?.trim() ?? qaVerdict;
     console.log('2. QA Sonucu:', qaVerdict);
     fixed = true;
   }
@@ -184,10 +214,13 @@ ${code}
 
   if (process.env.SUMMARY_FILE) {
     const link = process.env.PAGES_URL ? `\n\n🎮 Oyna: ${process.env.PAGES_URL}` : '';
-    const qaOk = /ONAYLANDI/i.test(qaVerdict);
+    const team = geminiModel ? `${CLAUDE_MODEL} + ${geminiModel}` : `${CLAUDE_MODEL}, Gemini kullanılamadı`;
+    const qaLine = !qaVerdict
+      ? 'atlandı (Gemini kullanılamadı)'
+      : /ONAYLANDI/i.test(qaVerdict) ? 'ONAYLANDI' : qaVerdict.slice(0, 800);
     const summary =
-      `✅ Oyun güncellendi (${CLAUDE_MODEL} + ${GEMINI_MODEL}).${link}\n\n` +
-      `**Kalite kontrol:** ${qaOk ? 'ONAYLANDI' : qaVerdict.slice(0, 800)}` +
+      `✅ Oyun güncellendi (${team}).${link}\n\n` +
+      `**Kalite kontrol:** ${qaLine}` +
       (fixed ? '\n\n_İlk sürümde hata bulundu, otomatik bir düzeltme turu yapıldı._' : '') +
       `\n\nDeğişiklik istemek için bu issue'ya yorum yazman yeterli.`;
     fs.writeFileSync(process.env.SUMMARY_FILE, summary, 'utf8');

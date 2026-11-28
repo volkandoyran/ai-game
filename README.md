@@ -13,7 +13,7 @@ Telefondan bir **Issue** açarsın → GitHub Actions uyanır → **Gemini** oyu
    - Build output directory: `public`
 3. **(İsteğe bağlı) Variables:** aynı sayfada *Variables* sekmesi
    - `PAGES_URL` — örn. `https://ai-game.pages.dev` (bot issue yorumuna oyun linkini ekler)
-   - `GEMINI_MODEL` — varsayılan `gemini-4-argon`
+   - `GEMINI_MODEL` — önce bu denenir; sonra `gemini-4-argon`, sonra `gemini-3.8-flash`. Hiçbiri çalışmazsa Claude tek başına devam eder (ücretsiz Gemini katmanında Pro kotası 0 olabilir)
    - `CLAUDE_MODEL` — varsayılan `claude-sonnet-5-5`
 
 Workflow kendi yazma iznini dosya içinde tanımlar; *Workflow permissions* ayarını değiştirmen gerekmez.
