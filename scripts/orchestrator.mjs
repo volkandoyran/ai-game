@@ -1,0 +1,200 @@
+// Gemini (tasarımcı + QA) ile Claude'u (geliştirici) konuşturan köprü script.
+// Harici paket gerektirmez; Node 20'nin yerleşik fetch'ini kullanır.
+import fs from 'node:fs';
+import path from 'node:path';
+
+const GEMINI_KEY = process.env.GEMINI_API_KEY;
+const CLAUDE_KEY = process.env.ANTHROPIC_API_KEY;
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-4-argon';
+const CLAUDE_MODEL = process.env.CLAUDE_MODEL || 'claude-sonnet-5-5';
+const CLAUDE_MAX_TOKENS = 32000;
+
+const issueTitle = process.env.ISSUE_TITLE || '';
+const issueBody = process.env.ISSUE_BODY || '';
+const commentBody = process.env.COMMENT_BODY || '';
+
+// Yeni issue ise başlık + açıklama; yorum ise orijinal görev bağlam olarak, yorum asıl istek olarak gider.
+const task = commentBody
+  ? `Orijinal görev: ${issueTitle}\n${issueBody}\n\nYeni değişiklik isteği:\n${commentBody}`.trim()
+  : `${issueTitle}\n${issueBody}`.trim();
+
+const gamePath = path.join('public', 'index.html');
+const PLACEHOLDER_MARK = 'AI-GAME-STUDIO-PLACEHOLDER';
+const existing = fs.existsSync(gamePath) ? fs.readFileSync(gamePath, 'utf8') : '';
+const hasGame = existing && !existing.includes(PLACEHOLDER_MARK);
+const currentCode = hasGame
+  ? existing
+  : 'Henüz kod yok. Sıfırdan mobil ve masaüstü uyumlu tek dosya HTML5 Canvas oyunu oluşturulacak.';
+
+if (!GEMINI_KEY) throw new Error('GEMINI_API_KEY secret tanımlı değil.');
+if (!CLAUDE_KEY) throw new Error('ANTHROPIC_API_KEY secret tanımlı değil.');
+
+// ---------- GEMINI ----------
+async function askGemini(prompt) {
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': GEMINI_KEY, // anahtar URL'de değil, hata loglarına sızmaz
+      },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }] }),
+    }
+  );
+  const data = await res.json();
+  if (!res.ok) throw new Error(`Gemini Hatası (${res.status}): ${JSON.stringify(data.error || data)}`);
+  const parts = data.candidates?.[0]?.content?.parts || [];
+  // "Düşünme" parçalarını atla, sadece cevap metnini birleştir
+  const text = parts.filter((p) => !p.thought && p.text).map((p) => p.text).join('');
+  if (!text) throw new Error(`Gemini boş yanıt döndü: ${JSON.stringify(data).slice(0, 500)}`);
+  return text;
+}
+
+// ---------- CLAUDE (streaming: uzun oyun kodlarında zaman aşımı olmasın) ----------
+async function askClaude(systemPrompt, userPrompt) {
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'x-api-key': CLAUDE_KEY,
+      'anthropic-version': '2023-06-01',
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: CLAUDE_MODEL,
+      max_tokens: CLAUDE_MAX_TOKENS,
+      stream: true,
+      system: systemPrompt,
+      messages: [{ role: 'user', content: userPrompt }],
+    }),
+  });
+  if (!res.ok) throw new Error(`Claude Hatası (${res.status}): ${await res.text()}`);
+
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let text = '';
+  let stopReason = null;
+
+  for await (const chunk of res.body) {
+    buffer += decoder.decode(chunk, { stream: true });
+    let idx;
+    while ((idx = buffer.indexOf('\n\n')) !== -1) {
+      const rawEvent = buffer.slice(0, idx);
+      buffer = buffer.slice(idx + 2);
+      const dataLine = rawEvent.split('\n').find((l) => l.startsWith('data:'));
+      if (!dataLine) continue;
+      const evt = JSON.parse(dataLine.slice(5).trim());
+      if (evt.type === 'content_block_delta' && evt.delta?.type === 'text_delta') {
+        text += evt.delta.text;
+      } else if (evt.type === 'message_delta' && evt.delta?.stop_reason) {
+        stopReason = evt.delta.stop_reason;
+      } else if (evt.type === 'error') {
+        throw new Error(`Claude stream hatası: ${JSON.stringify(evt.error)}`);
+      }
+    }
+  }
+
+  if (stopReason === 'max_tokens') {
+    throw new Error(`Claude çıktısı ${CLAUDE_MAX_TOKENS} token sınırında kesildi; oyun yarım kalırdı, kaydedilmedi.`);
+  }
+  return text;
+}
+
+function extractHtml(raw) {
+  let html = raw.trim();
+  const fenced = html.match(/```(?:html)?\s*([\s\S]*?)```/i);
+  if (fenced && !html.toLowerCase().startsWith('<!doctype')) html = fenced[1].trim();
+  const start = html.search(/<!doctype html|<html/i);
+  if (start > 0) html = html.slice(start);
+  const end = html.toLowerCase().lastIndexOf('</html>');
+  if (end !== -1) html = html.slice(0, end + '</html>'.length);
+  return html;
+}
+
+function validateHtml(html) {
+  const lower = html.toLowerCase();
+  if (!lower.includes('<html') || !lower.includes('</html>')) {
+    throw new Error('Claude geçerli/eksiksiz bir HTML çıktısı üretmedi.');
+  }
+}
+
+const CLAUDE_SYSTEM =
+  'Sen uzman bir HTML5 Canvas oyun geliştiricisisin. Yanıt olarak SADECE geçerli, eksiksiz, tek dosya HTML kodu döndür. ' +
+  'Markdown kod bloğu (```html) veya açıklama ekleme; doğrudan <!DOCTYPE html> ile başla ve </html> ile bitir. ' +
+  'Harici dosya, CDN veya kütüphane kullanma.';
+
+async function run() {
+  console.log(`Modeller: Gemini=${GEMINI_MODEL}, Claude=${CLAUDE_MODEL}`);
+  console.log('1/3 Gemini oyun tasarım planını hazırlıyor...');
+  const designSpec = await askGemini(`
+Sen kıdemli bir 2D oyun tasarımcısı ve teknik mimarsın.
+Kullanıcı isteği:
+"""
+${task}
+"""
+
+Mevcut oyun kodu:
+\`\`\`html
+${currentCode}
+\`\`\`
+
+Görevin: Claude'un doğrudan eksiksiz HTML5/Canvas/JS koduna dökebileceği net, hatasız bir teknik spesifikasyon yazmak.
+${hasGame ? 'Bu bir GÜNCELLEME: mevcut oyunu koru, sadece istenen değişiklikleri ve gerekli düzeltmeleri tarif et.' : ''}
+Kurallar:
+- Oyun tek bir self-contained HTML dosyasında çalışmalı (harici resim/ses dosyası yok; tüm grafikler Canvas çizimi, sesler prosedürel Web Audio API).
+- Hem dokunmatik ekran (mobil butonlar/sürükleme) hem klavye desteklemeli; ekran boyutuna uyum sağlamalı.
+- Skor, can, başlatma ekranı ve Game Over / Yeniden Oyna akışı eksiksiz olmalı.
+Sadece teknik tasarım planını yaz.
+`);
+
+  console.log('2/3 Claude oyunu kodluyor...');
+  let html = extractHtml(
+    await askClaude(CLAUDE_SYSTEM, `Teknik Tasarım Planı:\n${designSpec}\n\nMevcut Kod:\n${currentCode}`)
+  );
+  validateHtml(html);
+
+  console.log('3/3 Gemini son kalite kontrolü yapıyor...');
+  const qaPrompt = (code) => `
+Aşağıdaki HTML5 oyun kodunu syntax hatası, eksik kapanış etiketi veya oyunun çalışmasını engelleyecek bariz bir bug açısından kontrol et.
+Sorun yoksa sadece "ONAYLANDI" yaz. Kritik bir hata varsa "HATA:" ile başlayıp kısaca açıkla.
+
+${code}
+`;
+  let qaVerdict = (await askGemini(qaPrompt(html))).trim();
+  console.log('QA Sonucu:', qaVerdict);
+
+  let fixed = false;
+  if (!/ONAYLANDI/i.test(qaVerdict)) {
+    console.log('QA hata buldu, Claude düzeltme turu yapıyor...');
+    html = extractHtml(
+      await askClaude(
+        CLAUDE_SYSTEM,
+        `Kalite kontrol şu sorunu buldu:\n${qaVerdict}\n\nSorunu düzelt ve kodun tamamını döndür.\n\nKod:\n${html}`
+      )
+    );
+    validateHtml(html);
+    qaVerdict = (await askGemini(qaPrompt(html))).trim();
+    console.log('2. QA Sonucu:', qaVerdict);
+    fixed = true;
+  }
+
+  fs.mkdirSync('public', { recursive: true });
+  fs.writeFileSync(gamePath, html, 'utf8');
+  console.log('Oyun başarıyla public/index.html olarak kaydedildi!');
+
+  if (process.env.SUMMARY_FILE) {
+    const link = process.env.PAGES_URL ? `\n\n🎮 Oyna: ${process.env.PAGES_URL}` : '';
+    const qaOk = /ONAYLANDI/i.test(qaVerdict);
+    const summary =
+      `✅ Oyun güncellendi (${CLAUDE_MODEL} + ${GEMINI_MODEL}).${link}\n\n` +
+      `**Kalite kontrol:** ${qaOk ? 'ONAYLANDI' : qaVerdict.slice(0, 800)}` +
+      (fixed ? '\n\n_İlk sürümde hata bulundu, otomatik bir düzeltme turu yapıldı._' : '') +
+      `\n\nDeğişiklik istemek için bu issue'ya yorum yazman yeterli.`;
+    fs.writeFileSync(process.env.SUMMARY_FILE, summary, 'utf8');
+  }
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

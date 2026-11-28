@@ -1,0 +1,79 @@
+name: Autonomous AI Game Studio
+
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+
+# Workflow'un kendi token'ına gereken izinler (repo ayarına dokunmaya gerek kalmaz)
+permissions:
+  contents: write
+  issues: write
+
+# Aynı anda iki görev gelirse sırayla çalışsın, push çakışmasın
+concurrency:
+  group: ai-game-studio
+  cancel-in-progress: false
+
+jobs:
+  build-game:
+    # Güvenlik ve maliyet kontrolü:
+    # - Issue açılışında: issue'yu açan kişi repo sahibi olmalı
+    # - Yorumda: yorumu yazan kişi repo sahibi olmalı (başkası senin issue'na yorum yazıp API bütçeni yakamaz)
+    # - Pull request yorumları yok sayılır
+    if: >-
+      (github.event_name == 'issues' && github.event.issue.user.login == github.repository_owner) ||
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+       github.event.comment.user.login == github.repository_owner)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run Gemini + Claude Pipeline
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          # İsteğe bağlı: Settings > Secrets and variables > Actions > Variables sekmesinden değiştirilebilir
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
+          PAGES_URL: ${{ vars.PAGES_URL }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          SUMMARY_FILE: ${{ runner.temp }}/summary.md
+        run: node scripts/orchestrator.mjs
+
+      - name: Commit & Push Updated Game
+        run: |
+          git config user.name "AI-Game-Studio"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/index.html
+          if git diff --staged --quiet; then
+            echo "Değişiklik yok."
+            exit 0
+          fi
+          git commit -m "feat: update game from issue #${{ github.event.issue.number }}"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push
+
+      - name: Report result on issue
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue comment "${{ github.event.issue.number }}" --repo "$GITHUB_REPOSITORY" --body-file "${{ runner.temp }}/summary.md"
+
+      - name: Report failure on issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue comment "${{ github.event.issue.number }}" --repo "$GITHUB_REPOSITORY" \
+            --body "❌ Oyun güncellenemedi. Ayrıntılar: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
