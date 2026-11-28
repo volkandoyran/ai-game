@@ -11,7 +11,7 @@ Telefondan bir **Issue** açarsın → GitHub Actions uyanır → **Gemini** oyu
    - Framework preset: `None`
    - Build command: *(boş)*
    - Build output directory: `public`
-   - Repoyu **Workers** olarak bağladıysan (Workers Builds), ayar köküdeki `wrangler.jsonc` dosyasındadır: Worker adı `ai-game`, yayınlanan klasör `public`. Adres `https://ai-game.<hesap-adın>.workers.dev` olur.
+   - Repoyu **Workers** olarak bağladıysan (Workers Builds), ayar kökündeki `wrangler.jsonc` dosyasındadır: Worker adı `ai-game`, yayınlanan klasör `public`. Adres `https://ai-game.<hesap-adın>.workers.dev` olur.
    - Kurulum bitince Cloudflare sana bir adres verir: Workers & Pages → proje → *Visit* / *Deployments*. **Oyunun adresi budur.** `ai-game.pages.dev` adı başka bir hesapta kayıtlı olduğu için Cloudflare projeye genellikle `ai-game-xxxx.pages.dev` gibi ekli bir ad verir; `https://ai-game.pages.dev` başkasının sitesidir, bu repoyu göstermez.
 3. **(İsteğe bağlı) Variables:** aynı sayfada *Variables* sekmesi
    - `PAGES_URL` — Cloudflare'in verdiği kendi adresin, örn. `https://ai-game-xxxx.pages.dev` (bot issue yorumuna oyun linkini ekler)
