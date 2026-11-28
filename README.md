@@ -11,8 +11,9 @@ Telefondan bir **Issue** açarsın → GitHub Actions uyanır → **Gemini** oyu
    - Framework preset: `None`
    - Build command: *(boş)*
    - Build output directory: `public`
+   - Kurulum bitince Cloudflare sana bir adres verir: Workers & Pages → proje → *Visit* / *Deployments*. **Oyunun adresi budur.** `ai-game.pages.dev` adı başka bir hesapta kayıtlı olduğu için Cloudflare projeye genellikle `ai-game-xxxx.pages.dev` gibi ekli bir ad verir; `https://ai-game.pages.dev` başkasının sitesidir, bu repoyu göstermez.
 3. **(İsteğe bağlı) Variables:** aynı sayfada *Variables* sekmesi
-   - `PAGES_URL` — örn. `https://ai-game.pages.dev` (bot issue yorumuna oyun linkini ekler)
+   - `PAGES_URL` — Cloudflare'in verdiği kendi adresin, örn. `https://ai-game-xxxx.pages.dev` (bot issue yorumuna oyun linkini ekler)
    - `GEMINI_MODEL` — önce bu denenir; sonra `gemini-4-argon`, sonra `gemini-3.8-flash`. Hiçbiri çalışmazsa Claude tek başına devam eder (ücretsiz Gemini katmanında Pro kotası 0 olabilir)
    - `CLAUDE_MODEL` — varsayılan `claude-sonnet-5-5`
 
