@@ -30,11 +30,15 @@ Workflow kendi yazma iznini dosya içinde tanımlar; *Workflow permissions* ayar
 
 `public/index.html` tek dosyalık bir holding yönetim oyunu (issue #1):
 
-- 150 Bin ₺ ile başla; Büfe, Kafe, Market, Restoran, Butik, Oto Galeri, Lojistik, Teknoloji ve Enerji sektörlerine **istediğin sırayla** gir.
-- Her sektörde 8 şubeye kadar aç, şubeleri 5 seviyeye kadar yükselt, reklam kampanyası yap.
-- **Otomasyon isteğe bağlı:** her şubede *Otomatik stok* (stok sorumlusu), *Otomatik fiyat* ve *Otomatik kadro* (müdür) anahtarları var; sektör direktörü açılırsa şube açma/yükseltmeyi o yapar. Hepsi kapalıyken her şeyi elle yönetirsin. Ayarlar sekmesinden yeni şubeler için varsayılanlar ve toplu aç/kapat var.
-- 10 gün üst üste borçta kalırsan banka güveni (❤) gider; üçü giderse iflas. 1 milyar ₺ net değerde Holding Başkanı olursun.
-- Oyun tarayıcıda otomatik kaydedilir. Hız: duraklat / 1x / 3x / 10x (klavye: Boşluk, 1, 2, 3; M ses).
+- Mahalle esnafı olarak 150 Bin ₺ ile başla; Büfe, Kafe, Market, Restoran, Butik, Oto Galeri, Lojistik, Teknoloji ve Enerji sektörlerine gir. Her sektörde 8 şubeye kadar aç, şubeleri 5 seviyeye kadar yükselt, reklam kampanyası yap.
+- **Kariyer merdiveni:** Mahalle Esnafı → Semt Tüccarı (500 Bin) → Zincir Patronu (5 Mn) → Sanayici (50 Mn) → Holding Başkanı (1 Mr). Her terfi kutlanır ve yeni sektörlerin, Banka & Kredi'nin, Rakip Satın Alma'nın kilidini açar.
+- **Otomasyon isteğe bağlı:** her şubede *Otomatik stok* (stok sorumlusu), *Otomatik fiyat* ve *Otomatik kadro* (müdür) anahtarları var; sektör direktörü açılırsa şube açma/yükseltmeyi o yapar. Hepsi kapalıyken her şeyi elle yönetirsin.
+- **Karar kartları:** birkaç haftada bir tedarik krizi, belediye denetimi, viral olma, kur şoku, rakip fiyat kırması, grev, vergi denetimi gibi kartlar 2-3 seçenek sunar. Riskli (🎲) seçenekler güveni (❤) ve holding itibarını (⭐) yakabilir. Ayarlar: *Kart gelince duraklat* (varsayılan açık), *Danışman otomatik karar versin* (varsayılan kapalı).
+- **Holding sinerjileri:** sektör kombinasyonları pasif bonus verir (ör. Lojistik + Perakende = tedarik maliyeti −%20, Teknoloji + 2 sektör = tüm şubelerde +%15 müşteri). Holding sekmesinde sinerji ağacı olarak görünür.
+- **Finans:** faizli kredi (30/90/180 gün), 5 gün üst üste ödenmeyen taksit kalp götürür; 30 günde bir %20 kurumlar vergisi (zarar devreder); satılık rakip işletmeleri satın alıp bünyeye katma.
+- **Güven:** 10 gün eksi bakiye, ödenmeyen kredi, riskli kararlar ve çöken itibar kalp götürür; 90 gün sorunsuz yönetim bir kalbi geri getirir. Kalpler biterse iflas.
+- **Prestij:** 1 milyar ₺'de *Global Holding Kur* ile sıfırdan başla, Kurucu Vizyonu (🔮) kazan; başlangıç sermayesi, ucuz yönetici, ekstra kalp, talep, tedarik ve kredi perkleri kalıcıdır (`holding-meta-v1` kaydında).
+- Oyun tarayıcıda otomatik kaydedilir (`holding-save-v1`; eski kayıtlar otomatik taşınır). Hız: duraklat / 1x / 3x / 10x (klavye: Boşluk, 1, 2, 3; M ses). Sesler Web Audio ile sentezlenir, dosya yok.
 
 ## Testler
 
@@ -45,7 +49,7 @@ npm i -g playwright && npx playwright install chromium   # bir kez
 node tests/game.test.cjs
 ```
 
-Testler oyunu gerçek Chromium'da açar; stok, fiyat ve kadro otomasyonunu, direktörü, iflas ve kazanma ekranlarını, kaydı, telefon ekranında taşmayı ve bot simülasyonuyla ekonomi dengesini kontrol eder.
+Testler oyunu gerçek Chromium'da açar; stok, fiyat ve kadro otomasyonunu, direktörü, karar kartlarını, sinerjileri, krediyi, vergiyi, satın almayı, rütbe kilitlerini, prestiji, eski kayıt taşımayı, iflas ve kazanma ekranlarını, telefon ekranında taşmayı ve bot simülasyonuyla ekonomi dengesini kontrol eder.
 
 ## Dosyalar
 
