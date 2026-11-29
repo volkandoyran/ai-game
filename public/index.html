@@ -418,7 +418,7 @@ const rampMul = (st, b) => { const r = SEC[b.sec].ramp; if (!r || b.born == null
 const SEC = Object.fromEntries(SECTORS.map(s => [s.id, s]));
 
 const MAX_BRANCHES = 8, MAX_LEVEL = 5, START_CASH = 150e3, WIN_NW = 1e9, START_HEARTS = 3, DEBT_DAYS_PER_HEART = 10;
-const SAVE_VERSION = 9;
+const SAVE_VERSION = 10;
 
 // ---- kariyer merdiveni: her rütbe yeni sektörlerin ve özelliklerin kilidini açar ----
 const RANKS = [[0, 'Mahalle Esnafı'], [500e3, 'Semt Tüccarı'], [5e6, 'Zincir Patronu'], [50e6, 'Sanayici'], [1e9, 'Holding Başkanı']];
@@ -790,6 +790,8 @@ const TENDER_KINDS = [
 const BID_MIN = -0.05, BID_MAX = 0.4, BID_DEF = 0.15;
 const OVERRUN_MIN = -0.04, OVERRUN_MAX = 0.14;            // kazanınca ortaya çıkan gerçek maliyet sapması
 const TENDER_DEPOSIT = 0.03, TENDER_REP_WIN = 3, TENDER_REP_LOSS = -6;
+// v12: rakip teklifleri U(RIVAL_LO, RIVAL_HI) marj; sözleşme sektör kapasitesinin bir kısmını bağlar (load); hızlı teslim
+const RIVAL_LO = 0.05, RIVAL_HI = 0.4, LOAD_BASE = 0.3, LOAD_MAX = 0.9, FAST_DAYS = 0.75, FAST_LOAD = 1.4, FAST_WIN = 1.1;
 
 // ---- v5: pazarlık ve batık şirket kurtarma ----
 const NEGO_ROUNDS = 3, NEGO_BLOCK_DAYS = 10, NEGO_FLOOR_MIN = 0.02, NEGO_FLOOR_MAX = 0.25, NEGO_MEM_DAYS = 30;
@@ -800,7 +802,7 @@ const SELLERS = {
   inatci: { icon: '🪨', name: 'İnatçı', txt: 'Fiyatından zor iner; sert teklifte hemen kalkar.', floor: 0.7, pm: 1.4 },
 };
 const NEGO_OFFERS = [0.05, 0.1, 0.15, 0.2, 0.25];
-const TURN_DAYS = 60, TURN_OK_DAYS = 5;
+const TURN_DAYS = 75, TURN_OK_DAYS = 10, TURN_POP = 0.75; // v12: sürdürülebilir kurtarma (nakit akışı borcu karşılar, itibar toparlanır)
 
 // ---- v5: sekme kilitleri (kademeli özellik açılımı) ----
 const UNLOCK_FIN_NW = 250e3, UNLOCK_HOLD_NW = 1e6;
@@ -911,6 +913,8 @@ function migrate(s) {
   if (!REG[s.regions.expand]) s.regions.expand = 'mahalle';
   for (const id in s.regions.leaders) if (!REG[id]) delete s.regions.leaders[id];
   s.activeTenders = s.activeTenders.filter(t => SEC[t.sec] && typeof t.bid !== 'string'); s.contracts = s.contracts.filter(c => SEC[c.sec]);
+  for (const t of s.activeTenders) if (!(t.rivals >= 1)) t.rivals = 2; // v12
+  for (const t of s.turnarounds) if (t.loanId === undefined) t.loanId = null;
   if (!s.unlockedTabs) { // eski kayıt: ulaşılmış eşiklerin sekmeleri doğrudan açık gelir (1 Mn ₺ üstü her şey açık)
     const ever = Math.max(s.peak || 0, netWorth(s));
     const hold = ever >= UNLOCK_HOLD_NW || ownedSecs(s).length >= 2;
@@ -1182,16 +1186,21 @@ function tenderTick(st) {
   for (const t of st.activeTenders) {
     if (st.day < t.until) continue;
     if (t.bid != null) {
-      if (rnd(st) < tenderWinP(st, t, t.bid)) {
+      // v12: rakipler teklif verir; en düşük marjı geçmek gerekir, sonra şirketin yeterliliği (itibar, kapasite, kadro, stok, finans) değerlendirilir
+      let low = Infinity; for (let i = 0; i < (t.rivals || 2); i++) low = Math.min(low, RIVAL_LO + rnd(st) * (RIVAL_HI - RIVAL_LO));
+      const qual = rnd(st) < tenderQual(st, t, t.fast);
+      if (t.bid < low && qual) {
         const over = OVERRUN_MIN + rnd(st) * (OVERRUN_MAX - OVERRUN_MIN); // gerçek maliyet ancak iş başlayınca belli olur
-        const total = t.budget * (1 + t.bid), cost = t.budget * (1 + over);
-        st.contracts.push({ id: t.id, name: t.name, sec: t.sec, need: t.need, daily: total / t.days, left: t.days, deposit: t.deposit, cost: cost / t.days, net: 0, margin: t.bid, over, gov: t.gov });
+        const total = t.budget * (1 + t.bid), cost = t.budget * (1 + over), days = Math.max(5, Math.round(t.days * (t.fast ? FAST_DAYS : 1)));
+        const have = st.branches.filter(b => b.sec === t.sec).length;
+        st.contracts.push({ id: t.id, name: t.name, sec: t.sec, need: t.need, daily: total / days, left: days, deposit: t.deposit, cost: cost / days, net: 0, margin: t.bid, over, gov: t.gov,
+          load: tenderLoad(st, t, t.fast), have0: have, late: 0 });
         st.stats.tenders = (st.stats.tenders || 0) + 1; addRep(st, TENDER_REP_WIN);
         log(st, '🏆 İhaleyi kazandın: ' + t.name + ' (marj ' + pct(t.bid) + ')! ' + t.days + ' gün boyunca hakediş, ⭐ +' + TENDER_REP_WIN + (over > t.bid ? '. Dikkat: maliyetler teklifini aşıyor, bu iş zarar ettirecek.' : '.'), over > t.bid ? 'bad' : 'deal');
         pushNews(st, '🏆 ' + t.name + ' ihalesini holdingin kazandı');
       } else {
         st.cash += t.deposit;
-        log(st, '📜 ' + t.name + ' ihalesini rakip kazandı. Teminatın (' + money(t.deposit) + ') iade edildi.', '');
+        log(st, '📜 ' + t.name + ' ihalesini ' + (t.bid >= low ? 'rakip %' + Math.round(low * 100) + ' marjla kazandı' : 'kaybettin: idare yeterliliğini (kapasite, kadro, stok, finans) zayıf buldu') + '. Teminatın (' + money(t.deposit) + ') iade edildi.', '');
       }
     }
   }
@@ -1212,18 +1221,36 @@ function tenderTick(st) {
     const budget = Math.round(Math.max(S.C * 2, rev * (25 + rnd(st) * 30)) / 1000) * 1000;
     const days = 20 + Math.floor(rnd(st) * 21);
     st.activeTenders.push({ id: st.tenderSeq++, name: k.name, gov: !!k.gov, sec, need: 1 + Math.floor(rnd(st) * 4), budget, days,
-      deposit: Math.round(budget * TENDER_DEPOSIT), until: st.day + TENDER_BID_DAYS, bid: null });
+      deposit: Math.round(budget * TENDER_DEPOSIT), until: st.day + TENDER_BID_DAYS, bid: null, rivals: 1 + Math.floor(rnd(st) * 4) });
   }
   log(st, '📜 İhale Masası: 3 yeni ihale açıldı. Teklifler ' + TENDER_BID_DAYS + ' gün içinde kapanıyor.', 'deal');
   pushNews(st, '📜 Devlet ve özel sektör ' + st.activeTenders.length + ' yeni ihaleye çıktı');
 }
 // kazanma şansı: teklif seviyesi × itibar × sektördeki pazar payı (devlet ihalelerinde itibar daha önemli)
-function tenderWinP(st, t, margin) {
-  const base = Math.max(0, Math.min(1, 1.12 - 2.4 * margin));  // %5 marj ≈ %100, %15 ≈ %76, %35 ≈ %28
+// v12: kazanma = rakiplerin hepsinden düşük marj × yeterlilik. Yeterlilik: itibar, pazar payı, boş kapasite, kadro, stok, finans, teslim süresi.
+function tenderBeat(t, margin) { const k = t.rivals || 2; return Math.max(0, Math.min(1, Math.pow((RIVAL_HI - margin) / (RIVAL_HI - RIVAL_LO), k))); }
+function secLoad(st, sec) { let l = 0; for (const c of st.contracts) if (c.sec === sec && c.load) { const have = st.branches.filter(b => b.sec === sec).length; l += c.load * (c.have0 || have) / Math.max(1, have); } return l; }
+function tenderLoad(st, t, fast) { const have = st.branches.filter(b => b.sec === t.sec).length; return Math.min(LOAD_MAX, LOAD_BASE * t.need / Math.max(1, have)) * (fast ? FAST_LOAD : 1); }
+function tenderReady(st, t, fast) {
+  const mine = st.branches.filter(b => b.sec === t.sec);
+  const free = 1 - secLoad(st, t.sec), need = tenderLoad(st, t, fast);
+  const staff = mine.length ? mine.reduce((a, b) => a + b.cashiers / maxCashiers(b), 0) / mine.length : 0;
+  const stock = mine.length ? mine.reduce((a, b) => a + (b.autoStock ? 5 : Math.min(10, stockDaysLeft(b))), 0) / mine.length : 0;
+  const fin = st.cash + creditRoom(st) >= t.budget * 0.2;
+  return {
+    cap: free >= need ? 1 : 0.5, staff: 0.8 + 0.4 * staff, stock: stock >= 3 ? 1.05 : stock >= 1.5 ? 1 : 0.85, fin: fin ? 1.05 : 0.8, fast: fast ? FAST_WIN : 1,
+    free, need, staffR: staff, stockD: stock, finOk: fin,
+  };
+}
+function tenderQual(st, t, fast) {
   const repF = (t.gov ? 0.55 : 0.75) + (t.gov ? 0.9 : 0.5) * st.rep / 100;
   const shF = 0.85 + 0.6 * marketShare(st, t.sec);
   const capF = t.gov && st.branches.some(b => regRule(b.reg) && regRule(b.reg).govTender) ? REG_RULES.ankara.govTender : 1; // v6: Başkent
-  return Math.max(0.03, Math.min(0.97, base * repF * shF * capF));
+  const R = tenderReady(st, t, fast);
+  return Math.max(0.05, Math.min(1, repF * shF * capF * R.cap * R.staff * R.stock * R.fin * R.fast));
+}
+function tenderWinP(st, t, margin, fast) {
+  return Math.max(0.01, Math.min(0.97, tenderBeat(t, margin) * tenderQual(st, t, fast != null ? fast : t.fast)));
 }
 function contractsTick(st) {
   let p = 0;
@@ -1234,7 +1261,9 @@ function contractsTick(st) {
       log(st, '⚠️ ' + c.name + ' sözleşmesi feshedildi: ' + SEC[c.sec].name + ' şube sayın ' + c.need + '\'nin altına düştü. Teminat yandı, ⭐ −8.', 'bad');
       continue;
     }
-    const net = c.daily - c.cost; // hakediş − işin gerçek maliyeti
+    let net = c.daily - c.cost; // hakediş − işin gerçek maliyeti
+    // v12: sektör kapasitesi aşılırsa teslimat gecikir: gecikme cezası hakedişin %30'u, her 10 gecikme gününde ⭐ −1
+    if (secLoad(st, c.sec) > LOAD_MAX + 1e-9) { net -= c.daily * 0.3; c.late = (c.late || 0) + 1; if (c.late % 10 === 0) { addRep(st, -1); log(st, '⏰ ' + c.name + ': kapasite yetmiyor, teslimat gecikiyor (' + c.late + ' gün). Gecikme cezası ve ⭐ −1.', 'bad'); } }
     st.cash += net; p += net; c.net = (c.net || 0) + net;
     if (--c.left <= 0) {
       st.cash += c.deposit;
@@ -1378,14 +1407,15 @@ function simDay(st) {
   // v6: dalgalı tedarik bölgelerinde günün maliyet çarpanı
   st.supplyDay = {};
   for (const id in REG_RULES) { const sp = REG_RULES[id].supply; if (sp) st.supplyDay[id] = sp[0] + rnd(st) * (sp[1] - sp[0]); }
-  const supFloor = Math.min(0, st.cash) - supplierLine(st); // v7: bugün tedarikçi vadesiyle inilebilecek en düşük kasa
+  const supFloor = Math.min(0, st.cash) - supplierLine(st);
+  const loadBySec = {}; for (const c of st.contracts) if (c.load && !loadBySec[c.sec]) loadBySec[c.sec] = secLoad(st, c.sec); // v7: bugün tedarikçi vadesiyle inilebilecek en düşük kasa
   for (const b of st.branches) {
     const s = SEC[b.sec];
     const u = branchUnit(st, b);
     // v11: oyuncu yokken müdürü/direktörü olmayan şube kepenk kapatır: satış ve personel maaşı yok, kira sürer
     const closed = st.offlineSim && !(b.autoPrice || b.autoStaff || st.sectors[b.sec].director);
     const d = closed ? 0 : demandAt(st, b, b.price) * (1 + s.vol * hashNoise(st.seed, st.day, b.id)); // v8: sektöre özgü günlük dalgalanma
-    const cap = capacity(b);
+    const cap = capacity(b) * (1 - Math.min(LOAD_MAX, loadBySec[b.sec] || 0)); // v12: sözleşme işi şube kapasitesini bağlar
     const sold = Math.min(d, cap, b.stock);
     const rev = sold * b.price * leaderMul(st, b); // Pazar Lideri bölgelerde ciro +%15
     b.stock -= sold;
@@ -2137,15 +2167,15 @@ const ACTIONS = {
     log(st, REG[id].icon + ' Yeni şubeler artık ' + REG[id].name + ' pazarında açılacak.', '');
     return true;
   },
-  bidTender(st, id, margin) {
+  bidTender(st, id, margin, fast) {
     const t = st.activeTenders.find(x => x.id === id); if (!t) return 'Bu ihale kapandı.';
     margin = Math.round(+margin * 100) / 100;
     if (!(margin >= BID_MIN && margin <= BID_MAX)) return 'Kâr marjı %' + BID_MIN * 100 + ' ile %' + BID_MAX * 100 + ' arasında olmalı.';
     if (t.bid != null) return 'Bu ihaleye zaten teklif verdin.';
     if (st.branches.filter(b => b.sec === t.sec).length < t.need) return 'Bu ihale için en az ' + t.need + ' ' + SEC[t.sec].name + ' şuben olmalı.';
     if (st.cash < t.deposit) return 'Teminat için ' + money(t.deposit) + ' gerekir.';
-    st.cash -= t.deposit; t.bid = margin;
-    log(st, '📜 ' + t.name + ' ihalesine ' + money(t.budget * (1 + margin)) + ' teklif verdin (marj ' + pct(margin) + ', teminat ' + money(t.deposit) + ').', '');
+    st.cash -= t.deposit; t.bid = margin; t.fast = !!fast;
+    log(st, '📜 ' + t.name + ' ihalesine ' + money(t.budget * (1 + margin)) + ' teklif verdin (marj ' + pct(margin) + (fast ? ', hızlı teslim' : '') + ', teminat ' + money(t.deposit) + ').', '');
     return true;
   },
   // ---- v6: kurul hedefi ve uzmanlaşma ----
@@ -2241,9 +2271,10 @@ const ACTIONS = {
       b.born = null; b.lvl = d.lvl; b.pop = 0.45; b.cashiers = maxCashiers(b); b.price = basePrice(st, d.sec) * 0.7; b.stock = SEC[d.sec].D * 2;
       b.autoStock = b.autoPrice = b.autoStaff = false; ids.push(b.id);
     }
-    if (d.debt > 0) { const days = 90, left = turnDebtTotal(st, d); st.loans.push({ id: st.loanSeq++, amount: d.debt, left, daily: left / days, days, missed: 0, day: st.day, inherited: true }); }
+    let loanId = null;
+    if (d.debt > 0) { const days = 90, left = turnDebtTotal(st, d); loanId = st.loanSeq++; st.loans.push({ id: loanId, amount: d.debt, left, daily: left / days, days, missed: 0, day: st.day, inherited: true }); }
     st.turnaroundDeals = st.turnaroundDeals.filter(x => x !== d);
-    st.turnarounds.push({ id: d.id, name: d.name, sec: d.sec, ids, fair: d.fair, until: st.day + TURN_DAYS, ok: 0 });
+    st.turnarounds.push({ id: d.id, name: d.name, sec: d.sec, ids, fair: d.fair, until: st.day + TURN_DAYS, ok: 0, loanId });
     st.stats.deals++;
     log(st, '🩹 ' + d.name + ' devralındı (' + money(d.price) + ' + ' + money(d.debt) + ' borç). ' + TURN_DAYS + ' gün içinde müdür atayıp kâra geçir!', 'deal');
     refreshSynergy(st);
@@ -2287,14 +2318,19 @@ function negoClose(st, price, text) {
   return true;
 }
 // batık şirket fırsatları ve kurtarma takibi
+// v12: kurtarma ölçütleri: müdürlü, kârlı, nakit akışı devralınan borcun taksitini karşılıyor, itibar (verim) toparlandı
+function turnCheck(st, t, mine) {
+  let p = 0, pop = 0; for (const b of mine) { p += b.last.profit; pop += b.pop; } pop /= Math.max(1, mine.length);
+  const loan = t.loanId != null ? st.loans.find(l => l.id === t.loanId) : null, due = loan ? loan.daily : 0;
+  return { p, due, popAvg: pop, profit: p > 0, managed: mine.every(b => b.autoPrice || b.autoStaff || st.sectors[b.sec].director), cover: p >= due, pop: pop >= TURN_POP };
+}
 function turnTick(st) {
   st.turnaroundDeals = st.turnaroundDeals.filter(d => d.until > st.day);
   for (const t of st.turnarounds) {
     const mine = st.branches.filter(b => t.ids.includes(b.id));
     if (!mine.length) { t.failed = true; log(st, '🩹 ' + t.name + ' şubeleri elden çıktı, kurtarma projesi sona erdi.', 'bad'); continue; }
-    let p = 0; for (const b of mine) p += b.last.profit;
-    const managed = mine.every(b => b.autoPrice || b.autoStaff || st.sectors[b.sec].director);
-    t.ok = p > 0 && managed ? t.ok + 1 : 0;
+    const chk = turnCheck(st, t, mine);
+    t.ok = chk.profit && chk.managed && chk.cover && chk.pop ? t.ok + 1 : 0;
     if (t.ok >= TURN_OK_DAYS) { // başarı: piyasa şirketi yeniden değerler
       t.done = true;
       const per = t.fair * 1.5 / mine.length;
@@ -3182,10 +3218,10 @@ function renderFinance() {
 }
 const tenderOk = (t) => st.branches.filter(b => b.sec === t.sec).length >= t.need;
 // ---- v5: 📜 İhale Masası (kâr marjı kaydırıcısı) ----
-const tenderMargin = {}; // ihale id → kaydırıcıdaki marj (yalnızca arayüz durumu)
+const tenderMargin = {}, tenderFast = {}; // ihale id → kaydırıcıdaki marj / hızlı teslim (yalnızca arayüz durumu)
 const OVER_AVG = (OVERRUN_MIN + OVERRUN_MAX) / 2;
 function tenderQuote(t, m) {
-  return { total: t.budget * (1 + m), exp: t.budget * (m - OVER_AVG), worst: t.budget * (m - OVERRUN_MAX), best: t.budget * (m - OVERRUN_MIN), p: tenderWinP(st, t, m) };
+  return { total: t.budget * (1 + m), exp: t.budget * (m - OVER_AVG), worst: t.budget * (m - OVERRUN_MAX), best: t.budget * (m - OVERRUN_MIN), p: tenderWinP(st, t, m, !!tenderFast[t.id]) };
 }
 function tenderQuoteHTML(t, m) {
   const q = tenderQuote(t, m), pp = Math.round(q.p * 100);
@@ -3194,7 +3230,13 @@ function tenderQuoteHTML(t, m) {
     <div class="kv"><span>Kazanma şansı</span><b class="${pp >= 60 ? 'pos' : pp >= 30 ? 'warn' : 'neg'}">%${pp}</b></div>
     <div class="bar"><i style="width:${pp}%;background:${pp >= 60 ? 'var(--green)' : pp >= 30 ? 'var(--gold)' : 'var(--red)'}"></i></div>
     <div class="kv"><span>Tahmini kâr</span><span class="${q.exp >= 0 ? 'pos' : 'neg'}">${money(q.exp)} <span class="sub">(${money(q.worst)} … ${money(q.best)})</span></span></div>
-    <div class="sub">${risk}</div>`;
+    <div class="sub">${risk}</div>${readyHTML(t, !!tenderFast[t.id], m)}`;
+}
+// v12: rakipler ve şirketin yeterlilik dökümü
+function readyHTML(t, fast, m) {
+  const R = tenderReady(st, t, fast), ic = (v) => v >= 1 ? '✓' : '✗', cl = (v) => v >= 1 ? 'pos' : 'neg';
+  return `<div class="sub" style="margin-top:4px">⚔️ ${t.rivals || 2} rakip teklif veriyor (marjları %${RIVAL_LO * 100}–%${RIVAL_HI * 100}); hepsini geçme şansın %${Math.round(tenderBeat(t, m) * 100)} · yeterlilik puanın %${Math.round(tenderQual(st, t, fast) * 100)}</div>
+    <div class="sub"><span class="${cl(R.cap)}">${ic(R.cap)} Kapasite: iş ${pct(R.need)}, boş ${pct(Math.max(0, R.free))}</span> · <span class="${cl(R.staff)}">${ic(R.staff)} Kadro %${Math.round(R.staffR * 100)}</span> · <span class="${cl(R.stock)}">${ic(R.stock)} Stok ${qty(R.stockD)} g</span> · <span class="${cl(R.fin)}">${ic(R.fin)} Finans</span></div>`;
 }
 function renderTenders() {
   const fz = st.restructuringDays > 0;
@@ -3211,6 +3253,7 @@ function renderTenders() {
       act = `<label class="tmLbl" for="tm-${t.id}">Kâr marjı: <b id="tmv-${t.id}">${pct(m)}</b></label>
         <input type="range" class="tmRange" id="tm-${t.id}" data-tm="${t.id}" min="${BID_MIN}" max="${BID_MAX}" step="0.01" value="${m}" aria-label="${esc(t.name)} kâr marjı">
         <div class="row between sub"><span>Ucuz teklif: kolay kazanır, zarar riski</span><span>Pahalı: yüksek kâr, zor kazanır</span></div>
+        <div class="seg" style="margin-top:6px">${[[0, '🚚 Normal teslim · ' + t.days + ' gün'], [1, '⚡ Hızlı · ' + Math.max(5, Math.round(t.days * FAST_DAYS)) + ' gün, şans +%10, iş yükü ×1,4']].map(([f, l]) => `<button class="${!!tenderFast[t.id] === !!f ? 'on' : ''}" data-a="tfast" data-id="${t.id}" data-k="${f}" aria-pressed="${!!tenderFast[t.id] === !!f}">${l}</button>`).join('')}</div>
         <div class="tq" id="tq-${t.id}">${tenderQuoteHTML(t, m)}</div>
         <button class="btn ${can ? 'gold' : ''}" style="width:100%;margin-top:6px" data-a="bid" data-id="${t.id}" ${can ? '' : 'disabled'}>✉️ Teklif ver · teminat ${money(t.deposit)}</button>`;
     }
@@ -3314,17 +3357,18 @@ function renderTurnarounds() {
   }).join('');
   const act = st.turnarounds.map(t => {
     const mine = st.branches.filter(b => t.ids.includes(b.id));
-    let p = 0; for (const b of mine) p += b.last.profit;
-    const managed = mine.every(b => b.autoPrice || b.autoStaff || st.sectors[b.sec].director);
+    const C = turnCheck(st, t, mine), p = C.p, managed = C.managed;
     return `<div class="stk"><div class="row between"><span>${SEC[t.sec].icon} <b>${esc(t.name)}</b></span><span class="sub">${t.until - st.day} gün kaldı</span></div>
       <div class="kv"><span>Yönetim</span><span class="${managed ? 'pos' : 'neg'}">${managed ? '✓ Müdür / direktör atandı' : '✗ Müdür ata (şube kartında oto-fiyat veya oto-kadro, ya da sektör direktörü)'}</span></div>
       <div class="kv"><span>Dünkü kâr</span><span class="${p > 0 ? 'pos' : 'neg'}">${money(p)}</span></div>
+      <div class="kv"><span>Nakit akışı borç taksitini karşılıyor</span><span class="${C.cover ? 'pos' : 'neg'}">${C.cover ? '✓' : '✗'} ${money(p)} / ${money(C.due)}</span></div>
+      <div class="kv"><span>Müşteri itibarı (verim)</span><span class="${C.pop ? 'pos' : 'neg'}">${C.pop ? '✓' : '✗'} ${Math.round(C.popAvg * 100)} / ${Math.round(TURN_POP * 100)}</span></div>
       <div class="kv"><span>Kârlı gün serisi</span><span>${t.ok}/${TURN_OK_DAYS}</span></div>
       <div class="bar"><i style="width:${t.ok / TURN_OK_DAYS * 100}%;background:var(--green)"></i></div>
       <button class="btn small" style="margin-top:6px" data-open="${t.sec}">Şubelere git</button></div>`;
   }).join('');
   return `<div class="card"><h3>🩹 Batık Şirket Fırsatları</h3>
-    <p class="sub" style="margin:4px 0 0">Borç batağındaki ama potansiyeli yüksek şirketler ucuza devredilir. Devraldığın şubelere müdür ata, fiyat ve kadroyu düzelt; ${TURN_DAYS} gün içinde ${TURN_OK_DAYS} gün üst üste kâra geçirirsen piyasa şirketi yeniden değerler ve net değerin sıçrar.</p>
+    <p class="sub" style="margin:4px 0 0">Borç batağındaki ama potansiyeli yüksek şirketler ucuza devredilir. Kurtarma için ${TURN_OK_DAYS} gün üst üste dört şartın hepsi sağlanmalı: müdürlü yönetim, kâr, borç taksitini karşılayan nakit akışı ve toparlanmış müşteri itibarı. Devraldığın şubelere müdür ata, fiyat ve kadroyu düzelt; ${TURN_DAYS} gün içinde başarırsan piyasa şirketi yeniden değerler ve net değerin sıçrar.</p>
     ${deals || act ? '' : '<div class="sub" style="margin-top:6px">Şu an batık şirket yok. Fırsatlar 1-2 ayda bir çıkar.</div>'}</div>${act}${deals}`;
 }
 // ---- Banka: kredi, vergi, rakip satın alma ----
@@ -3695,7 +3739,8 @@ function panelClick(e) {
     case 'upgradeAll': case 'fillStaff': doAction(a, el.dataset.sec); return;
     case 'holdtab': holdTab = el.dataset.t; SFX.click(); renderAll(true); return;
     case 'region': doAction('setRegion', el.dataset.k); return;
-    case 'bid': doAction('bidTender', id, tenderMargin[id] != null ? tenderMargin[id] : BID_DEF); return;
+    case 'bid': doAction('bidTender', id, tenderMargin[id] != null ? tenderMargin[id] : BID_DEF, !!tenderFast[id]); return;
+    case 'tfast': tenderFast[id] = el.dataset.k === '1'; SFX.click(); renderAll(true); return;
     case 'negoStart': doAction('negoStart', el.dataset.kind, el.dataset.kind === 'rival' ? +el.dataset.ref : el.dataset.ref); return;
     case 'negoOffer': doAction('negoOffer', +el.dataset.d); return;
     case 'negoAccept': case 'negoLeave': doAction(a); return;
@@ -3896,7 +3941,7 @@ window.G = {
   SECTORS, SEC, EVENTS, CARDS, SYNERGIES, PERKS, RANKS, createState, simDay, act, netWorth, demandAt, managerPlan, botRun, money,
   STOCKS, PROPS, LUX, offlineSummary, applyOffline, checkOffline, simulateOffline, offlineDays, PROFILES, applyProfile, skyAt, spawnPops, portfolioValue, propsValue, rebuildTicker,
   migrate, curRank, loanLimit, visionFor, companyValue, marketShare, upgradeAllPlan, staffPlan, bracketTax, periodTax, profit30, divPool,
-  REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick, triggerEvent, directorRegion, marketTick, goalsTick, regionRulesTick, GOAL_KINDS, REG_RULES, SPECS, refPrice, capacity, SELLERS, negoSeller, SECTOR_PROFILE, hashNoise, rampMul, propTick, propNet, propSellMul, marketHeat, STOCK_DAYS, stockAllPlan, DAY_SEC, MGR_TIERS, MODES, secMode, mgrHireFee, tipPlan, creditRoom, supplierLine, turnDebtTotal,
+  REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick, triggerEvent, directorRegion, marketTick, goalsTick, regionRulesTick, GOAL_KINDS, REG_RULES, SPECS, refPrice, capacity, SELLERS, negoSeller, SECTOR_PROFILE, hashNoise, rampMul, propTick, propNet, propSellMul, marketHeat, STOCK_DAYS, stockAllPlan, DAY_SEC, MGR_TIERS, MODES, secMode, mgrHireFee, tipPlan, tenderBeat, tenderQual, tenderReady, tenderLoad, secLoad, turnCheck, creditRoom, supplierLine, turnDebtTotal,
   crisisPolicy, policyPick, CSUITE, MEGA, megaValue, csCost, csWage, openCost, upgradeCost, loseHeart, buyPerk, spawnCard, refreshSynergy, unitCost, rentOf, wagesOf,
   newGame: (seed) => newGame(seed),
   load: () => { const s = loadSave(); if (s) startGame(s); return !!s; },
