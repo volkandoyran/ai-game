@@ -291,6 +291,35 @@
   .restr{border-color:rgba(239,83,80,.7);background:linear-gradient(160deg,#3a1518,#1d2945);box-shadow:0 0 18px rgba(239,83,80,.25)}
   .restr h3{color:#ff8a80}
   .split{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+  /* v18: holding terminali ve grafikler */
+  .term{margin:10px 0;padding:12px;border-radius:16px;background:linear-gradient(180deg,#0b1222,#0f172a);border:1px solid var(--border-gold);box-shadow:0 0 0 1px rgba(245,158,11,.08) inset,0 10px 30px rgba(0,0,0,.35)}
+  .termHead{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font:600 11px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;color:var(--accent-gold);padding-bottom:8px;border-bottom:1px solid var(--border-subtle);margin-bottom:10px}
+  .termHead span:last-child{color:var(--text-muted);letter-spacing:.02em}
+  .kpiHero{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .kpi{display:flex;flex-direction:column;gap:2px;min-width:0;padding:8px 10px;border-radius:10px;background:rgba(30,41,59,.55);border:1px solid var(--border-subtle)}
+  .kpi .kl{font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kpi .kv2{font:700 16px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kpiHero .kpi .kv2{font-size:22px}
+  .kpi .ks{font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kpi .gold{color:var(--accent-gold)} .kpi .dim{color:var(--text-muted)}
+  .termNews{margin-top:10px;border-top:1px solid var(--border-subtle);padding-top:8px}
+  .termNews .tnh{font:600 11px ui-monospace,Menlo,monospace;letter-spacing:.08em;color:var(--text-muted);text-transform:uppercase;margin-bottom:4px}
+  .termNews ul{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:13px}
+  .termNews li{display:flex;gap:8px;align-items:baseline} .termNews li .d{font:11px ui-monospace,Menlo,monospace;color:var(--text-muted);min-width:44px}
+  .termNews li.pos span:last-child{color:#a7f3d0} .termNews li.neg span:last-child{color:#fecaca} .termNews li.gold span:last-child{color:#fde68a}
+  .chGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+  .chGrid .chCard{margin:0} .chGrid .chCard:last-child{grid-column:1/-1}
+  .ch{display:block;width:100%;height:auto;margin-top:6px;overflow:visible}
+  .ch .grid{stroke:rgba(148,163,184,.18);stroke-width:1}
+  .ch .ax{fill:var(--text-muted);font:10px ui-monospace,Menlo,monospace}
+  .ch .lb{fill:var(--text-primary);font:11px system-ui,sans-serif} .ch .lb.val{font-family:ui-monospace,Menlo,monospace}
+  .ch .hit{fill:transparent} .ch [data-tip]{cursor:crosshair} .ch rect[data-tip]:not(.hit):hover{filter:brightness(1.25)}
+  .lg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--text-muted);margin-top:6px} .lg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+  #chartTip{position:fixed;z-index:60;pointer-events:none;max-width:240px;padding:6px 9px;border-radius:8px;background:#020617;border:1px solid var(--border-gold);color:var(--text-primary);font:12px/1.35 system-ui,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.5)}
+  @media (max-width:620px){ .chGrid{grid-template-columns:1fr} .kpis{grid-template-columns:1fr 1fr} .kpiHero .kpi .kv2{font-size:19px} }
+  @media (pointer:coarse){ .branchCard [data-a="brx"], .branchCard [data-a="stock"]{min-width:44px;min-height:44px} }
+
   .split > div{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
   .split b{display:block;font-size:17px}
   @media (prefers-reduced-motion: reduce){*{animation-duration:.01ms!important;transition:none!important}}
@@ -326,16 +355,17 @@
   </div>
   <div id="cityWrap"><canvas id="city" aria-label="Şehir görünümü"></canvas><div id="pops" aria-hidden="true"></div></div>
   <div class="tabs" id="tabs">
+    <button data-tab="report"><span class="ti">📈</span>Panel</button>
     <button data-tab="sectors" class="on"><span class="ti">🏪</span>Sektörler</button>
     <button data-tab="holding"><span class="ti">🏛️</span>Holding</button>
     <button data-tab="finance"><span class="ti">🏦</span>Finans</button>
-    <button data-tab="report"><span class="ti">📊</span>Rapor</button>
     <button data-tab="settings"><span class="ti">⚙️</span>Ayarlar</button>
   </div>
   <div id="tip" class="tip hidden"></div>
   <div id="panel"></div>
 </div>
 <div id="toasts"></div>
+<div id="chartTip" class="hidden" role="tooltip"></div>
 
 <div class="overlay" id="title" role="dialog" aria-modal="true" aria-label="Holding Başkanı">
   <div class="modal dossier">
@@ -425,7 +455,7 @@ const rampMul = (st, b) => { const r = SEC[b.sec].ramp; if (!r || b.born == null
 const SEC = Object.fromEntries(SECTORS.map(s => [s.id, s]));
 
 const MAX_BRANCHES = 8, MAX_LEVEL = 5, START_CASH = 150e3, WIN_NW = 1e9, START_HEARTS = 3, DEBT_DAYS_PER_HEART = 10;
-const SAVE_VERSION = 14;
+const SAVE_VERSION = 15;
 
 // ---- kariyer merdiveni: her rütbe yeni sektörlerin ve özelliklerin kilidini açar ----
 const RANKS = [[0, 'Mahalle Esnafı'], [500e3, 'Semt Tüccarı'], [5e6, 'Zincir Patronu'], [50e6, 'Sanayici'], [1e9, 'Holding Başkanı'], [10e9, 'Dünya Devi'], [100e9, 'Küresel İmparator']];
@@ -858,7 +888,7 @@ function createState(seed, meta) {
     v: SAVE_VERSION, seed, r: seed | 0, day: 0, cash: START_CASH + 150e3 * (perks.capital || 0), hearts: maxHearts, maxHearts, debtDays: 0,
     over: false, won: false, wonAck: false, wonDay: 0, peak: START_CASH, nextId: 1,
     wageMul: 1, priceMul: 1,
-    sectors: {}, branches: [], mods: [], log: [], hist: [],
+    sectors: {}, branches: [], mods: [], log: [], hist: [], hist2: [],
     nextEvent: 25,
     settings: { autoStock: false, autoPrice: false, autoStaff: false, pauseOnCard: true, autoDecide: false, lowStockPause: false },
     tut: { got: {}, f: {}, off: false, done: false }, // v13: Başlangıç Rehberi
@@ -973,6 +1003,8 @@ function migrate(s) {
   s.props = s.props.filter(x => PROP[x.type]); for (const x of s.props) { if (!REG[x.reg]) x.reg = 'mahalle'; if (!(x.vacant >= 0)) x.vacant = 0; } // v8 s.lux = s.lux.filter(x => LUXM[x.id]);
   for (const id in s.port) if (!STK[id]) delete s.port[id];
   refreshSynergy(s, true);
+  // v18: uzun dönem değer geçmişi; eski kayıtta son 120 günden haftalık noktalarla başlar
+  if (!Array.isArray(s.hist2)) s.hist2 = (s.hist || []).filter(h => h.day % 7 === 0).map(h => ({ day: h.day, nw: h.nw, cv: null, c: h.c != null ? h.c : null, d: h.d != null ? h.d : null }));
   s.v = SAVE_VERSION;
   return s;
 }
@@ -1506,7 +1538,7 @@ function simDay(st) {
   if (st.over) return null;
   st.day++;
   let dayProfit = 0;
-  const report = { restocks: [], lowStock: [], sales: {}, loanPaid: 0, loanInt: 0, tax: 0, wages: 0, brRent: 0, bySec: {}, xtra: 0, xtraBy: {} };
+  const report = { restocks: [], lowStock: [], sales: {}, loanPaid: 0, loanInt: 0, tax: 0, wages: 0, brRent: 0, bySec: {}, xtra: 0, xtraBy: {}, rev: 0, revBySec: {} };
   // v17: önceki günün kapanışından bu yana işlenen tek seferlik kalemler bugünün kâr/zararına yazılır
   if (st.xtra && st.xtra.sum) { dayProfit += st.xtra.sum; report.xtra = st.xtra.sum; report.xtraBy = st.xtra.by; }
   st.xtra = { sum: 0, by: {} };
@@ -1531,6 +1563,7 @@ function simDay(st) {
     const waste = closed ? 0 : b.stock * s.spoil; b.stock -= waste; // v8: taze ürün bozulur; fazla stok tutmak maliyetlidir
     const profit = rev - sold * u - waste * u - wages - rent;
     dayProfit += profit; report.bySec[b.sec] = (report.bySec[b.sec] || 0) + profit;
+    report.rev += rev; report.revBySec[b.sec] = (report.revBySec[b.sec] || 0) + rev; // v18: panel grafikleri için ciro
     b.avgSales = b.avgSales * 0.7 + Math.min(d, cap) * 0.3;
     b.avgProfit = (b.avgProfit == null ? profit : b.avgProfit * 0.85 + profit * 0.15); // ~2 haftalık ortalama
 
@@ -1703,7 +1736,12 @@ function simDay(st) {
 
   const nw = netWorth(st);
   st.peak = Math.max(st.peak, nw);
-  st.hist.push({ day: st.day, profit: dayProfit, nw, x: report.xtra, i: report.loanInt });
+  // v18: gelir = şube cirosu + diğer pozitif kalemler; gider = gelir − kâr (mal maliyeti, maaş, kira, faiz, vergi, tek seferlik giderler)
+  const inc = report.rev + Math.max(0, report.rent || 0) + (report.dividends || 0) + Math.max(0, report.contracts || 0) + Math.max(0, report.xtra || 0);
+  const debt = loanDebt(st) + Math.max(0, -st.cash);
+  st.hist.push({ day: st.day, profit: dayProfit, nw, x: report.xtra, i: report.loanInt, r: report.rev, inc, e: inc - dayProfit, c: st.cash, d: debt });
+  // v18: uzun dönem geçmiş: haftalık anlık görüntü (10 yıl, 520 nokta)
+  if (st.day % 7 === 0) { if (!st.hist2) st.hist2 = []; st.hist2.push({ day: st.day, nw, cv: companyValue(st), c: st.cash, d: debt }); if (st.hist2.length > 520) st.hist2.shift(); }
   if (st.hist.length > 120) st.hist.shift();
   const ri = rankIdxOf(nw);
   if (ri > st.rankIdx) {
@@ -2872,7 +2910,7 @@ function loadSave() {
 
 function startGame(state) {
   st = state;
-  view = null; tab = 'sectors'; holdTab = 'board'; acc = 0; speed = 1; sumOpen = false; $('sumCard').classList.add('hidden');
+  view = null; tab = state.unlockedTabs && state.unlockedTabs.holding ? 'report' : 'sectors'; holdTab = 'board'; // v18: holding açıldıysa terminal ana ekran acc = 0; speed = 1; sumOpen = false; $('sumCard').classList.add('hidden');
   for (const b of document.querySelectorAll('#tabs button')) b.dataset.lk = '__';
   $('title').classList.add('hidden');
   $('endScreen').classList.add('hidden');
@@ -3016,7 +3054,7 @@ function floatProfit(p) {
 }
 
 // ---- v5: sekme kilitleri, mini özet kartı ----
-const TAB_LABEL = { sectors: ['🏪', 'Sektörler'], holding: ['🏛️', 'Holding'], finance: ['🏦', 'Finans'], report: ['📊', 'Rapor'], settings: ['⚙️', 'Ayarlar'] };
+const TAB_LABEL = { sectors: ['🏪', 'Sektörler'], holding: ['🏛️', 'Holding'], finance: ['🏦', 'Finans'], report: ['📈', 'Panel'], settings: ['⚙️', 'Ayarlar'] };
 function tabLock(t) {
   if (!st || !st.unlockedTabs) return '';
   if (t === 'finance' && !st.unlockedTabs.finance) return money(UNLOCK_FIN_NW);
@@ -3043,7 +3081,7 @@ function renderSum() {
     <div class="kv"><span>👛 Kişisel servet</span><span>${money(st.personalWealth)}</span></div>
     ${leaders ? `<div class="kv"><span>🏅 Pazar Liderliği</span><span>${leaders} bölge</span></div>` : ''}
     ${lt ? `<div class="kv"><span>Koleksiyon unvanı</span><span class="titlechip">${lt.icon} ${esc(lt.title)}</span></div>` : ''}
-    <div class="row" style="margin-top:8px"><button class="btn small" data-sum="report" style="flex:1">📊 Rapor</button>${tabLock('holding') ? '' : '<button class="btn small" data-sum="board" style="flex:1">🏛️ Yönetim Kurulu</button>'}</div>`;
+    <div class="row" style="margin-top:8px"><button class="btn small" data-sum="report" style="flex:1">📈 Panel</button>${tabLock('holding') ? '' : '<button class="btn small" data-sum="board" style="flex:1">🏛️ Yönetim Kurulu</button>'}</div>`;
 }
 function toggleSum(on) {
   sumOpen = on == null ? !sumOpen : on;
@@ -3825,13 +3863,13 @@ function renderReport() {
   const nw = netWorth(st), p1 = st.hist.length ? st.hist[st.hist.length - 1].profit : 0, p30 = profit30(st);
   // v16: tek günlük kâr vergi ve taksit günlerinde yanıltıcı; ana göstergede son 7 günün ortalaması
   const h7 = st.hist.slice(-7), p7 = h7.length ? h7.reduce((t, x) => t + x.profit, 0) / h7.length : 0;
-  return `<div class="card"><h3>📊 Özet</h3>
-    <div class="split"><div><span class="sub">Net değer</span><b style="color:var(--gold)">${money(nw)}</b></div><div><span class="sub">Günlük kâr (7 gün ort.)</span><b class="${p7 >= 0 ? 'pos' : 'neg'}">${money(p7)}</b><span class="sub" style="font-size:11px">dün ${money(p1)}</span></div></div>
-    <div class="kv" style="margin-top:8px"><span>Son 30 gün kâr</span><span class="${p30 >= 0 ? 'pos' : 'neg'}">${money(p30)}</span></div>
+  return renderTerminal() + `<div class="card"><h3>📊 Kâr özeti</h3>
+    <div class="kv" style="margin-top:8px"><span>Dünkü kâr · 7 gün ort.</span><span><span class="${p1 >= 0 ? 'pos' : 'neg'}">${money(p1)}</span> · <span class="${p7 >= 0 ? 'pos' : 'neg'}">${money(p7)}</span></span></div>
+    <div class="kv"><span>Son 30 gün kâr</span><span class="${p30 >= 0 ? 'pos' : 'neg'}">${money(p30)}</span></div>
     <div class="kv"><span class="sub">İçinde: tek seferlik kalemler (kart, ceza, reklam, işe alım, prim)</span><span class="${sum30(st, 'x') >= 0 ? 'pos' : 'neg'}">${money(sum30(st, 'x'))}</span></div>
     <div class="kv"><span class="sub">İçinde: kredi faizi</span><span class="neg">${money(-sum30(st, 'i'))}</span></div>
     <div class="kv"><span>Hedef</span><span>${money(WIN_NW)}</span></div><div class="bar"><i style="width:${Math.min(100, nw / WIN_NW * 100)}%;background:var(--gold)"></i></div></div>
-  <div class="card"><h3>Son 120 gün: günlük kâr</h3><canvas class="chart" id="chart"></canvas></div>
+  ${renderCharts()}
   <div class="card"><h3>Sektörler</h3>
     <table><tr><th>Sektör</th><th>Şube</th><th>Ciro/gün</th><th>Kâr/gün</th></tr>${rows || '<tr><td colspan="4" class="sub">Henüz sektör yok.</td></tr>'}
     <tr><th>Toplam</th><th>${st.branches.length}</th><th>${money(tr)}</th><th class="${tp >= 0 ? 'pos' : 'neg'}">${money(tp)}</th></tr></table></div>
@@ -3969,6 +4007,136 @@ $('prestigeScreen').addEventListener('click', (e) => {
   if (a === 'perk') { const r = buyPerk(meta, el.dataset.k); if (r === true) { saveMeta(); SFX.coin(); } else { SFX.error(); toast(r, 'bad'); } renderPrestige(); return; }
   if (a === 'start') { SFX.good(); newGame(); }
 });
+
+
+// ============================ v18: HOLDİNG TERMİNALİ VE GRAFİKLER ============================
+const CH_IN = '#0284c7', CH_OUT = '#ea580c'; // gelir/nakit ve gider/borç: koyu yüzeyde renk körlüğü denetiminden geçen çift
+const avgOf = (a, k) => (a.length ? a.reduce((t, x) => t + (x[k] || 0), 0) / a.length : 0);
+function kpiTile(label, val, cls, sub, tip) {
+  return `<div class="kpi"${tip ? ` data-tip="${esc(tip)}"` : ''}><span class="kl">${label}</span><b class="kv2 ${cls || ''}">${val}</b>${sub ? `<span class="ks">${sub}</span>` : ''}</div>`;
+}
+function growthPct(st) { // son 30 günde net değer değişimi
+  const h = st.hist; if (h.length < 2) return null;
+  const a = h[Math.max(0, h.length - 31)].nw, b = h[h.length - 1].nw;
+  return a > 0 ? b / a - 1 : null;
+}
+function renderTerminal() {
+  const ws = wealthSheet(st), h7 = st.hist.slice(-7);
+  const p7 = avgOf(h7, 'profit'), r7 = avgOf(h7, 'r'), g = growthPct(st);
+  const debt = loanDebt(st) + Math.max(0, -st.cash) + personalDebt(st);
+  const rep = Math.round(st.rep == null ? 50 : st.rep);
+  const sg = (v) => (v >= 0 ? '+' : '−') + money(Math.abs(v));
+  const kinds = { bad: 'neg', good: 'pos', lux: 'gold', deal: 'gold', rank: 'gold', unlock: 'gold' };
+  const recent = st.log.slice(0, 6).map(l => `<li class="${kinds[l.kind] || ''}"><span class="d">G${l.day}</span><span>${esc(l.text)}</span></li>`).join('') || '<li><span class="sub">Henüz gelişme yok.</span></li>';
+  return `<section class="term" aria-label="Holding terminali">
+    <div class="termHead"><span>📈 HOLDİNG TERMİNALİ</span><span>Gün ${st.day} · ${RANK_INFO[curRank(st)].icon} ${RANKS[curRank(st)][1]}</span></div>
+    <div class="kpiHero">
+      ${kpiTile('Toplam şirket değeri', money(ws.holdingNet), 'gold', g == null ? '30 günlük değişim için veri yok' : `<span class="${g >= 0 ? 'pos' : 'neg'}">${g >= 0 ? '▲' : '▼'} ${pct(Math.abs(g)).slice(1)}</span> son 30 gün`, 'Kasa + şubeler + yatırımlar − şirket borcu')}
+      ${kpiTile('Günlük net kâr', sg(p7), p7 >= 0 ? 'pos' : 'neg', '7 günlük ortalama', 'Vergi, faiz ve tek seferlik kalemler dahil')}
+    </div>
+    <div class="kpis">
+      ${kpiTile('Kişisel servet', money(ws.personal), '', 'Başkanın cüzdanı')}
+      ${kpiTile('Şirket kasası', money(st.cash), st.cash < 0 ? 'neg' : '', st.cash < 0 ? 'eksi bakiye, günlük %1 faiz' : 'nakit')}
+      ${kpiTile('Günlük ciro', money(r7), '', '7 günlük ortalama')}
+      ${kpiTile('Toplam borç', money(debt), debt > 0 ? 'neg' : '', debt > 0 ? 'kredi + eksi bakiye + konut' : 'borç yok')}
+      ${kpiTile('İtibar', '⭐ ' + rep, rep >= 60 ? 'pos' : rep >= 35 ? 'gold' : 'neg', rep >= 60 ? 'güçlü' : rep >= 35 ? 'orta' : 'zayıf')}
+      ${kpiTile('Büyüme oranı', g == null ? '—' : (g >= 0 ? '+' : '−') + pct(Math.abs(g)).slice(1), g == null ? '' : g >= 0 ? 'pos' : 'neg', '30 günlük net değer')}
+      ${kpiTile('Hisse değeri', '—', 'dim', 'halka arz edilmedi', 'Holding henüz borsada değil')}
+      ${kpiTile('Net değer', money(ws.total), 'gold', 'şirket + kişisel')}
+    </div>
+    <div class="termNews"><div class="tnh">Son gelişmeler</div><ul>${recent}</ul></div>
+  </section>`;
+}
+// --- SVG grafik yardımcıları: tek eksen, ince işaretler, ızgara geri planda, her işarette dokun/üzerine gel ipucu ---
+const CW = 340, CHh = 170, PADL = 50, PADB = 22, PADT = 10, PADR = 8;
+function yScale(min, max) { if (min === max) { max += 1; min -= 1; } return (v) => PADT + (max - v) / (max - min) * (CHh - PADT - PADB); }
+function yAxis(min, max, y) {
+  const ticks = [max, (max + min) / 2, min];
+  if (min < 0 && max > 0) ticks.push(0);
+  return ticks.map(t => `<line class="grid" x1="${PADL}" x2="${CW - PADR}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"${t === 0 ? ' style="stroke-opacity:.5"' : ''}/><text class="ax" x="${PADL - 4}" y="${(y(t) + 3).toFixed(1)}" text-anchor="end">${esc(money(t))}</text>`).join('');
+}
+const legend = (items) => `<div class="lg">${items.map(([n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('')}</div>`;
+const svgWrap = (inner, label) => `<svg class="ch" viewBox="0 0 ${CW} ${CHh}" role="img" aria-label="${esc(label)}">${inner}</svg>`;
+const noData = (t) => `<div class="sub" style="padding:24px 0;text-align:center">${t}</div>`;
+function chartIncExp() {
+  const h = st.hist.slice(-7).filter(x => x.inc != null);
+  if (!h.length) return noData('Gelir-gider verisi birkaç gün içinde oluşur.');
+  const max = Math.max(1, ...h.map(x => Math.max(x.inc, x.e))), min = Math.min(0, ...h.map(x => Math.min(x.inc, x.e))), y = yScale(min, max);
+  const slot = (CW - PADL - PADR) / h.length, bw = Math.min(16, slot / 2 - 3);
+  let g = yAxis(min, max, y);
+  h.forEach((x, i) => {
+    const cx = PADL + slot * i + slot / 2;
+    for (const [v, c, n, dx] of [[x.inc, CH_IN, 'Gelir', -bw - 1], [x.e, CH_OUT, 'Gider', 1]]) {
+      const top = Math.min(y(v), y(0)), ht = Math.max(1, Math.abs(y(v) - y(0)));
+      g += `<rect x="${(cx + dx).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${ht.toFixed(1)}" rx="2" fill="${c}" data-tip="Gün ${x.day} · ${n}: ${esc(money(v))} · net ${esc(money(x.profit))}"/>`;
+    }
+    g += `<text class="ax" x="${cx.toFixed(1)}" y="${CHh - 6}" text-anchor="middle">G${x.day}</text>`;
+  });
+  return legend([['Gelir', CH_IN], ['Gider', CH_OUT]]) + svgWrap(g, 'Son 7 gün gelir ve gider');
+}
+function lineChart(series, xs, label) { // series: [{name,color,vals}] aynı birim (₺), tek eksen
+  const all = series.flatMap(s => s.vals.filter(v => v != null));
+  if (all.length < 2) return noData('Grafik için en az iki veri noktası gerekir.');
+  const max = Math.max(...all, 0), min = Math.min(...all, 0), y = yScale(min, max);
+  const n = xs.length, x = (i) => PADL + (n < 2 ? 0 : i / (n - 1)) * (CW - PADL - PADR);
+  let g = yAxis(min, max, y);
+  for (const s of series) {
+    let d = '', pen = false;
+    s.vals.forEach((v, i) => { if (v == null) { pen = false; return; } d += (pen ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1); pen = true; });
+    g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    const li = s.vals.length - 1; if (s.vals[li] != null) g += `<circle cx="${x(li).toFixed(1)}" cy="${y(s.vals[li]).toFixed(1)}" r="4" fill="${s.color}" stroke="var(--bg-surface)" stroke-width="2"/>`;
+  }
+  // dokunma şeritleri: her x için tüm serilerin değeri
+  const sw = (CW - PADL - PADR) / Math.max(1, n - 1);
+  xs.forEach((d, i) => { g += `<rect class="hit" x="${(x(i) - sw / 2).toFixed(1)}" y="${PADT}" width="${sw.toFixed(1)}" height="${CHh - PADT - PADB}" data-tip="Gün ${d} · ${esc(series.map(s => s.name + ': ' + (s.vals[i] == null ? '—' : money(s.vals[i]))).join(' · '))}"/>`; });
+  g += `<text class="ax" x="${PADL}" y="${CHh - 6}">G${xs[0]}</text><text class="ax" x="${CW - PADR}" y="${CHh - 6}" text-anchor="end">G${xs[n - 1]}</text>`;
+  return (series.length > 1 ? legend(series.map(s => [s.name, s.color])) : '') + svgWrap(g, label);
+}
+function chartValue() {
+  const h = (st.hist2 || []).filter(x => x.cv != null).concat([{ day: st.day, cv: companyValue(st) }]);
+  if (h.length > 1 && h[h.length - 2].day === st.day) h.splice(h.length - 2, 1);
+  return lineChart([{ name: 'Şirket değeri', color: 'var(--gold)', vals: h.map(x => x.cv) }], h.map(x => x.day), 'Şirket değeri geçmişi');
+}
+function chartCashDebt() {
+  const h = st.hist.filter(x => x.c != null).slice(-120);
+  return lineChart([{ name: 'Şirket kasası', color: CH_IN, vals: h.map(x => x.c) }, { name: 'Şirket borcu', color: CH_OUT, vals: h.map(x => x.d) }], h.map(x => x.day), 'Kasa ve borç, son 120 gün');
+}
+function hBars(items, signed, label) { // yatay çubuk: doğrudan etiketli, değer metin renginde
+  if (!items.length) return noData('Henüz veri yok.');
+  const rowH = 26, H = items.length * rowH + 6, L = 118, R = 70, W = CW;
+  const max = Math.max(1, ...items.map(i => Math.abs(i.v))), hasNeg = signed && items.some(i => i.v < 0);
+  const zero = hasNeg ? L + (W - L - R) / 2 : L, span = hasNeg ? (W - L - R) / 2 : W - L - R;
+  let g = hasNeg ? `<line class="grid" x1="${zero}" x2="${zero}" y1="0" y2="${H}" style="stroke-opacity:.5"/>` : '';
+  items.forEach((it, i) => {
+    const yy = 4 + i * rowH, w = Math.max(2, Math.abs(it.v) / max * span), x0 = it.v >= 0 ? zero : zero - w;
+    g += `<text class="lb" x="${L - 6}" y="${yy + 15}" text-anchor="end">${esc(it.label)}</text>`;
+    g += `<rect x="${x0.toFixed(1)}" y="${yy + 4}" width="${w.toFixed(1)}" height="14" rx="3" fill="${it.color}" data-tip="${esc(it.label + ': ' + money(it.v) + (it.tip ? ' · ' + it.tip : ''))}"/>`;
+    g += `<text class="lb val" x="${W - 2}" y="${yy + 15}" text-anchor="end">${esc(money(it.v))}</text>`;
+  });
+  return `<svg class="ch" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${g}</svg>`;
+}
+function chartSectorRev() {
+  const by = {};
+  for (const b of st.branches) by[b.sec] = (by[b.sec] || 0) + b.last.rev;
+  const items = Object.keys(by).map(k => ({ label: SEC[k].icon + ' ' + SEC[k].name, v: by[k], color: SEC[k].color, tip: st.branches.filter(b => b.sec === k).length + ' şube' })).filter(i => i.v > 0).sort((a, b) => b.v - a.v);
+  return hBars(items, false, 'Sektöre göre günlük ciro');
+}
+function chartBranches() {
+  const list = st.branches.map(b => ({ b, v: b.avgProfit == null ? b.last.profit : b.avgProfit })).sort((a, b) => b.v - a.v);
+  const pick = list.length > 8 ? list.slice(0, 5).concat(list.slice(-3)) : list;
+  const items = pick.map(({ b, v }) => ({ label: SEC[b.sec].icon + ' #' + b.id + ' ' + regOf(b).name, v, color: v >= 0 ? 'var(--green)' : 'var(--red)', tip: 'Sv ' + b.lvl + ' · ' + (v >= 0 ? 'kârda' : 'zararda') }));
+  return hBars(items, true, 'Şube karşılaştırma: ortalama günlük kâr') + (list.length > 8 ? `<div class="sub" style="font-size:11px">En iyi 5 ve en zayıf 3 şube (toplam ${list.length}).</div>` : '');
+}
+function renderCharts() {
+  const card = (t, sub, body) => `<div class="card chCard"><h3>${t}</h3>${sub ? `<div class="sub" style="font-size:12px">${sub}</div>` : ''}${body}</div>`;
+  return `<div class="chGrid">
+    ${card('Son 7 gün: gelir ve gider', 'Gider: mal maliyeti, maaş, kira, faiz, vergi ve tek seferlik giderler', chartIncExp())}
+    ${card('Şirket değeri geçmişi', 'Haftalık, en fazla 10 yıl', chartValue())}
+    ${card('Sektöre göre ciro', 'Dünkü ciro', chartSectorRev())}
+    ${card('Şube karşılaştırma', 'Ortalama günlük kâr (yaklaşık 2 hafta)', chartBranches())}
+    ${card('Kasa ve borç', 'Son 120 gün', chartCashDebt())}
+  </div>`;
+}
 
 function drawChart() {
   const c = $('chart'); if (!c) return;
@@ -4113,12 +4281,15 @@ function drawCity(dt) {
 document.addEventListener('pointerdown', () => { pointerDown = true; });
 document.addEventListener('pointerup', () => { pointerDown = false; holdUntil = performance.now() + 120; });
 document.addEventListener('pointercancel', () => { pointerDown = false; });
+const CONFIRM_A = new Set(['buyRival', 'buyTurn', 'buyHome', 'buildMega', 'loan']);
 function panelClick(e) {
   const el = e.target.closest('[data-a],[data-open],[data-tabgo]');
   if (!el || !st) return;
   if (el.dataset.tabgo && !el.dataset.a) { if (tabLock(el.dataset.tabgo)) { SFX.error(); toast(tabLockText(el.dataset.tabgo), 'bad'); return; } tab = el.dataset.tabgo; if (el.dataset.ht) holdTab = el.dataset.ht; view = null; SFX.click(); renderAll(true); return; }
   if (el.dataset.open && !el.dataset.a) { if (st && st.tut && !st.tut.done) { st.tut.f.view = true; tutTick(st); } if (view !== el.dataset.open) { brFilter = 'all'; brView = null; brOpen.clear(); } view = el.dataset.open; SFX.click(); renderAll(true); window.scrollTo({ top: 0 }); return; }
   const a = el.dataset.a, id = el.dataset.id ? +el.dataset.id : null, d = el.dataset.d ? +el.dataset.d : 0;
+  // v18: pahalı ve geri dönüşü zor işlemler ikinci dokunuşta onaylanır (3 sn içinde)
+  if (CONFIRM_A.has(a) && !el.disabled && el.dataset.confirm !== '1') { el.dataset.confirm = '1'; el.textContent = 'Emin misin? Tekrar dokun'; holdUntil = performance.now() + 3000; SFX.click(); return; }
   switch (a) {
     case 'back': view = null; SFX.click(); renderAll(true); return;
     case 'tutOff': st.tut.off = true; SFX.click(); renderAll(true); save(); return;
@@ -4195,6 +4366,19 @@ function panelClick(e) {
   }
 }
 $('panel').addEventListener('click', panelClick);
+// v18: grafik ve gösterge ipuçları: fareyle üzerine gelince ya da dokununca
+function showTip(e) {
+  const el = e.target.closest && e.target.closest('[data-tip]'); const tip = $('chartTip');
+  if (!el || !$('panel').contains(el)) { if (e.type !== 'pointermove' || !tip.classList.contains('hidden')) tip.classList.add('hidden'); return; }
+  tip.textContent = el.dataset.tip; tip.classList.remove('hidden');
+  const w = tip.offsetWidth, h = tip.offsetHeight, vw = document.documentElement.clientWidth;
+  tip.style.left = Math.max(6, Math.min(vw - w - 6, e.clientX - w / 2)) + 'px';
+  tip.style.top = Math.max(6, e.clientY - h - 14) + 'px';
+}
+$('panel').addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') showTip(e); });
+document.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') showTip(e); });
+$('panel').addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') $('chartTip').classList.add('hidden'); });
+window.addEventListener('scroll', () => $('chartTip').classList.add('hidden'), { passive: true });
 $('panel').addEventListener('change', (e) => { const el = e.target.closest('[data-sel="region"]'); if (el && st) doAction('setRegion', el.value); });
 $('cardModal').addEventListener('click', panelClick);
 $('negoModal').addEventListener('click', panelClick);
