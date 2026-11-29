@@ -2,6 +2,7 @@
 // Harici paket gerektirmez; Node 20'nin yerleşik fetch'ini kullanır.
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 
 const GEMINI_KEY = process.env.GEMINI_API_KEY;
 const CLAUDE_KEY = process.env.ANTHROPIC_API_KEY;
@@ -30,7 +31,8 @@ const currentCode = hasGame
   ? existing
   : 'Henüz kod yok. Sıfırdan mobil ve masaüstü uyumlu tek dosya HTML5 Canvas oyunu oluşturulacak.';
 
-if (!CLAUDE_KEY) throw new Error('ANTHROPIC_API_KEY secret tanımlı değil.');
+if (!CLAUDE_KEY) { writeSummaryEarly('❌ ANTHROPIC_API_KEY secret tanımlı değil; oyun güncellenmedi.'); throw new Error('ANTHROPIC_API_KEY secret tanımlı değil.'); }
+function writeSummaryEarly(text) { if (process.env.SUMMARY_FILE) fs.writeFileSync(process.env.SUMMARY_FILE, text, 'utf8'); }
 if (!GEMINI_KEY) console.warn('GEMINI_API_KEY yok; Gemini adımları atlanacak, Claude tek başına çalışacak.');
 
 // ---------- GEMINI ----------
@@ -133,11 +135,33 @@ function extractHtml(raw) {
   return html;
 }
 
+// Yayından önce deterministik kontrol: belge iskeleti ve satır içi her <script> bloğunun JS sözdizimi.
+// Gemini QA'dan bağımsızdır; Gemini yokken de çalışır.
 function validateHtml(html) {
   const lower = html.toLowerCase();
-  if (!lower.includes('<html') || !lower.includes('</html>')) {
-    throw new Error('Claude geçerli/eksiksiz bir HTML çıktısı üretmedi.');
+  if (!lower.startsWith('<!doctype html') || !lower.includes('<html') || !lower.includes('</html>') || !lower.includes('<body')) {
+    throw new Error('Claude geçerli/eksiksiz bir HTML çıktısı üretmedi (doctype, <html>, <body> ya da </html> eksik).');
   }
+  const opens = (lower.match(/<script\b/g) || []).length, closes = (lower.match(/<\/script>/g) || []).length;
+  if (opens !== closes) throw new Error(`<script> etiketleri dengesiz (${opens} açılış, ${closes} kapanış).`);
+  const re = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  let m, n = 0;
+  while ((m = re.exec(html))) {
+    const attrs = m[1].toLowerCase();
+    if (/\bsrc\s*=/.test(attrs)) continue;
+    const type = (attrs.match(/\btype\s*=\s*["']?([^"'\s>]+)/) || [])[1];
+    if (type && !/^(text|application)\/(javascript|ecmascript)$/.test(type)) continue; // json, module vb. derlenmez
+    n++;
+    try { new vm.Script(m[2], { filename: `inline-script-${n}.js` }); }
+    catch (err) { throw new Error(`${n}. satır içi <script> bloğunda JavaScript sözdizimi hatası: ${err.message}`); }
+  }
+  return n;
+}
+
+const qaPassed = (v) => typeof v === 'string' && /ONAYLANDI/i.test(v) && !/HATA\s*:/i.test(v);
+
+function writeSummary(text) {
+  if (process.env.SUMMARY_FILE) fs.writeFileSync(process.env.SUMMARY_FILE, text, 'utf8');
 }
 
 const CLAUDE_SYSTEM =
@@ -194,7 +218,7 @@ Sadece teknik tasarım planını yaz.
   console.log('QA Sonucu:', qaVerdict ?? 'atlandı (Gemini yok)');
 
   let fixed = false;
-  if (qaVerdict && !/ONAYLANDI/i.test(qaVerdict)) {
+  if (qaVerdict && !qaPassed(qaVerdict)) {
     console.log('QA hata buldu, Claude düzeltme turu yapıyor...');
     html = extractHtml(
       await askClaude(
@@ -203,23 +227,35 @@ Sadece teknik tasarım planını yaz.
       )
     );
     validateHtml(html);
+    // ikinci kontrol yapılamazsa (Gemini düştü) ilk hatalı karar geçerli kalır: onaysız kod yayınlanmaz
     qaVerdict = (await askGemini(qaPrompt(html)))?.trim() ?? qaVerdict;
     console.log('2. QA Sonucu:', qaVerdict);
     fixed = true;
+    if (!qaPassed(qaVerdict)) {
+      const report = `❌ Kalite kontrol düzeltme turundan sonra da başarısız. Oyun dosyası DEĞİŞTİRİLMEDİ; önceki sağlam sürüm korunuyor.\n\n**QA raporu:**\n${qaVerdict.slice(0, 1500)}`;
+      writeSummary(report);
+      throw new Error('QA ikinci kontrolde de başarısız; public/index.html yazılmadı.');
+    }
   }
 
+  const qaSkipped = !qaVerdict;
+  if (qaSkipped) console.warn('UYARI: Gemini QA yapılamadı. Yalnızca HTML/JS sözdizimi kontrolü ve tarayıcı testleri bu sürümü doğruluyor.');
+
+  // geçici dosyaya yaz, sonra tek adımda yerine taşı: yarım yazılmış oyun dosyası oluşmaz
   fs.mkdirSync('public', { recursive: true });
-  fs.writeFileSync(gamePath, html, 'utf8');
+  const tmp = gamePath + '.tmp';
+  fs.writeFileSync(tmp, html, 'utf8');
+  fs.renameSync(tmp, gamePath);
   console.log('Oyun başarıyla public/index.html olarak kaydedildi!');
 
   if (process.env.SUMMARY_FILE) {
     const link = process.env.PAGES_URL ? `\n\n🎮 Oyna: ${process.env.PAGES_URL}` : '';
     const team = geminiModel ? `${CLAUDE_MODEL} + ${geminiModel}` : `${CLAUDE_MODEL}, Gemini kullanılamadı`;
-    const qaLine = !qaVerdict
-      ? 'atlandı (Gemini kullanılamadı)'
-      : /ONAYLANDI/i.test(qaVerdict) ? 'ONAYLANDI' : qaVerdict.slice(0, 800);
+    const qaLine = qaSkipped
+      ? '⚠️ **YAPILMADI** (Gemini kullanılamadı). Bu sürüm yapay zekâ QA onayı almadı; yalnızca sözdizimi kontrolü ve otomatik tarayıcı testleri çalıştı.'
+      : 'ONAYLANDI';
     const summary =
-      `✅ Oyun güncellendi (${team}).${link}\n\n` +
+      `${qaSkipped ? '⚠️ Oyun güncellendi, ancak kalite kontrol atlandı' : '✅ Oyun güncellendi'} (${team}).${link}\n\n` +
       `**Kalite kontrol:** ${qaLine}` +
       (fixed ? '\n\n_İlk sürümde hata bulundu, otomatik bir düzeltme turu yapıldı._' : '') +
       `\n\nDeğişiklik istemek için bu issue'ya yorum yazman yeterli.`;
@@ -229,5 +265,9 @@ Sadece teknik tasarım planını yaz.
 
 run().catch((err) => {
   console.error(err);
+  // özel bir rapor yazılmadıysa genel hata raporu; oyun dosyasına dokunulmadı
+  if (process.env.SUMMARY_FILE && !fs.existsSync(process.env.SUMMARY_FILE)) {
+    writeSummary(`❌ Oyun güncellenemedi; public/index.html değiştirilmedi.\n\n**Hata:** ${String(err && err.message || err).slice(0, 1500)}`);
+  }
   process.exit(1);
 });
