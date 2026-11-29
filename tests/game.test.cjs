@@ -375,7 +375,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { G.setSpeed(0); G.days(60); const st = G.st;
       return { pw: st.personalWealth, cs: st.cSuite, pol: st.autoPolicies.crisis, rd: st.restructuringDays, v: st.v, day: st.day, hearts: st.hearts, max: st.maxHearts, rank: st.rankIdx, syn: st.synergy, nan: /NaN|Infinity/.test(JSON.stringify(st)), branches: st.branches.length, loans: Array.isArray(st.loans), pause: st.settings.pauseOnCard }; });
-    assert.equal(r.v, 14); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
+    assert.equal(r.v, 15); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
     assert.equal(r.pw, 0); assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.equal(r.pol, 'manual'); assert.equal(r.rd, 0);
     assert.ok(r.syn.includes('sokak')); assert.ok(!r.nan); assert.ok(r.branches >= 2); assert.ok(r.loans); assert.equal(r.pause, true);
     await page.evaluate(() => localStorage.clear());
@@ -769,7 +769,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); const c = st.cash; G.days(5);
       return { v: st.v, c, pw: st.personalWealth, pol: st.autoPolicies.crisis, cs: st.cSuite, mp: st.megaProjects, rd: st.restructuringDays, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day }; });
-    assert.equal(r.v, 14); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
+    assert.equal(r.v, 15); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
     assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.deepEqual(r.mp, {}); assert.equal(r.rd, 0); assert.ok(!r.nan); assert.equal(r.day, 95);
     await page.click('[data-tab="holding"]');
     assert.ok(await page.isVisible('text=Yönetim Kurulu'));
@@ -979,7 +979,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); G.days(20);
       return { v: st.v, u: st.unlockedTabs, reg: st.branches.map(b => b.reg), ex: st.regions.expand, ten: Array.isArray(st.activeTenders), td: Array.isArray(st.turnaroundDeals), nego: st.nego, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day, tenders: st.activeTenders.length }; });
-    assert.equal(r.v, 14); assert.deepEqual(r.u, { finance: true, holding: true }); assert.ok(r.reg.every(x => x === 'mahalle'));
+    assert.equal(r.v, 15); assert.deepEqual(r.u, { finance: true, holding: true }); assert.ok(r.reg.every(x => x === 'mahalle'));
     assert.equal(r.ex, 'mahalle'); assert.ok(r.ten && r.td); assert.equal(r.nego, null); assert.ok(!r.nan); assert.equal(r.day, 140);
     assert.ok(r.tenders >= 3, 'eski kayıtta da ihaleler açılır');
     await page.click('[data-tab="holding"]');
@@ -1241,7 +1241,7 @@ async function run() {
     assert.equal(r.f1, r.f2, 'yeniden oturmak yeni taban üretmez');
     assert.ok(r.late > r.early, 'aciliyet: ' + r.early + ' → ' + r.late);
     assert.ok(r.pA > r.pI, 'inatçının sabrı daha hızlı biter');
-    assert.deepEqual(r.mig, [14, 'object', true, 'dengeli']);
+    assert.deepEqual(r.mig, [15, 'object', true, 'dengeli']);
   });
 
   await test('v7 finans: kişisel servet kredi limitini büyütmez; devralınan borç limite tabi ve faizli; tedarikçi vadesi kârlı şubeyi stoksuz bırakmaz', async () => {
@@ -1510,7 +1510,7 @@ async function run() {
     assert.deepEqual(r.phases, ['panic', 'rec', 'recov', null]); assert.ok(r.next); assert.equal(r.survived, 1);
     assert.ok(r.ach.includes('first') && r.ach.includes('crisis') && r.ach.includes('absorb'), r.ach.join(',')); assert.ok(r.rep && r.once && r.vis);
     assert.equal(r.ranks, 7); assert.equal(r.board, 4);
-    assert.deepEqual(r.mig, [14, 3, null, 'object']);
+    assert.deepEqual(r.mig, [15, 3, null, 'object']);
   });
 
   await test('v15 servet ayrımı: kişisel mülk ve konut kredisi şirket kredisini değiştirmez; servet tablosu tutarlı; haciz yalnızca kişiseli etkiler', async () => {
@@ -1548,7 +1548,7 @@ async function run() {
     assert.ok(r.sheet && r.nw, 'servet tablosu toplamları tutarlı');
     assert.ok(r.paid && r.cashSame); assert.ok(r.fore && r.cashSame2, 'haciz yalnızca kişisel mülkü etkiler');
     assert.equal(r.sell, true); assert.ok(r.sellUp);
-    assert.deepEqual(r.mig, [14, true, 0]);
+    assert.deepEqual(r.mig, [15, true, 0]);
   });
 
   await test('v16 arayüz: Holding 5 konuya ayrıldı, sektör listesi sade, sektör ayarları 3+ şubede katlanır', async () => {
@@ -1613,12 +1613,39 @@ async function run() {
     const mg = await page.evaluate(() => { const st = G.createState(12); const o = JSON.parse(JSON.stringify(st)); o.v = 13; delete o.xtra;
       o.loans = [{ id: 1, amount: 1e6, left: 1.1e6, daily: 1.1e6 / 100, days: 100, missed: 0, day: 0 }]; const m = G.migrate(o);
       return { v: m.v, r: m.loans[0].r, p: m.loans[0].p, x: m.xtra && m.xtra.sum }; });
-    assert.equal(mg.v, 14); assert.ok(Math.abs(mg.r - 0.1) < 1e-9); assert.ok(Math.abs(mg.p - 1e6) < 1); assert.equal(mg.x, 0);
+    assert.equal(mg.v, 15); assert.ok(Math.abs(mg.r - 0.1) < 1e-9); assert.ok(Math.abs(mg.p - 1e6) < 1); assert.equal(mg.x, 0);
     // O1: rehber düğmesi hata vermez
     await fresh();
     await page.evaluate(() => { G.newGame(3); G.setSpeed(0); });
     await page.click('[data-tab="settings"]'); await page.click('[data-a="tutToggle"]');
     assert.equal(await page.locator('.toast', { hasText: 'Bilinmeyen' }).count(), 0, 'rehber düğmesi bilinmeyen eylem uyarısı vermemeli');
+  });
+
+  await test('v18 holding terminali: göstergeler, 5 grafik, uzun dönem geçmiş, ipucu, pahalı işlemde onay', async () => {
+    await fresh();
+    await page.evaluate(() => { G.newGame(18); G.setSpeed(0); const st = G.st; st.tut.off = st.tut.done = true; st.cash = 30e6; st.rankIdx = 3; st.unlockedTabs.holding = st.unlockedTabs.finance = true;
+      G.act(st, 'enter', 'bufe'); for (let i = 0; i < 3; i++) G.act(st, 'open', 'bufe'); G.act(st, 'enter', 'kafe'); G.act(st, 'setAll', 'autoStock', true); G.act(st, 'setAll', 'autoPrice', true); G.days(30); });
+    const h = await page.evaluate(() => { const x = G.st.hist[G.st.hist.length - 1]; return { keys: ['r', 'inc', 'e', 'c', 'd'].every(k => typeof x[k] === 'number'), bal: Math.abs(x.inc - x.e - x.profit), w: G.st.hist2.length }; });
+    assert.ok(h.keys, 'günlük geçmiş ciro, gelir, gider, kasa ve borç tutmalı'); assert.ok(h.bal < 1, 'gelir − gider = kâr'); assert.ok(h.w >= 4, 'haftalık uzun dönem geçmiş');
+    await page.click('[data-tab="report"]');
+    const t = await page.textContent('#panel');
+    for (const k of ['HOLDİNG TERMİNALİ', 'Toplam şirket değeri', 'Kişisel servet', 'Şirket kasası', 'Günlük net kâr', 'Günlük ciro', 'Toplam borç', 'İtibar', 'Hisse değeri', 'Büyüme oranı', 'Son gelişmeler']) assert.ok(t.includes(k), k + ' göstergesi yok');
+    assert.equal(await page.locator('.chCard svg.ch').count(), 5, '5 grafik');
+    const bar = page.locator('.chCard svg.ch rect[data-tip]').first(); await bar.scrollIntoViewIfNeeded(); await bar.hover();
+    assert.ok(await page.isVisible('#chartTip'), 'grafik ipucu görünmeli'); assert.match(await page.textContent('#chartTip'), /Gün \d+/);
+    // eski kayıt: hist2 son 120 günden kurulur
+    const m = await page.evaluate(() => { const o = JSON.parse(JSON.stringify(G.st)); o.v = 14; delete o.hist2; const r = G.migrate(o); return { v: r.v, n: r.hist2.length }; });
+    assert.equal(m.v, 15); assert.ok(m.n >= 4);
+    // kredi düğmesi ikinci dokunuşta çekilir
+    await page.click('[data-tab="finance"]'); await page.click('[data-a="fintab"][data-t="bank"]');
+    const n0 = await page.evaluate(() => G.st.loans.length);
+    const lb = page.locator('[data-a="loan"]:not([disabled])').first();
+    await lb.click(); assert.equal(await page.evaluate(() => G.st.loans.length), n0, 'ilk dokunuş onay ister');
+    assert.match(await lb.textContent(), /Emin misin/); await lb.click();
+    assert.equal(await page.evaluate(() => G.st.loans.length), n0 + 1, 'ikinci dokunuş krediyi çeker');
+    // holding açık kayıt yüklenince ana ekran terminal
+    await page.evaluate(() => G.save()); await page.goto(FILE + '?mute&nocards'); await page.click('#btnContinue');
+    assert.equal(await page.getAttribute('#tabs .on', 'data-tab'), 'report');
   });
 
   await test('10x hız: geç oyunda (40+ şube, C-Level, emirler) gün hesabı hızlı', async () => {
