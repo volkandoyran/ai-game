@@ -375,7 +375,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { G.setSpeed(0); G.days(60); const st = G.st;
       return { pw: st.personalWealth, cs: st.cSuite, pol: st.autoPolicies.crisis, rd: st.restructuringDays, v: st.v, day: st.day, hearts: st.hearts, max: st.maxHearts, rank: st.rankIdx, syn: st.synergy, nan: /NaN|Infinity/.test(JSON.stringify(st)), branches: st.branches.length, loans: Array.isArray(st.loans), pause: st.settings.pauseOnCard }; });
-    assert.equal(r.v, 18); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
+    assert.equal(r.v, 19); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
     assert.equal(r.pw, 0); assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.equal(r.pol, 'manual'); assert.equal(r.rd, 0);
     assert.ok(r.syn.includes('sokak')); assert.ok(!r.nan); assert.ok(r.branches >= 2); assert.ok(r.loans); assert.equal(r.pause, true);
     await page.evaluate(() => localStorage.clear());
@@ -769,7 +769,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); const c = st.cash; G.days(5);
       return { v: st.v, c, pw: st.personalWealth, pol: st.autoPolicies.crisis, cs: st.cSuite, mp: st.megaProjects, rd: st.restructuringDays, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day }; });
-    assert.equal(r.v, 18); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
+    assert.equal(r.v, 19); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
     assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.deepEqual(r.mp, {}); assert.equal(r.rd, 0); assert.ok(!r.nan); assert.equal(r.day, 95);
     await page.click('[data-tab="holding"]');
     assert.ok(await page.isVisible('text=Yönetim Kurulu'));
@@ -979,7 +979,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); G.days(20);
       return { v: st.v, u: st.unlockedTabs, reg: st.branches.map(b => b.reg), ex: st.regions.expand, ten: Array.isArray(st.activeTenders), td: Array.isArray(st.turnaroundDeals), nego: st.nego, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day, tenders: st.activeTenders.length }; });
-    assert.equal(r.v, 18); assert.deepEqual(r.u, { finance: true, holding: true }); assert.ok(r.reg.every(x => x === 'mahalle'));
+    assert.equal(r.v, 19); assert.deepEqual(r.u, { finance: true, holding: true }); assert.ok(r.reg.every(x => x === 'mahalle'));
     assert.equal(r.ex, 'mahalle'); assert.ok(r.ten && r.td); assert.equal(r.nego, null); assert.ok(!r.nan); assert.equal(r.day, 140);
     assert.ok(r.tenders >= 3, 'eski kayıtta da ihaleler açılır');
     await page.click('[data-tab="holding"]');
@@ -1241,7 +1241,7 @@ async function run() {
     assert.equal(r.f1, r.f2, 'yeniden oturmak yeni taban üretmez');
     assert.ok(r.late > r.early, 'aciliyet: ' + r.early + ' → ' + r.late);
     assert.ok(r.pA > r.pI, 'inatçının sabrı daha hızlı biter');
-    assert.deepEqual(r.mig, [18, 'object', true, 'dengeli']);
+    assert.deepEqual(r.mig, [19, 'object', true, 'dengeli']);
   });
 
   await test('v7 finans: kişisel servet kredi limitini büyütmez; devralınan borç limite tabi ve faizli; tedarikçi vadesi kârlı şubeyi stoksuz bırakmaz', async () => {
@@ -1510,7 +1510,7 @@ async function run() {
     assert.deepEqual(r.phases, ['panic', 'rec', 'recov', null]); assert.ok(r.next); assert.equal(r.survived, 1);
     assert.ok(r.ach.includes('first') && r.ach.includes('crisis') && r.ach.includes('absorb'), r.ach.join(',')); assert.ok(r.rep && r.once && r.vis);
     assert.equal(r.ranks, 7); assert.equal(r.board, 4);
-    assert.deepEqual(r.mig, [18, 3, null, 'object']);
+    assert.deepEqual(r.mig, [19, 3, null, 'object']);
   });
 
   await test('v15 servet ayrımı: kişisel mülk ve konut kredisi şirket kredisini değiştirmez; servet tablosu tutarlı; haciz yalnızca kişiseli etkiler', async () => {
@@ -1548,7 +1548,7 @@ async function run() {
     assert.ok(r.sheet && r.nw, 'servet tablosu toplamları tutarlı');
     assert.ok(r.paid && r.cashSame); assert.ok(r.fore && r.cashSame2, 'haciz yalnızca kişisel mülkü etkiler');
     assert.equal(r.sell, true); assert.ok(r.sellUp);
-    assert.deepEqual(r.mig, [18, true, 0]);
+    assert.deepEqual(r.mig, [19, true, 0]);
   });
 
   await test('v16 arayüz: Holding 5 konuya ayrıldı, sektör listesi sade, sektör ayarları 3+ şubede katlanır', async () => {
@@ -1613,7 +1613,7 @@ async function run() {
     const mg = await page.evaluate(() => { const st = G.createState(12); const o = JSON.parse(JSON.stringify(st)); o.v = 13; delete o.xtra;
       o.loans = [{ id: 1, amount: 1e6, left: 1.1e6, daily: 1.1e6 / 100, days: 100, missed: 0, day: 0 }]; const m = G.migrate(o);
       return { v: m.v, r: m.loans[0].r, p: m.loans[0].p, x: m.xtra && m.xtra.sum }; });
-    assert.equal(mg.v, 18); assert.ok(Math.abs(mg.r - 0.1) < 1e-9); assert.ok(Math.abs(mg.p - 1e6) < 1); assert.equal(mg.x, 0);
+    assert.equal(mg.v, 19); assert.ok(Math.abs(mg.r - 0.1) < 1e-9); assert.ok(Math.abs(mg.p - 1e6) < 1); assert.equal(mg.x, 0);
     // O1: rehber düğmesi hata vermez
     await fresh();
     await page.evaluate(() => { G.newGame(3); G.setSpeed(0); });
@@ -1635,7 +1635,7 @@ async function run() {
     assert.ok(await page.isVisible('#chartTip'), 'grafik ipucu görünmeli'); assert.match(await page.textContent('#chartTip'), /Gün \d+/);
     // eski kayıt: hist2 son 120 günden kurulur
     const m = await page.evaluate(() => { const o = JSON.parse(JSON.stringify(G.st)); o.v = 14; delete o.hist2; const r = G.migrate(o); return { v: r.v, n: r.hist2.length }; });
-    assert.equal(m.v, 18); assert.ok(m.n >= 4);
+    assert.equal(m.v, 19); assert.ok(m.n >= 4);
     // kredi düğmesi ikinci dokunuşta çekilir
     await page.click('[data-tab="finance"]'); await page.click('[data-a="fintab"][data-t="bank"]');
     const n0 = await page.evaluate(() => G.st.loans.length);
@@ -1684,7 +1684,7 @@ async function run() {
     for (const k of ['Ekonomi', 'Politika faizi', 'Yıllık enflasyon', 'Dolar/TL', 'Brent petrol', 'Alım gücü']) assert.ok(txt.includes(k), k);
     // eski kayıt: ekonomi varsayılanla gelir
     const m = await page.evaluate(() => { const o = JSON.parse(JSON.stringify(G.st)); o.v = 15; delete o.econ; delete o.taxDebt; const x = G.migrate(o); return { v: x.v, e: typeof x.econ.inf, td: x.taxDebt }; });
-    assert.deepEqual(m, { v: 18, e: 'number', td: 0 });
+    assert.deepEqual(m, { v: 19, e: 'number', td: 0 });
   });
 
   await test('v20: yeni sektörler, tedarik zinciri ve sektör özellikleri', async () => {
@@ -1737,7 +1737,7 @@ async function run() {
     assert.ok(sx.includes('Girdi:') && sx.includes('Tedarik eder:'), 'sektör kartında tedarik bağları');
     // eski kayıt: yeni sektörler kapalı gelir, akış ilk günde hesaplanır
     const m = await page.evaluate(() => { const o = JSON.parse(JSON.stringify(G.st)); o.v = 16; delete o.supply; for (const k of ['tekstil', 'telekom']) delete o.sectors[k]; const x = G.migrate(o); G.simDay(x); return { v: x.v, t: x.sectors.tekstil.entered, f: Array.isArray(x.supply.flows) }; });
-    assert.deepEqual(m, { v: 18, t: false, f: true });
+    assert.deepEqual(m, { v: 19, t: false, f: true });
   });
 
   await test('v21: kâra dayalı değerleme, rakip CEO kararları, hisse, ortaklık ve devralma', async () => {
@@ -1793,7 +1793,83 @@ async function run() {
     for (const k of ['Mali rapor', 'CEO Kemal Kartal', 'Agresif', 'hisse al', 'Devral']) assert.ok(tx.includes(k), k);
     // eski kayıt: holdinglere CEO ve strateji eklenir
     const m = await page.evaluate(() => { const o = JSON.parse(JSON.stringify(G.st)); o.v = 17; o.holdings = o.holdings.map(h => ({ id: h.id, name: h.name, icon: h.icon, nw: h.nw, cap: h.cap, sec: h.sec, fall: 0 })); const x = G.migrate(o); return { v: x.v, ceo: x.holdings[1].ceo, style: x.holdings[2].style, stake: x.holdings[0].stake, secs: x.holdings[0].secs.length }; });
-    assert.deepEqual(m, { v: 18, ceo: 'Selin Demirtaş', style: 'firsatci', stake: 0, secs: 1 });
+    assert.deepEqual(m, { v: 19, ceo: 'Selin Demirtaş', style: 'firsatci', stake: 0, secs: 1 });
+  });
+
+  await test('v22: yöneticiler kişi bazında, yeni koltuklar, halka arz, hisseyle birleşme, temele bağlı borsa', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const out = {};
+      // yeni koltuklar ve etkileri
+      const a = G.createState(50); a.cash = 5e9; a.rankIdx = 3; a.nextCard = 1e9; G.act(a, 'enter', 'market'); G.act(a, 'director', 'market');
+      const u0 = G.unitCostBase(a, 'market'), w0 = G.wagesOf(a, a.branches[0]);
+      G.act(a, 'hireC', 'prod'); G.act(a, 'hireC', 'hr');
+      out.seats = G.CSUITE.map(c => c.id).join(',');
+      out.unit = G.unitCostBase(a, 'market') / u0; out.wage = G.wagesOf(a, a.branches[0]) < w0;
+      // kişi: isim, prim, terfi indirimi, tazminat, RNG tüketmez
+      const e = G.execOf(a, 'prod'); out.name = !!(e && e.name && e.name.includes(' '));
+      e.loy = 50; const c0 = a.cash; G.act(a, 'bonusC', 'prod'); out.bonus = [e.loy, c0 - a.cash > 0];
+      a.day = 210; e.since = 0; const r0 = a.r; G.execTick(a); out.rng = a.r === r0; out.promo = e.promo;
+      const c1 = a.cash; G.act(a, 'hireC', 'prod'); out.promoCost = (c1 - a.cash) / G.csCost(1);
+      const c2 = a.cash; G.act(a, 'fireC', 'hr'); out.sev = [c2 - a.cash, G.csWage(1) * 30, a.xtra.by.tazminat < 0, !G.execOf(a, 'hr')];
+      // istifa: sadakat sıfırlanınca birkaç ay içinde koltuk boşalır
+      G.act(a, 'hireC', 'cfo'); let quit = false;
+      for (let m = 1; m <= 24 && !quit; m++) { const x = G.execOf(a, 'cfo'); if (!x) { quit = true; break; } x.loy = 0; a.day = 210 + m * 30; G.execTick(a); quit = !G.csCost || !a.cSuite.cfo; }
+      out.quit = quit;
+      // halka arz
+      const st = G.createState(51); st.cash = 3e8; st.rankIdx = 3; st.nextCard = 1e9;
+      for (const k of ['bufe', 'kafe', 'market']) { G.act(st, 'enter', k); for (let i = 0; i < 4; i++) G.act(st, 'open', k); G.act(st, 'fillStaff', k); }
+      for (const k of ['autoStock', 'autoPrice', 'autoStaff']) G.act(st, 'setAll', k, true);
+      out.early = G.act(st, 'ipo', 0.2);
+      for (let d = 0; d < 185; d++) G.simDay(st);
+      const cash0 = st.cash, mv = G.marketValue(st);
+      out.ipo = G.act(st, 'ipo', 0.2);
+      const I = st.ipo; out.own = G.ownShare(st); out.raised = (st.cash - cash0) / (I.pub * I.price * 0.95);
+      out.nw = Math.abs(G.netWorth(st) - (G.companyValue(st) * 0.8 + (st.personalWealth || 0))) < 1;
+      const pw0 = st.personalWealth; st.board.divRecent = 0; const amt = Math.floor(G.divPool ? G.divPool(st) * 0.1 : 0); G.act(st, 'dividend', 0.1); out.div = [st.personalWealth - pw0, amt * 0.8 * 0.9];
+      const p0 = I.price; for (let d = 0; d < 10; d++) G.simDay(st); out.moved = I.price !== p0 && I.h.length >= 10;
+      const pub0 = I.pub; G.act(st, 'ipoBuyback'); out.bb = I.pub < pub0;
+      let iss = 0, last; for (let k = 0; k < 6; k++) { last = G.act(st, 'ipoIssue'); if (last === true) iss++; else break; }
+      out.issue = [iss, typeof last === 'string', G.ownShare(st) >= 0.51 - 1e-9];
+      // hisseyle birleşme
+      st.cash += 5e9; for (let k = 0; k < 3; k++) G.act(st, 'holdBuy', 'h2');
+      const cashB = st.cash, pubB = I.pub; out.merge = G.act(st, 'holdMerge', 'h2');
+      out.merged = [st.holdings[1].gone, I.pub > pubB, st.cash >= cashB];
+      // temele bağlı borsa
+      const z = G.createState(52); z.econ.cyc = 0.03; const T = G.STOCKS.find(x => x.id === 'TKNO'), B = G.STOCKS.find(x => x.id === 'BANK');
+      out.fund = G.stockFund(z, T) > 0; z.econ.cyc = 0; z.econ.rate = 0.3; out.bank = G.stockFund(z, B) > 0 && G.stockFund(z, T) < 0;
+      // eski kayıt
+      const o = JSON.parse(JSON.stringify(st)); o.v = 18; delete o.execs; o.ipo = { total: -1 }; const m = G.migrate(o);
+      out.mig = [m.v, typeof m.execs, m.ipo];
+      return out;
+    });
+    assert.equal(r.seats, 'cfo,cmo,coo,ceo,cto,hr,prod,logi');
+    assert.ok(Math.abs(r.unit - 0.98) < 1e-9 && r.wage, 'Üretim maliyeti, İK maaşı düşürür');
+    assert.ok(r.name, 'yöneticinin adı var');
+    assert.ok(r.bonus[0] === 70 && r.bonus[1], 'prim sadakati artırır');
+    assert.ok(r.rng && r.promo, 'kıdem dolunca terfi hazır, RNG tüketilmez');
+    assert.ok(Math.abs(r.promoCost - 0.75) < 1e-9, 'terfi %25 indirimli');
+    assert.ok(Math.abs(r.sev[0] - r.sev[1]) < 1 && r.sev[2] && r.sev[3], 'işten çıkarmada 30 günlük tazminat');
+    assert.ok(r.quit, 'sadakati sıfırlanan yönetici istifa eder');
+    assert.ok(typeof r.early === 'string', 'şartlar sağlanmadan halka arz olmaz');
+    assert.equal(r.ipo, true); assert.ok(Math.abs(r.own - 0.8) < 1e-9);
+    assert.ok(Math.abs(r.raised - 1) < 1e-6, 'halka arz geliri = satılan hisse × fiyat × (1 − aracı payı)');
+    assert.ok(r.nw, 'net değere yalnızca senin payın sayılır');
+    assert.ok(Math.abs(r.div[0] - r.div[1]) < 1, 'temettünün ortaklara düşen kısmı sana gelmez');
+    assert.ok(r.moved && r.bb, 'hisse fiyatı hareket eder, geri alım halka açık payı azaltır');
+    assert.ok(r.issue[0] >= 1 && r.issue[1] && r.issue[2], 'ikincil arz kontrol payının altına indirmez ' + JSON.stringify(r.issue));
+    assert.equal(r.merge, true); assert.deepEqual(r.merged, [true, true, true], 'hisseyle birleşme nakit ödemeden yapılır');
+    assert.ok(r.fund && r.bank, 'borsa döngü ve faizle hareket eder');
+    assert.deepEqual(r.mig, [19, 'object', null]);
+    // arayüz: halka arz kartı ve yönetici bilgisi
+    await page.evaluate(() => { G.newGame(53); G.setSpeed(0); const s = G.st; s.cash = 5e8; s.rankIdx = 3; s.unlockedTabs.holding = true; s.unlockedTabs.finance = true; G.act(s, 'enter', 'bufe'); G.act(s, 'hireC', 'ceo'); G.days(2); });
+    await page.evaluate(() => document.querySelector('[data-tab="finance"]').click());
+    await page.evaluate(() => document.querySelector('[data-a="fintab"][data-t="stocks"]').click());
+    const fx = await page.textContent('#panel');
+    assert.ok(fx.includes('Halka Arz') && fx.includes('Son 30 günde kâr'), 'halka arz kartı');
+    await page.evaluate(() => document.querySelector('[data-tab="holding"]').click());
+    const hx = await page.textContent('#panel');
+    assert.ok(hx.includes('CEO') && hx.includes('sadakat') && hx.includes('Prim'), 'yönetici kişi bilgisi');
   });
 
   await test('10x hız: geç oyunda (40+ şube, C-Level, emirler) gün hesabı hızlı', async () => {
