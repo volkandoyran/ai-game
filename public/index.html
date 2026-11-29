@@ -834,7 +834,7 @@ function createState(seed, meta) {
     wageMul: 1, priceMul: 1,
     sectors: {}, branches: [], mods: [], log: [], hist: [],
     nextEvent: 25,
-    settings: { autoStock: false, autoPrice: false, autoStaff: false, pauseOnCard: true, autoDecide: false },
+    settings: { autoStock: false, autoPrice: false, autoStaff: false, pauseOnCard: true, autoDecide: false, lowStockPause: false },
     // v2 alanları
     rep: 50, rankIdx: 0, synergy: [], pending: null, lastCard: '', nextCard: 14,
     loans: [], loanSeq: 1, taxAcc: 0, taxPaid: 0, rivals: [], nextRival: 0, calm: 0,
@@ -875,7 +875,7 @@ function migrate(s) {
     return x;
   });
   if (typeof s.nextId !== 'number') s.nextId = s.branches.reduce((m, b) => Math.max(m, (b.id | 0) + 1), 1);
-  s.settings = Object.assign({ autoStock: false, autoPrice: false, autoStaff: false, pauseOnCard: true, autoDecide: false, offline: true }, s.settings || {});
+  s.settings = Object.assign({ autoStock: false, autoPrice: false, autoStaff: false, pauseOnCard: true, autoDecide: false, offline: true, lowStockPause: false }, s.settings || {});
   const def = {
     port: {}, props: [], lux: [], news: [], upcoming: null, lastSeen: 0,
     rep: 50, synergy: [], pending: null, lastCard: '', nextCard: (s.day || 0) + 10,
@@ -1304,6 +1304,19 @@ function newBranch(st, sec, cost, reg) {
   return b;
 }
 
+// v9: stok yönetimi yardımcıları
+const STOCK_DAYS = [3, 5, 7, 14], LOW_STOCK_DAYS = 1.5;
+const stockDaily = (b) => Math.max(b.avgSales, SEC[b.sec].D * 0.5);
+const stockDaysLeft = (b) => (b.avgSales > 0 ? b.stock / b.avgSales : 99);
+function stockAllPlan(st, sec, days) {
+  const items = []; let cost = 0;
+  for (const b of st.branches) {
+    if (b.autoStock || (sec && b.sec !== sec)) continue;
+    const q = Math.max(0, stockDaily(b) * days - b.stock); if (q < 1e-6) continue;
+    const c = q * branchUnit(st, b); items.push({ b, q, c }); cost += c;
+  }
+  return { items, cost };
+}
 function buyStockQty(st, b, qty, minCash) {
   const u = branchUnit(st, b);
   qty = Math.max(0, Math.min(qty, Math.max(0, st.cash - Math.min(0, minCash || 0)) / u));
@@ -1333,7 +1346,7 @@ function simDay(st) {
   if (st.over) return null;
   st.day++;
   let dayProfit = 0;
-  const report = { restocks: [], sales: {}, loanPaid: 0, tax: 0 };
+  const report = { restocks: [], lowStock: [], sales: {}, loanPaid: 0, tax: 0 };
 
   // v6: dalgalı tedarik bölgelerinde günün maliyet çarpanı
   st.supplyDay = {};
@@ -1370,6 +1383,12 @@ function simDay(st) {
     if (b.autoStock && b.stock < b.avgSales * 2) {
       const q = buyStockQty(st, b, b.avgSales * 5 - b.stock, (b.avgProfit == null ? b.last.profit : b.avgProfit) > 0 ? supFloor : 0);
       if (q > 0) { b.last.restocked = q; report.restocks.push(b.id); }
+    }
+    // v9: elle stoklanan şubede stok azalınca bir kez uyar (stok toparlanınca uyarı yeniden kurulur)
+    if (!b.autoStock) {
+      const left = stockDaysLeft(b);
+      if (left < LOW_STOCK_DAYS && !b.lowWarn) { b.lowWarn = true; report.lowStock.push(b.id); }
+      else if (left >= LOW_STOCK_DAYS * 2) b.lowWarn = false;
     }
     // müdür: fiyatı yavaşça hedefe çeker, ekibi birer birer ayarlar
     if (b.autoPrice || b.autoStaff) {
@@ -1787,11 +1806,25 @@ const ACTIONS = {
     st.cash -= c; b.invested += c; b.lvl++;
     return true;
   },
-  stock(st, id) {
+  stock(st, id, days) {
     const b = st.branches.find(x => x.id === id); if (!b) return 'Şube yok.';
-    const want = Math.max(b.avgSales, SEC[b.sec].D * 0.5) * 5;
+    days = STOCK_DAYS.includes(days) ? days : 5;
+    const want = Math.max(0, stockDaily(b) * days - b.stock);
+    if (want < 1e-6) return 'Stok zaten ' + days + ' günlük.';
     const q = buyStockQty(st, b, want);
+    if (q > 0) b.lowWarn = false;
     return q > 0 ? true : 'Stok alacak nakit yok.';
+  },
+  // v9: toplu stok siparişi. Sektördeki (sec yoksa tüm) elle stoklanan şubeleri hedef güne tamamlar; nakit yetmezse eşit oranda dağıtır.
+  stockAll(st, sec, days) {
+    days = STOCK_DAYS.includes(days) ? days : 5;
+    const plan = stockAllPlan(st, sec, days);
+    if (!plan.items.length) return 'Elle stoklanan ve eksiği olan şube yok.';
+    if (st.cash <= 0) return 'Stok alacak nakit yok.';
+    const f = Math.min(1, st.cash / plan.cost);
+    for (const it of plan.items) { buyStockQty(st, it.b, it.q * f); it.b.lowWarn = false; }
+    log(st, '📦 Toplu stok siparişi: ' + plan.items.length + ' şube, ' + days + ' günlük, ' + money(plan.cost * f) + (f < 1 ? ' (nakit yettiği kadar %' + Math.round(f * 100) + ')' : '') + '.', '');
+    return true;
   },
   price(st, id, dir) {
     const b = st.branches.find(x => x.id === id); if (!b) return 'Şube yok.';
@@ -2338,7 +2371,7 @@ const $ = (id) => document.getElementById(id);
 let st = null;
 let speed = 1, tab = 'sectors', view = null; // view: açık sektör kimliği
 let loanTerm = 1, finTab = 'bank';
-const DAY_SEC = 2;           // 1x hızda bir gün kaç saniye
+const DAY_SEC = 4;           // v9: 1x hızda bir gün 4 saniye (daha rahat takip); 3x ≈ 1,3 sn, 10x = 0,4 sn
 let acc = 0, dirty = true, holdUntil = 0, lastRender = 0, pointerDown = false;
 let best = 0, inAction = false, botRunning = false;
 const freshCards = new Set(), flashToggles = new Set();
@@ -2495,7 +2528,7 @@ function doAction(name, ...args) {
     else if (name === 'stockBuy' || name === 'stockSell' || name === 'sellProp') SFX.coin();
     else if (name === 'buyProp') SFX.build();
     else if (name === 'buyLux') { /* kutlama onLog'da */ }
-    else if (['upgrade', 'stock', 'campaign', 'loan', 'repay', 'dividend', 'inject'].includes(name)) SFX.coin();
+    else if (['upgrade', 'stock', 'stockAll', 'campaign', 'loan', 'repay', 'dividend', 'inject'].includes(name)) SFX.coin();
     else if (name === 'upgradeAll' || name === 'buildMega') { SFX.build(); SFX.levelup(); }
     else if (name === 'fillStaff' || name === 'hireC' || name === 'transferC') SFX.hire();
     else if (name === 'bidTender') SFX.coin();
@@ -2849,6 +2882,7 @@ function renderSectorDetail(sid) {
   if (brFilter !== 'all' && !regs.some(x => x.id === brFilter)) brFilter = 'all';
   const compact = brView ? brView === 'compact' : mine.length >= 8;
   const list = mine.filter(b => brFilter === 'all' || b.reg === brFilter);
+  h += stockBar(sid, mine);
   if (mine.length > 1) h += `<div class="brTools" role="toolbar" aria-label="Şube listesi">
     <button class="btn small ${brFilter === 'all' ? 'on' : ''}" data-a="brf" data-k="all" aria-pressed="${brFilter === 'all'}">Tümü (${mine.length})</button>
     ${regs.length > 1 ? regs.map(x => `<button class="btn small ${brFilter === x.id ? 'on' : ''}" data-a="brf" data-k="${x.id}" aria-pressed="${brFilter === x.id}">${x.icon} ${esc(x.name)} (${mine.filter(b => b.reg === x.id).length})</button>`).join('') : ''}
@@ -2859,7 +2893,16 @@ function renderSectorDetail(sid) {
   for (const b of list) h += compact && !brOpen.has(b.id) ? branchRow(b) : branchCard(b, compact);
   return h + '</div>';
 }
-let brFilter = 'all', brView = null; const brOpen = new Set();
+let brFilter = 'all', brView = null, stockDaysSel = 5; const brOpen = new Set();
+// v9: toplu stok siparişi çubuğu (yalnızca elle stoklanan şube varsa)
+function stockBar(sid, mine) {
+  const man = mine.filter(b => !b.autoStock); if (!man.length) return '';
+  const low = man.filter(b => stockDaysLeft(b) < LOW_STOCK_DAYS).length, plan = stockAllPlan(st, sid, stockDaysSel), S = SEC[sid];
+  return `<div class="card"><div class="row between"><h3>📦 Toplu Stok Siparişi</h3><span class="sub">${man.length} elle stoklanan şube${low ? ' · <span class="neg">' + low + ' azalıyor</span>' : ''}</span></div>
+    <div class="seg" style="margin-top:6px">${STOCK_DAYS.map(d => `<button class="${d === stockDaysSel ? 'on' : ''}" data-a="stockDays" data-k="${d}" aria-pressed="${d === stockDaysSel}">${d} gün</button>`).join('')}</div>
+    ${S.spoil ? `<div class="sub" style="margin-top:4px">⚠️ Taze ürün: stok günde %${Math.round(S.spoil * 1000) / 10} bozulur, uzun sipariş israf eder.</div>` : ''}
+    <button class="btn ${plan.items.length && st.cash > 0 ? 'gold' : ''}" style="width:100%;margin-top:6px" data-a="stockAll" data-sec="${sid}" ${plan.items.length && st.cash > 0 ? '' : 'disabled'}>Hepsini ${stockDaysSel} güne tamamla · ${money(plan.cost)}${plan.cost > st.cash && st.cash > 0 ? ' (nakit kadar)' : ''}</button></div>`;
+}
 function branchRow(b) {
   const s = SEC[b.sec], daysLeft = b.avgSales > 0 ? b.stock / b.avgSales : 99, low = daysLeft < 1.5;
   return `<div class="card branchCard ${b.last.stockout || b.stock < 1 ? 'alert-stockout' : ''}" data-branch="${b.id}">
@@ -3289,6 +3332,7 @@ function renderSettings() {
   <div class="card"><h3>Karar kartları</h3>
     <div style="display:grid;gap:6px;margin-top:6px">
       ${def('pauseOnCard', '⏸️ Kart gelince oyunu duraklat', 'Kapalıysa kart sayfanın üstünde bekler, oyun akar; 6 gün içinde seçmezsen güvenli seçenek uygulanır')}
+      ${def('lowStockPause', '📦 Stok azalınca oyunu duraklat', 'Elle stokladığın bir şubede stok 1,5 günün altına inince oyun durur; kapalıyken yalnızca bildirim gelir')}
       ${def('autoDecide', '🤵 Danışman otomatik karar versin', 'Kartlarda her zaman güvenli seçeneği seçer. İtibarı ya da nakdi koruyan politikalar Holding › Yönetim Politikası\'nda')}
     </div></div>
   <div class="card"><h3>Çevrimdışı kazanç</h3>
@@ -3551,7 +3595,10 @@ function panelClick(e) {
   switch (a) {
     case 'back': view = null; SFX.click(); renderAll(true); return;
     case 'enter': case 'open': case 'campaign': case 'director': doAction(a, el.dataset.sec); return;
-    case 'upgrade': case 'stock': doAction(a, id); return;
+    case 'upgrade': doAction(a, id); return;
+    case 'stock': doAction(a, id, stockDaysSel); return;
+    case 'stockDays': stockDaysSel = +el.dataset.k; SFX.click(); renderAll(true); return;
+    case 'stockAll': doAction('stockAll', el.dataset.sec, stockDaysSel); return;
     case 'price': case 'staff': doAction(a, id, d); return;
     case 'toggle': doAction('toggle', id, el.dataset.k); return;
     case 'decide': doAction('decide', +el.dataset.i); return;
@@ -3713,6 +3760,11 @@ function tickDays(n, ui) {
     rep = simDay(st);
     if (rep) {
       for (const id of rep.restocks.slice(0, 2)) trucks.push({ x: -30, id });
+      if (ui && rep.lowStock.length) { // v9: stok uyarısı
+        const b = st.branches.find(x => x.id === rep.lowStock[0]);
+        toast('📦 ' + (b ? SEC[b.sec].icon + ' ' + SEC[b.sec].name + ' #' + b.id : 'Şube') + ' stoğu azaldı' + (rep.lowStock.length > 1 ? ' (+' + (rep.lowStock.length - 1) + ' şube)' : '') + '. Toplu sipariş için sektör sayfasına bak.', 'bad');
+        if (st.settings.lowStockPause) { speed = 0; renderTop(); break; }
+      }
 
     }
   }
@@ -3758,7 +3810,7 @@ window.G = {
   SECTORS, SEC, EVENTS, CARDS, SYNERGIES, PERKS, RANKS, createState, simDay, act, netWorth, demandAt, managerPlan, botRun, money,
   STOCKS, PROPS, LUX, offlineSummary, applyOffline, checkOffline, PROFILES, applyProfile, skyAt, spawnPops, portfolioValue, propsValue, rebuildTicker,
   migrate, curRank, loanLimit, visionFor, companyValue, marketShare, upgradeAllPlan, staffPlan, bracketTax, periodTax, profit30, divPool,
-  REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick, triggerEvent, directorRegion, marketTick, goalsTick, regionRulesTick, GOAL_KINDS, REG_RULES, SPECS, refPrice, capacity, SELLERS, negoSeller, SECTOR_PROFILE, hashNoise, rampMul, propTick, propNet, propSellMul, marketHeat, creditRoom, supplierLine, turnDebtTotal,
+  REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick, triggerEvent, directorRegion, marketTick, goalsTick, regionRulesTick, GOAL_KINDS, REG_RULES, SPECS, refPrice, capacity, SELLERS, negoSeller, SECTOR_PROFILE, hashNoise, rampMul, propTick, propNet, propSellMul, marketHeat, STOCK_DAYS, stockAllPlan, DAY_SEC, creditRoom, supplierLine, turnDebtTotal,
   crisisPolicy, policyPick, CSUITE, MEGA, megaValue, csCost, csWage, openCost, upgradeCost, loseHeart, buyPerk, spawnCard, refreshSynergy, unitCost, rentOf, wagesOf,
   newGame: (seed) => newGame(seed),
   load: () => { const s = loadSave(); if (s) startGame(s); return !!s; },

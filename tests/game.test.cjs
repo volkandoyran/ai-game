@@ -1299,6 +1299,38 @@ async function run() {
     assert.deepEqual(r.mig, ['mahalle', 0]);
   });
 
+  await test('v9 zaman ve stok: 1x gün 4 sn, stok uyarısı bir kez, toplu sipariş gün seçimli ve nakit kadar', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const st = G.createState(101); st.cash = 1e8; st.nextCard = 1e9; G.act(st, 'enter', 'kafe'); for (let i = 0; i < 3; i++) G.act(st, 'open', 'kafe');
+      for (const b of st.branches) { b.autoStock = false; b.avgSales = 100; b.stock = 1000; }
+      const b0 = st.branches[0]; b0.stock = 100; b0.cashiers = 0; // satış yok, stok 1 gün
+      const r1 = G.simDay(st), r2 = G.simDay(st);
+      const plan = G.stockAllPlan(st, 'kafe', 7);
+      const ok = G.act(st, 'stockAll', 'kafe', 7);
+      const days = st.branches.map(b => b.stock / Math.max(b.avgSales, G.SEC.kafe.D * 0.5));
+      // nakit yetmezse oranlı alır, kasa eksiye düşmez
+      const p2 = G.createState(102); p2.cash = 1e8; G.act(p2, 'enter', 'market'); G.act(p2, 'open', 'market'); for (const b of p2.branches) { b.autoStock = false; b.stock = 0; }
+      const need = G.stockAllPlan(p2, 'market', 14).cost; p2.cash = need / 2; G.act(p2, 'stockAll', 'market', 14);
+      const single = G.act(p2, 'stock', p2.branches[0].id, 3);
+      return { day: G.DAY_SEC, low1: r1.lowStock, low2: r2.lowStock, n: plan.items.length, ok, days, cashLeft: p2.cash, single, stockDays: G.STOCK_DAYS };
+    });
+    assert.equal(r.day, 4);
+    assert.equal(r.low1.length, 1, 'stok azalınca uyarı'); assert.equal(r.low2.length, 0, 'aynı şube için tekrar uyarmaz');
+    assert.ok(r.n >= 1); assert.equal(r.ok, true); assert.ok(r.days.every(d => d >= 6.9), 'hepsi 7 güne tamamlandı: ' + r.days);
+    assert.ok(r.cashLeft >= -1, 'toplu sipariş kasayı eksiye düşürmez');
+    assert.deepEqual(r.stockDays, [3, 5, 7, 14]);
+    // arayüz: toplu stok çubuğu ve stok azalınca duraklatma ayarı
+    await page.evaluate(() => { G.newGame(103); G.setSpeed(0); const st = G.st; st.cash = 5e6; st.nextCard = 1e9; G.act(st, 'enter', 'kafe'); G.act(st, 'open', 'kafe'); for (const b of st.branches) { b.autoStock = false; b.stock = 1; } st.settings.lowStockPause = true; G.days(0); });
+    await page.click('[data-open="kafe"]', { position: { x: 30, y: 20 } });
+    await page.click('[data-a="stockDays"][data-k="14"]');
+    assert.match(await page.textContent('[data-a="stockAll"]'), /14 güne/);
+    await page.click('[data-a="stockAll"]');
+    assert.ok(await page.evaluate(() => G.st.branches.every(b => b.stock > 10)), 'toplu sipariş arayüzden çalışır');
+    await page.evaluate(() => { for (const b of G.st.branches) { b.stock = 0.5; b.lowWarn = false; b.avgSales = 50; } G.setSpeed(10); });
+    await page.waitForFunction(() => G.st && document.querySelector('#speed button.on') && document.querySelector('#speed button.on').dataset.speed === '0', null, { timeout: 5000 });
+  });
+
   await test('10x hız: geç oyunda (40+ şube, C-Level, emirler) gün hesabı hızlı', async () => {
     await fresh();
     const r = await page.evaluate(() => {
