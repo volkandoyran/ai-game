@@ -500,8 +500,10 @@ async function run() {
     const d0 = await page.evaluate(() => G.st.day);
     await page.evaluate(() => G.setSpeed(10)); await page.waitForTimeout(500);
     assert.equal(await page.evaluate(() => G.st.day), d0, 'özet açıkken oyun ilerlememeli');
-    await page.click('#btnClaim');
-    assert.ok(await page.isHidden('#offlineModal'));
+    const brief = await page.textContent('#offlineBody');
+    assert.match(brief, /SABAH BRİFİNGİ/); assert.equal(await page.locator('#offlineBody .brief li').count(), 3, 'brifing 3 madde');
+    await page.keyboard.press('Escape');
+    assert.ok(await page.isHidden('#offlineModal'), 'Escape brifingi kapatır (kazancı alır)');
     const gained = await page.evaluate((c) => G.st.cash - c, exp.cash);
     assert.ok(Math.abs(gained - exp.sum.sum) / exp.sum.sum < 0.02, 'kasaya aktarılan ' + gained + ' / ' + exp.sum.sum);
     // ayar kapalıysa ya da 5 dakikadan kısa ise pencere çıkmaz
@@ -910,13 +912,13 @@ async function run() {
     await page.evaluate(() => { G.newGame(9); const st = G.st; st.cash = 5e6; st.unlockedTabs.finance = true; G.days(0); G.setSpeed(1); });
     await page.click('[data-tab="finance"]'); await page.click('[data-a="fintab"][data-t="estate"]');
     await page.click('[data-a="negoStart"][data-ref="dukkan"]');
-    assert.ok(await page.isVisible('#negoModal .patience'));
+    assert.ok(await page.isVisible('#negoModal .patSeg'));
     const d0 = await page.evaluate(() => G.st.day); await page.waitForTimeout(1500);
     assert.equal(await page.evaluate(() => G.st.day), d0, 'pazarlıkta oyun duraklar');
     await page.click('#negoModal [data-a="negoOffer"][data-d="0.05"]');
     assert.ok(await page.evaluate(() => !G.st.nego || G.st.nego.round === 1));
     if (await page.isVisible('#negoModal [data-a="negoLeave"]')) await page.click('#negoModal [data-a="negoLeave"]');
-    assert.ok(!(await page.isVisible('#negoModal .patience')));
+    assert.ok(!(await page.isVisible('#negoModal .patSeg')));
     await page.evaluate(() => G.setSpeed(0));
   });
 
@@ -1116,6 +1118,83 @@ async function run() {
     await page.click('[data-open="kafe"]');
     await page.click('[data-a="setSpec"][data-k="chain"]');
     assert.equal(await page.evaluate(() => G.st.sectors.kafe.spec), 'chain');
+  });
+
+  await test('arayüz: başlangıç profilleri, gün döngüsü göğü, rütbe şeridi', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const a = G.createState(5), b = G.createState(5), c = G.createState(5);
+      G.applyProfile(a, 'esnaf'); G.applyProfile(b, 'girisimci'); G.applyProfile(c, 'bankaci');
+      const sky = [0, 0.25, 0.5, 0.75, 0.95].map(p => G.skyAt(p).night);
+      return { a: [a.cash, a.rep, a.hearts, a.profile], b: [b.cash, b.rep, b.hearts], c: [c.cash, c.rep, c.hearts], n: G.PROFILES.length, sky };
+    });
+    assert.equal(r.n, 3); assert.equal(r.a[3], 'esnaf');
+    assert.ok(Math.abs(r.b[0] - r.a[0] * 0.9) < 1 && r.b[1] > r.a[1], 'Genç Girişimci: −%10 nakit, +itibar');
+    assert.equal(r.c[0], r.a[0] + 50e3); assert.equal(r.c[2], r.a[2] - 1, 'Eski Bankacı: +nakit, −1 kalp');
+    assert.ok(r.sky.every(v => v >= 0 && v <= 1)); assert.ok(Math.max(...r.sky) > 0.6 && Math.min(...r.sky) < 0.1, 'gece ve gündüz var: ' + r.sky);
+    // başlık ekranında profil seçimi yeni oyuna uygulanır
+    await page.goto(FILE + '?fresh&mute&nocards&seed=42'); await page.waitForFunction(() => window.G);
+    if (await page.isVisible('[data-prof="bankaci"]')) {
+      await page.click('[data-prof="bankaci"]');
+      assert.equal(await page.getAttribute('[data-prof="bankaci"]', 'aria-checked'), 'true');
+      await page.click('#btnNew');
+      assert.equal(await page.evaluate(() => G.st.profile), 'bankaci');
+    }
+  });
+
+  await test('arayüz: şube listesinde bölge filtresi ve kompakt/detaylı görünüm (8+ şubede kompakt)', async () => {
+    await fresh();
+    await page.evaluate(() => { G.newGame(61); G.setSpeed(0); const st = G.st; st.cash = 5e7;
+      G.act(st, 'enter', 'kafe'); for (let i = 0; i < 4; i++) G.act(st, 'open', 'kafe');
+      st.branches.forEach((b, i) => { if (i >= 3) b.reg = 'ilce'; }); G.days(0); });
+    await page.click('[data-open="kafe"]');
+    assert.equal(await page.locator('.branch-list.compact').count(), 0, '5 şubede detaylı');
+    assert.equal(await page.locator('[data-a="brf"]').count(), 3, 'Tümü + 2 bölge');
+    await page.click('[data-a="brf"][data-k="ilce"]');
+    assert.equal(await page.locator('.branch-list [data-branch]').count(), 2, 'yalnızca İlçe şubeleri');
+    await page.click('[data-a="brf"][data-k="all"]');
+    assert.equal(await page.locator('.branch-list [data-branch]').count(), 5);
+    await page.click('[data-a="brv"][data-k="compact"]');
+    assert.equal(await page.locator('.branch-list.compact').count(), 1);
+    await page.click('.branch-list [data-a="brx"] >> nth=0');
+    assert.equal(await page.locator('.branch-list .expanded').count(), 1, '⋯ şubeyi açar');
+    // 8+ şubede varsayılan kompakt; başka sektöre geçince sıfırlanır
+    await page.evaluate(() => { const st = G.st; for (let i = 0; i < 4; i++) G.act(st, 'open', 'kafe'); st.branches.forEach((b, i) => { if (i >= 3 && i < 8) b.reg = 'ilce'; }); });
+    await page.click('[data-tab="sectors"]'); await page.evaluate(() => { G.act(G.st, 'enter', 'bufe'); G.days(0); });
+    await page.click('[data-open="bufe"]'); await page.click('[data-tab="sectors"]');
+    await page.click('[data-open="kafe"]');
+    assert.ok(await page.evaluate(() => G.st.branches.filter(b => b.sec === 'kafe').length) >= 8);
+    assert.equal(await page.locator('.branch-list.compact').count(), 1, '8+ şubede kompakt varsayılan');
+    await page.click('[data-a="brv"][data-k="detail"]');
+    assert.equal(await page.locator('.branch-list.compact').count(), 0);
+    // stoksuz şube uyarı alır
+    await page.evaluate(() => { const b = G.st.branches.find(x => x.sec === 'kafe'); b.stock = 0; b.autoStock = false; G.days(0); });
+    assert.ok(await page.locator('.branchCard.alert-stockout').count() >= 1);
+  });
+
+  await test('arayüz: telefonda kompakt şube listesi taşmaz; Escape pazarlığı kapatır', async () => {
+    const m = await browser.newContext({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true });
+    const p = await m.newPage();
+    p.on('pageerror', (e) => errors.push(e.message));
+    await p.goto(FILE + '?fresh&mute&nocards&seed=4&auto');
+    await p.evaluate(() => { G.setSpeed(0); const st = G.st; st.cash = 5e7; G.act(st, 'enter', 'kafe'); for (let i = 0; i < 7; i++) G.act(st, 'open', 'kafe'); st.branches.forEach((b, i) => { if (i >= 3) b.reg = 'ilce'; }); G.days(1); });
+    await p.tap('[data-tab="sectors"]'); await p.tap('[data-open="kafe"]', { position: { x: 30, y: 20 } });
+    assert.equal(await p.locator('.branch-list.compact').count(), 1);
+    const over = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert.ok(over <= 1, 'kompakt listede ' + over + 'px taşma');
+    const small = await p.evaluate(() => [...document.querySelectorAll('.branch-list button, .brTools button')].filter(b => b.offsetParent).map(b => b.getBoundingClientRect().height).filter(h => h < 44).length);
+    assert.equal(small, 0, '44px altı dokunma alanı');
+    const cashOk = await p.evaluate(() => { const c = document.querySelector('#cashBox .cash'); return c.scrollWidth <= c.clientWidth + 1; });
+    assert.ok(cashOk, '360px genişlikte kasa tutarı kesilmemeli');
+    if (SHOT_DIR) await p.screenshot({ path: path.join(SHOT_DIR, 'mobile-compact.png'), fullPage: true });
+    await p.evaluate(() => { G.st.unlockedTabs.finance = true; G.days(0); });
+    await p.tap('[data-tab="finance"]'); await p.tap('[data-a="fintab"][data-t="estate"]');
+    await p.tap('[data-a="negoStart"][data-ref="dukkan"]');
+    assert.ok(await p.isVisible('#negoModal .patSeg'));
+    assert.equal(await p.locator('#negoModal .risk').count() >= 3, true, 'tekliflerde risk etiketi');
+    await p.keyboard.press('Escape');
+    assert.ok(!(await p.isVisible('#negoModal .patSeg')), 'Escape masadan kalkar');
+    await m.close();
   });
 
   await test('10x hız: geç oyunda (40+ şube, C-Level, emirler) gün hesabı hızlı', async () => {

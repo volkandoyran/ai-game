@@ -14,17 +14,26 @@
 <link rel="icon" href="icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
+  /* ---- Borsa Kokpiti tasarım sistemi ---- */
   :root{
-    --bg:#0e1424; --panel:#161f36; --panel2:#1d2945; --line:rgba(255,255,255,.1);
-    --text:#e8eefc; --dim:#9aa8c7; --gold:#ffd54f; --green:#66bb6a; --red:#ef5350; --blue:#4fc3f7;
+    --bg-void:#070b14; --bg-surface:#0f172a; --bg-elevated:#1e293b;
+    --border-subtle:rgba(148,163,184,.16); --border-gold:rgba(245,158,11,.45);
+    --accent-gold:#f59e0b; --accent-emerald:#10b981; --accent-crimson:#ef4444; --accent-cyan:#38bdf8;
+    --text-primary:#f8fafc; --text-muted:#94a3b8;
+    /* eski adlar yeni palete bağlı (tüm bileşenler otomatik yeni temayı alır) */
+    --bg:var(--bg-void); --panel:var(--bg-surface); --panel2:var(--bg-elevated); --line:var(--border-subtle);
+    --text:var(--text-primary); --dim:var(--text-muted); --gold:var(--accent-gold); --green:var(--accent-emerald); --red:var(--accent-crimson); --blue:var(--accent-cyan);
   }
   *{box-sizing:border-box}
-  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
-  body{overflow-x:hidden}
+  html,body{margin:0;min-height:100%;background:var(--bg-void);color:var(--text);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+  body{overflow-x:hidden;background:radial-gradient(circle at 50% 0%,#131c31 0%,var(--bg-void) 68%) fixed;color:var(--text-primary);font-variant-numeric:tabular-nums;transition:background .6s}
+  /* rütbeye göre atmosfer: Zincir Patronu camgöbeği, Sanayici ve üstü altın tonu */
+  body.rank-tier-2{background:radial-gradient(circle at 50% 0%,#0f292e 0%,var(--bg-void) 70%) fixed}
+  body.rank-tier-3{background:radial-gradient(circle at 50% 0%,#261d12 0%,var(--bg-void) 72%) fixed}
   button{font:inherit;color:inherit;cursor:pointer;border:0}
   #app{max-width:760px;margin:0 auto;padding:0 12px calc(24px + env(safe-area-inset-bottom));min-height:100%}
   /* üst bar */
-  #top{position:sticky;top:0;z-index:5;background:linear-gradient(var(--bg) 85%,transparent);padding:10px 0 6px}
+  #top{position:sticky;top:0;z-index:5;margin:0 -12px;padding:10px 12px 6px;background:rgba(15,23,42,.86);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-bottom:1px solid var(--border-subtle)}
   .row{display:flex;align-items:center;gap:8px}
   .between{justify-content:space-between}
   .cash{font-size:24px;font-weight:800;color:var(--gold);letter-spacing:.3px}
@@ -35,17 +44,55 @@
   .speed button{padding:6px 10px;background:transparent;font-size:13px;font-weight:700;color:var(--dim)}
   .speed button.on{background:var(--gold);color:#111}
   .icon-btn{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 9px;font-size:14px}
-  #city{display:block;width:100%;height:150px;border-radius:14px;background:#0b1020;margin:6px 0 8px}
+  #city{display:block;width:100%;height:150px;border-radius:12px;background:#0a1020;margin:6px 0 8px;border:1px solid var(--border-subtle)}
   .tabs{display:flex;gap:6px;margin-bottom:10px}
   .tabs button{flex:1;padding:9px 6px;border-radius:10px;background:var(--panel);border:1px solid var(--line);font-weight:700;color:var(--dim);font-size:14px}
   .tabs button.on{background:var(--panel2);color:var(--text);border-color:var(--gold)}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+  .tabs button.locked{opacity:.72;color:var(--text-muted);border-style:dashed}
+  @media (max-width:640px){.tabs{background:rgba(7,11,20,.94);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--border-subtle)} .branch-list.compact .branchCard{grid-template-columns:1fr auto}}
+  .card{background:linear-gradient(180deg,rgba(30,41,59,.65) 0%,rgba(15,23,42,.92) 100%);border:1px solid var(--border-subtle);border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:0 6px 20px rgba(2,6,23,.45);transition:transform .16s ease,border-color .2s ease,box-shadow .2s ease}
+  @media (hover:hover){.secCard:hover{transform:translateY(-2px);border-color:rgba(245,158,11,.38)}}
+  .branchCard.alert-stockout{border-left:3px solid var(--accent-crimson);animation:pulseAlert 1.8s infinite}
+  @keyframes pulseAlert{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.25),0 6px 20px rgba(2,6,23,.45)}50%{box-shadow:0 0 0 6px rgba(239,68,68,0),0 6px 20px rgba(2,6,23,.45)}}
+  @media (prefers-reduced-motion:reduce){.branchCard.alert-stockout{animation:none}}
+  body.rank-tier-1{background:radial-gradient(circle at 50% 0%,#17213d 0%,var(--bg-void) 69%) fixed}
+  /* kompakt şube listesi */
+  .brTools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px}
+  .brTools .btn{min-height:44px}
+  .brTools .btn.on{border-color:var(--accent-gold);color:var(--accent-gold)}
+  .branch-list.compact .branchCard{display:grid;grid-template-columns:1.4fr 1fr 1fr auto;align-items:center;gap:8px;padding:10px 12px}
+  .branch-list.compact .branch-extra{display:none}
+  .branch-list.compact .branchCard.expanded{display:block}
+  .branchCard .mini{height:5px}
+  /* şehir üstünde yüzen kâr / stok baloncukları */
+  #cityWrap{position:relative}
+  #pops{position:absolute;inset:0;pointer-events:none;overflow:hidden;border-radius:12px}
+  .float-pop{position:absolute;pointer-events:none;font-size:.75rem;font-weight:800;text-shadow:0 2px 6px rgba(0,0,0,.85);transform:translateX(-50%);animation:floatUpFade 1.4s cubic-bezier(.22,1,.36,1) forwards;white-space:nowrap}
+  .float-pop.pos{color:var(--accent-emerald)} .float-pop.neg{color:var(--accent-crimson)}
+  @keyframes floatUpFade{0%{opacity:0;translate:0 6px;scale:.92}20%{opacity:1;translate:0 0;scale:1}100%{opacity:0;translate:0 -26px;scale:.98}}
+  /* pazarlık: 3 segmentli sabır */
+  .patSeg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:6px 0}
+  .patSeg i{height:12px;border-radius:6px;background:var(--bg-elevated);transition:background .3s}
+  .patWarn{color:var(--accent-crimson);font-weight:700;animation:pulseTxt 1s infinite}
+  @keyframes pulseTxt{50%{opacity:.45}}
+  .negoOffers .risk{display:block;font-size:10px;font-weight:700;margin-top:2px}
+  /* açılış ekranı: Başkanlık Dosyası */
+  .dossier{text-align:left}
+  .dossier .stamp{display:inline-block;border:2px solid var(--accent-crimson);color:var(--accent-crimson);border-radius:6px;padding:1px 8px;font-size:11px;font-weight:800;letter-spacing:2px;transform:rotate(-4deg)}
+  .dossier h1{text-align:center}
+  .profiles{display:grid;gap:6px;margin:8px 0}
+  .profiles button{display:flex;gap:10px;align-items:center;text-align:left;background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:10px;padding:8px 10px;min-height:44px}
+  .profiles button[aria-checked="true"]{border-color:var(--accent-gold);box-shadow:0 0 0 1px var(--accent-gold) inset}
+  .profiles .pi{font-size:22px}
+  /* Sabah Brifingi */
+  .brief{text-align:left;margin:8px 0;padding:0;list-style:none}
+  .brief li{display:flex;gap:8px;padding:6px 0;border-bottom:1px dashed var(--border-subtle)}
   .card h3{margin:0;font-size:16px}
   .sec-icon{font-size:26px;width:42px;height:42px;display:grid;place-items:center;border-radius:12px;flex:none}
   .btn{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-weight:700;font-size:13px}
   .btn.gold{background:var(--gold);color:#141414;border-color:transparent}
-  .btn.green{background:#2e7d32;border-color:transparent}
-  .btn.red{background:#5c1f22;border-color:transparent}
+  .btn.green{background:#047857;border-color:transparent}
+  .btn.red{background:#7f1d1d;border-color:transparent}
   .btn:disabled{opacity:.4;cursor:not-allowed}
   .btn.small{padding:5px 9px;font-size:12px}
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px}
@@ -130,12 +177,12 @@
   .seg button.on{border-color:var(--gold);color:var(--gold)}
   .lock{color:var(--dim);font-size:12px}
   /* terfi bildirimi */
-  #rankUp{position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:25;pointer-events:none;width:min(92vw,380px)}
-  #rankUp .ru{background:linear-gradient(160deg,#3a2f0b,#1d2945);border:2px solid var(--gold);border-radius:18px;padding:16px;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.6),0 0 40px rgba(255,213,79,.35);animation:ruIn .5s cubic-bezier(.2,1.6,.4,1)}
+  #rankUp{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) + 6px);z-index:25;pointer-events:none;display:flex;justify-content:center;padding:0 10px}
+  #rankUp .ru{width:min(100%,560px);background:linear-gradient(90deg,#78350f,#f59e0b 45%,#fde68a 55%,#b45309);color:#1c1204;border-radius:12px;padding:8px 14px;display:flex;align-items:center;gap:10px;box-shadow:0 8px 30px rgba(0,0,0,.55),0 0 30px rgba(245,158,11,.45);animation:ruIn .45s cubic-bezier(.2,1.4,.4,1)}
   #rankUp .ru.out{animation:ruOut .4s ease-in forwards}
   @keyframes ruIn{from{transform:scale(.4);opacity:0}}
   @keyframes ruOut{to{transform:translateY(-20px);opacity:0}}
-  #rankUp .big{font-size:44px} #rankUp h2{margin:2px 0;color:var(--gold);font-size:22px;letter-spacing:1px}
+  #rankUp .big{font-size:30px} #rankUp h2{margin:0;color:#1c1204;font-size:17px;letter-spacing:1px} #rankUp .sub{color:#3b2606}
   .confetti{position:fixed;top:-12px;width:8px;height:12px;z-index:26;pointer-events:none;animation:fall linear forwards}
   @keyframes fall{to{transform:translateY(105vh) rotate(720deg)}}
   .perk{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);text-align:left}
@@ -188,12 +235,13 @@
   }
   /* v4: kasa etiketi, toplu işlemler, yönetim kurulu, kayyum */
   .cashLbl{font-size:10px;letter-spacing:.6px;text-transform:uppercase;color:var(--dim);line-height:1}
-  #cashBox{background:transparent;text-align:left;padding:0;min-width:0;flex:1;display:block}
+  #cashBox{text-align:left;padding:5px 10px;min-width:0;flex:1;display:block;background:linear-gradient(180deg,rgba(30,41,59,.9),rgba(15,23,42,.95));border:1px solid var(--border-gold);box-shadow:0 4px 16px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06);border-radius:10px}
   #cashBox .cash{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #walletPill{display:inline-block;margin-top:2px;font-size:13px;font-weight:700;color:#c5e1a5;white-space:nowrap}
   #cashBox .more{color:var(--dim);font-size:11px;margin-left:4px}
   #cashBox .cashLbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  @media (max-width:420px){#cashBox .more{display:none}}
+  @media (max-width:420px){#cashBox .more{display:none} #cashBox{padding:4px 6px} #cashBox .cash{font-size:18px;letter-spacing:0}}
+  @media (max-width:380px){#cashBox .cash{font-size:16px} #cashBox{padding:4px 5px} #top .row.between{gap:6px}}
   #sumCard{position:absolute;left:0;right:0;top:100%;z-index:12;background:var(--panel);border:1px solid var(--gold);border-radius:14px;padding:12px;box-shadow:0 12px 30px rgba(0,0,0,.55);animation:tin .2s ease-out}
   #sumCard .big{font-size:24px;font-weight:800;color:var(--gold)}
   .tabs button.locked{opacity:.55}
@@ -269,7 +317,7 @@
     <div id="ticker" aria-label="Ekonomi ve piyasa gündemi"><span class="lbl">GÜNDEM</span><div class="tview"><span id="tickTrack">Piyasalar açılıyor…</span></div></div>
     <div id="sumCard" class="hidden"></div>
   </div>
-  <canvas id="city" aria-label="Şehir görünümü"></canvas>
+  <div id="cityWrap"><canvas id="city" aria-label="Şehir görünümü"></canvas><div id="pops" aria-hidden="true"></div></div>
   <div class="tabs" id="tabs">
     <button data-tab="sectors" class="on"><span class="ti">🏪</span>Sektörler</button>
     <button data-tab="holding"><span class="ti">🏛️</span>Holding</button>
@@ -283,11 +331,15 @@
 <div id="toasts"></div>
 
 <div class="overlay" id="title" role="dialog" aria-modal="true" aria-label="Holding Başkanı">
-  <div class="modal">
-    <div style="font-size:46px">🏢</div>
+  <div class="modal dossier">
+    <div class="row between"><span class="sub">📁 BAŞKANLIK DOSYASI · No. 001</span><span class="stamp">GİZLİ</span></div>
+    <div style="font-size:42px;text-align:center;margin-top:6px">🏢</div>
     <h1>HOLDİNG BAŞKANI</h1>
     <p>Mahalle esnafı olarak küçük bir büfeyle başla, istediğin sektöre istediğin sırayla gir. Şube aç, ekip kur. İstersen her şeyi elle yönet, istersen işleri stok sorumlularına, müdürlere ve sektör direktörlerine bırak.</p>
-    <p><b style="color:var(--gold)">Hedef:</b> 1 milyar ₺ net değere ulaşıp Holding Başkanı olmak.</p>
+    <p><b style="color:var(--gold)">Görev:</b> 1 milyar ₺ net değere ulaşıp Holding Başkanı olmak.</p>
+    <div id="titleGoal"></div>
+    <div class="sub" style="margin-top:6px">Başlangıç profili</div>
+    <div class="profiles" id="profiles" role="radiogroup" aria-label="Başlangıç profili"></div>
     <button class="btn gold" id="btnNew">Yeni Oyun</button>
     <button class="btn" id="btnContinue">Kayıttan Devam Et</button>
     <p class="sub" id="bestLine"></p>
@@ -666,6 +718,19 @@ const REG_RULES = {
   kamerika: { icon: '⚔️', name: 'Fiyat savaşları', txt: 'Ara sıra 12 günlük fiyat savaşı: tabanın %90\'ından pahalı şubelerin talebi −%30', priceWar: true },
 };
 const regRule = (id) => REG_RULES[id] || null;
+// ---- v7: başlangıç profilleri (varsayılan Mahalle Esnafı = eski dengeli başlangıç) ----
+const PROFILES = [
+  { id: 'esnaf', icon: '🧺', name: 'Mahalle Esnafı', txt: 'Standart sermaye ve itibar' },
+  { id: 'girisimci', icon: '🚀', name: 'Genç Girişimci', txt: '⭐ itibar +%10, sermaye −%10' },
+  { id: 'bankaci', icon: '🏦', name: 'Eski Bankacı', txt: 'Sermaye +₺50 Bin, güven 1 ❤ eksik başlar' },
+];
+function applyProfile(st, id) {
+  if (id === 'girisimci') { st.rep = Math.min(100, st.rep * 1.1); st.cash = Math.round(st.cash * 0.9); }
+  else if (id === 'bankaci') { st.cash += 50e3; st.hearts = Math.max(1, st.hearts - 1); }
+  else id = 'esnaf';
+  st.profile = id;
+  return st;
+}
 // ---- v6: Yönetim Kurulu hedefleri ----
 const GOAL_PERIOD = 60, GOAL_DAYS = 60, GOAL_OFFER_DAYS = 12, GOAL_REP = 4, GOAL_FAIL_REP = -3;
 // ---- v6: sektör uzmanlaşması ----
@@ -1517,15 +1582,17 @@ function marketTick(st) {
 function offlineSummary(st, ms) {
   ms = Math.min(Math.max(0, ms), OFFLINE_MAX_MS);
   const days = ms / 3600e3 * OFFLINE_DAYS_PER_HOUR;
-  let profit = 0, n = 0, rent = 0;
+  let profit = 0, n = 0, rent = 0; const bySec = {};
   for (const b of st.branches) {
     const managed = b.autoPrice || b.autoStaff || st.sectors[b.sec].director;
     if (!managed) continue;
-    n++; profit += (b.avgProfit != null ? b.avgProfit : b.last.profit) * (b.autoStock ? 1 : 0.3); // tek günlük dalgalanma yerine ortalama kâr
+    const bp = (b.avgProfit != null ? b.avgProfit : b.last.profit) * (b.autoStock ? 1 : 0.3); // tek günlük dalgalanma yerine ortalama kâr
+    n++; profit += bp; bySec[b.sec] = (bySec[b.sec] || 0) + bp;
   }
   for (const x of st.props) rent += propRent(st, x);
   profit = Math.max(0, profit) * days; rent *= days;
-  return { ms, days, branches: n, total: st.branches.length, profit, rent, sum: profit + rent };
+  for (const k in bySec) bySec[k] = Math.max(0, bySec[k]) * days;
+  return { ms, days, branches: n, total: st.branches.length, profit, rent, sum: profit + rent, bySec };
 }
 function applyOffline(st, sum) {
   st.cash += sum.sum;
@@ -2103,6 +2170,15 @@ function money(n) {
   else s = a.toLocaleString('tr-TR', { maximumFractionDigits: a < 100 ? 1 : 0 });
   return (neg ? '−' : '') + '₺' + s;
 }
+// dar ekranlarda (≤380px) üst paneldeki kasa 3 anlamlı basamakla gösterilir: ₺888,88 Mn → ₺889 Mn
+const narrowMQ = window.matchMedia ? window.matchMedia('(max-width:380px)') : null;
+function moneyTop(n) {
+  if (!narrowMQ || !narrowMQ.matches) return money(n);
+  const a = Math.abs(n), u = a >= 1e9 ? [1e9, ' Mr'] : a >= 1e6 ? [1e6, ' Mn'] : a >= 1e4 ? [1e3, ' Bin'] : null;
+  if (!u) return money(n);
+  const v = a / u[0];
+  return (n < 0 ? '−' : '') + '₺' + v.toLocaleString('tr-TR', { maximumFractionDigits: v >= 100 ? 0 : v >= 10 ? 1 : 2 }) + u[1];
+}
 function qty(n) { return n >= 100 ? Math.round(n).toLocaleString('tr-TR') : n.toLocaleString('tr-TR', { maximumFractionDigits: 1 }); }
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -2205,12 +2281,12 @@ function toast(text, kind) {
 }
 function showRankUp(ri) {
   const box = $('rankUp');
-  box.innerHTML = `<div class="ru"><div class="big">${RANK_INFO[ri].icon}</div><div class="sub">TERFİ!</div><h2>${esc(RANKS[ri][1])}</h2><div class="sub">Kilidi açıldı: ${esc(RANK_INFO[ri].unlock)}</div></div>`;
+  box.innerHTML = `<div class="ru" role="status"><div class="big">${RANK_INFO[ri].icon}</div><div><h2>YENİ UNVAN: ${esc(RANKS[ri][1])}</h2><div class="sub">Kilidi açıldı: ${esc(RANK_INFO[ri].unlock)}</div></div></div>`;
   SFX.levelup();
   confetti();
   clearTimeout(showRankUp.t1); clearTimeout(showRankUp.t2);
-  showRankUp.t1 = setTimeout(() => { const r = box.querySelector('.ru'); if (r) r.classList.add('out'); }, 3200);
-  showRankUp.t2 = setTimeout(() => { box.innerHTML = ''; }, 3650);
+  showRankUp.t1 = setTimeout(() => { const r = box.querySelector('.ru'); if (r) r.classList.add('out'); }, 2000);
+  showRankUp.t2 = setTimeout(() => { box.innerHTML = ''; }, 2450);
 }
 function confetti() {
   const colors = ['#ffd54f', '#66bb6a', '#4fc3f7', '#f06292', '#ff8a65'];
@@ -2269,8 +2345,14 @@ function checkOffline() {
   offlineOpen = true;
   const h = Math.floor(ms / 3600e3), m = Math.floor(ms % 3600e3 / 60e3);
   const capped = ms > OFFLINE_MAX_MS;
-  $('offlineBody').innerHTML = `<div style="font-size:42px">🌙</div><h1 style="font-size:22px">HOŞ GELDİN BAŞKAN</h1>
-    <p>Yokluğunda neler oldu?</p>
+  const bs = offlineSum.bySec ? Object.entries(offlineSum.bySec).sort((a, b) => b[1] - a[1])[0] : null;
+  $('offlineBody').innerHTML = `<div style="font-size:42px">☕</div><h1 style="font-size:22px">SABAH BRİFİNGİ</h1>
+    <p>Günaydın Başkan, yokluğunun özeti:</p>
+    <ul class="brief">
+      <li><span>📅</span><span><b>${qty(offlineSum.days)} oyun günü</b> geçti (${h ? h + ' sa ' : ''}${m} dk${capped ? ', en fazla 8 saat sayılır' : ''}).</span></li>
+      <li><span>🏆</span><span>${bs && bs[1] > 0 ? `En kârlı sektör <b>${SEC[bs[0]].icon} ${SEC[bs[0]].name}</b>: ${money(bs[1])}` : 'Otomatik çalışan kârlı şube yoktu.'}</span></li>
+      <li><span>🏢</span><span>Emlak kirası ${money(offlineSum.rent)} · borsa portföyün ${money(portfolioValue(st))} (piyasa yokken kapalıydı)</span></li>
+    </ul>
     <div class="kv"><span>Geçen süre</span><span>${h ? h + ' sa ' : ''}${m} dk${capped ? ' (en fazla 8 saat sayılır)' : ''}</span></div>
     <div class="kv"><span>Çalışan otomatik şube</span><span>${offlineSum.branches} / ${offlineSum.total}</span></div>
     <div class="kv"><span>Şube kârı</span><span class="pos">${money(offlineSum.profit)}</span></div>
@@ -2289,9 +2371,10 @@ $('offlineModal').addEventListener('click', (e) => {
   $('offlineModal').classList.add('hidden');
   SFX.coin(); floatProfit(1); dirty = true; renderAll(true); save();
 });
-function newGame(seed) {
+let startProfile = 'esnaf';
+function newGame(seed, profile) {
   const sd = seed != null ? seed : (params.has('seed') ? parseInt(params.get('seed'), 10) : Math.floor(Math.random() * 1e9));
-  const s = createState(sd, meta);
+  const s = applyProfile(createState(sd, meta), profile || 'esnaf');
   if (params.has('nocards')) s.nextCard = 1e9; // testler için: karar kartı çıkmasın
   startGame(s);
   log(st, (st.gen > 1 ? '🌍 Global Holding #' + st.gen + ' kuruldu! ' : 'Hoş geldin! ') + money(st.cash) + ' sermayen var. İlk adım: Büfe sektörüne gir.', '');
@@ -2338,11 +2421,32 @@ function animNumbers(dt) {
     else disp[k] += d * Math.min(1, dt * 7);
   }
   disp.init = true;
-  const c = money(disp.cash);
+  const c = moneyTop(disp.cash);
   if ($('cash').textContent !== c) $('cash').textContent = c;
 
 }
 let lastFloat = 0;
+// v7: günün en kârlı 2 binası (yeşil) ve stoğu biten binalar (kırmızı) şehrin üstünde baloncuk çıkarır
+let lastPops = 0;
+function spawnPops() {
+  const now = performance.now(), box = $('pops');
+  if (!st || !box || now - lastPops < 450 || document.hidden) return;
+  lastPops = now;
+  if (!layout.length) return;
+  const at = (b) => layout.find(l => l.b === b);
+  const top = st.branches.filter(b => b.last.profit > 0).sort((a, b) => b.last.profit - a.last.profit).slice(0, 2);
+  const out = st.branches.filter(b => b.last.stockout).slice(0, 2);
+  const add = (b, text, cls) => {
+    const L = at(b); if (!L) return;
+    const el = document.createElement('div');
+    el.className = 'float-pop ' + cls; el.textContent = text;
+    el.style.left = (L.x + L.w / 2) + 'px'; el.style.top = Math.max(2, (L.top || 60) - 18) + 'px';
+    box.appendChild(el); setTimeout(() => el.remove(), 1450);
+  };
+  for (const b of top) add(b, '+' + money(b.last.profit), 'pos');
+  for (const b of out) add(b, '! STOK', 'neg');
+  while (box.children.length > 12) box.firstChild.remove();
+}
 function floatProfit(p) {
   const now = performance.now();
   if (now - lastFloat < 700 || !p) return;
@@ -2407,7 +2511,10 @@ function goalCard() {
 }
 
 // ---- çizimler ----
+let rankTier = -1;
 function renderTop() {
+  const ti = Math.min(3, curRank(st)); // rütbe atmosferi: rank-tier-1/2/3
+  if (ti !== rankTier) { document.body.classList.remove('rank-tier-1', 'rank-tier-2', 'rank-tier-3'); if (ti) document.body.classList.add('rank-tier-' + ti); rankTier = ti; }
   $('cash').style.color = st.cash < 0 ? 'var(--red)' : '';
   $('day').textContent = 'Gün ' + st.day + (st.gen > 1 ? ' · 🌍#' + st.gen : '');
   const ri = curRank(st);
@@ -2482,11 +2589,14 @@ function negoHTML() {
   const n = st.nego, pt = Math.max(0, n.patience);
   const col = pt > 60 ? 'var(--green)' : pt > 30 ? 'var(--gold)' : 'var(--red)';
   const done = n.round >= NEGO_ROUNDS;
-  const offers = NEGO_OFFERS.map(d => `<button class="btn" data-a="negoOffer" data-d="${d}" ${done ? 'disabled' : ''}>−%${Math.round(d * 100)}<br><span class="sub">${money(n.ask * (1 - d))}</span></button>`).join('');
+  const RISK = [['Güvenli', 'var(--green)'], ['Dengeli', 'var(--blue)'], ['Riskli', 'var(--gold)'], ['Agresif', '#fb923c'], ['Kumar', 'var(--red)']];
+  const offers = NEGO_OFFERS.map((d, i) => `<button class="btn" data-a="negoOffer" data-d="${d}" ${done ? 'disabled' : ''}>−%${Math.round(d * 100)}<br><span class="sub">${money(n.ask * (1 - d))}</span><span class="risk" style="color:${RISK[i][1]}">${RISK[i][0]}</span></button>`).join('');
+  const segs = [0, 1, 2].map(i => `<i style="background:${pt > i * 100 / 3 + 0.01 ? col : ''}"></i>`).join('');
   return `<div class="dh"><div class="di">🤝</div><div><div class="sub">Pazarlık masası · Tur ${n.round}/${NEGO_ROUNDS}</div><h2>${esc(n.name)}</h2></div></div>
     <div class="kv" style="margin-top:8px"><span>Satıcının istediği</span><b>${money(n.ask)}</b></div>
     <div class="kv"><span>Satıcının sabrı</span><span>${Math.round(pt)}%</span></div>
-    <div class="patience"><i style="width:${pt}%;background:${col}"></i></div>
+    <div class="patSeg" role="meter" aria-label="Satıcının sabrı" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pt)}">${segs}</div>
+    ${pt > 0 && pt <= 100 / 3 ? '<div class="patWarn">⚠️ Satıcı masadan kalkmak üzere!</div>' : ''}
     <p style="margin:8px 0">💬 ${esc(n.msg)}</p>
     <div class="sub">İndirim teklif et. Çok yüklenirsen sabır hızla tükenir; biterse satıcı ${NEGO_BLOCK_DAYS} gün masaya dönmez.</div>
     <div class="negoOffers">${offers}</div>
@@ -2502,7 +2612,7 @@ function renderNegoModal() {
     m.classList.remove('hidden');
   } else if (!m.classList.contains('hidden')) { m.classList.add('hidden'); m.dataset.key = ''; }
 }
-function branchCard(b) {
+function branchCard(b, compact) {
   const s = SEC[b.sec], u = unitCost(st, b.sec);
   const daysLeft = b.avgSales > 0 ? b.stock / b.avgSales : 99;
   const stockPct = Math.min(100, daysLeft / 5 * 100);
@@ -2512,7 +2622,7 @@ function branchCard(b) {
   const wm = wageMulOf(st, b.sec);
   const tg = (key, label, desc, wage) =>
     `<button class="toggle ${flashToggles.has(b.id + ':' + key) ? 'flash' : ''}" data-a="toggle" data-id="${b.id}" data-k="${key}" role="switch" aria-checked="${!!b[key]}"><span><b>${label}</b><br><span class="sub">${desc} · ${money(wage * wm * mgrMul(st))}/gün</span></span><span class="sw ${b[key] ? 'on' : ''}"></span></button>`;
-  return `<div class="card ${freshCards.has(b.id) ? 'fresh' : ''}" data-branch="${b.id}">
+  return `<div class="card branchCard ${compact ? 'expanded' : ''} ${freshCards.has(b.id) ? 'fresh' : ''} ${b.last.stockout || b.stock < 1 ? 'alert-stockout' : ''}" data-branch="${b.id}">${compact ? `<button class="btn small" style="float:right;margin-left:6px" data-a="brx" data-id="${b.id}" aria-label="Küçült">▴</button>` : ''}
     <div class="row between"><h3>${s.icon} Şube #${b.id} <span class="sub">Seviye ${b.lvl}/${MAX_LEVEL} · ${regOf(b).icon} ${esc(regOf(b).name)}${st.regions.leaders[b.reg] ? ' 🏅' : ''}</span></h3>
       <span class="${b.last.profit >= 0 ? 'pos' : 'neg'}" style="font-weight:800">${money(b.last.profit)}/gün</span></div>
     <div class="grid2" style="margin-top:8px">
@@ -2585,7 +2695,7 @@ function renderSectors() {
     } else {
       const autos = mine.filter(b => b.autoStock && b.autoPrice && b.autoStaff).length;
       const rivals = st.rivals.filter(r => r.sec === s.id).length;
-      h += `<div class="card" data-open="${s.id}" style="cursor:pointer"><div class="row">
+      h += `<div class="card secCard" data-open="${s.id}" style="cursor:pointer"><div class="row">
         <div class="sec-icon" style="background:${s.color}33">${s.icon}</div>
         <div style="flex:1"><h3>${s.name} <span class="sub">${mine.length} şube</span></h3>
           <div class="sub">${sc.director ? '🧑‍💼 Direktör aktif · ' : ''}${autos}/${mine.length} şube tam otomatik${sc.campaign > 0 ? ' · 📣 kampanya ' + sc.campaign + ' gün' : ''}${rivals ? ' · ⚔️ ' + rivals + ' rakip' : ''}${mine.some(b => b.last.stockout) ? ' · <span class="warn">stok bitti!</span>' : ''}</div>
@@ -2629,8 +2739,29 @@ function renderSectorDetail(sid) {
     </div>
   </div>`;
   h += specCard(sid, mine);
-  for (const b of mine) h += branchCard(b);
-  return h;
+  // v7: bölge filtresi ve görünüm anahtarı (8+ şubede kompakt varsayılan)
+  const regs = REGIONS.filter(x => mine.some(b => b.reg === x.id));
+  if (brFilter !== 'all' && !regs.some(x => x.id === brFilter)) brFilter = 'all';
+  const compact = brView ? brView === 'compact' : mine.length >= 8;
+  const list = mine.filter(b => brFilter === 'all' || b.reg === brFilter);
+  if (mine.length > 1) h += `<div class="brTools" role="toolbar" aria-label="Şube listesi">
+    <button class="btn small ${brFilter === 'all' ? 'on' : ''}" data-a="brf" data-k="all" aria-pressed="${brFilter === 'all'}">Tümü (${mine.length})</button>
+    ${regs.length > 1 ? regs.map(x => `<button class="btn small ${brFilter === x.id ? 'on' : ''}" data-a="brf" data-k="${x.id}" aria-pressed="${brFilter === x.id}">${x.icon} ${esc(x.name)} (${mine.filter(b => b.reg === x.id).length})</button>`).join('') : ''}
+    <span style="flex:1"></span>
+    <button class="btn small ${!compact ? 'on' : ''}" data-a="brv" data-k="detail" aria-pressed="${!compact}">☰ Detaylı</button>
+    <button class="btn small ${compact ? 'on' : ''}" data-a="brv" data-k="compact" aria-pressed="${compact}">▤ Kompakt</button></div>`;
+  h += `<div class="branch-list ${compact ? 'compact' : ''}">`;
+  for (const b of list) h += compact && !brOpen.has(b.id) ? branchRow(b) : branchCard(b, compact);
+  return h + '</div>';
+}
+let brFilter = 'all', brView = null; const brOpen = new Set();
+function branchRow(b) {
+  const s = SEC[b.sec], daysLeft = b.avgSales > 0 ? b.stock / b.avgSales : 99, low = daysLeft < 1.5;
+  return `<div class="card branchCard ${b.last.stockout || b.stock < 1 ? 'alert-stockout' : ''}" data-branch="${b.id}">
+    <div><b>${s.icon} #${b.id}</b> <span class="sub">Sv ${b.lvl} · ${regOf(b).icon}${st.regions.leaders[b.reg] ? '🏅' : ''}${b.autoStock && b.autoPrice && b.autoStaff ? ' · 🤖' : ''}</span></div>
+    <div><span class="sub">Stok</span> <span class="${low ? 'neg' : ''}">${daysLeft > 50 ? '50+' : qty(daysLeft)} g</span><div class="bar mini"><i style="width:${Math.min(100, daysLeft / 5 * 100)}%;background:${low ? 'var(--red)' : 'var(--blue)'}"></i></div></div>
+    <div class="${b.last.profit >= 0 ? 'pos' : 'neg'}" style="font-weight:800">${money(b.last.profit)}</div>
+    <div class="row">${!b.autoStock ? `<button class="btn small" data-a="stock" data-id="${b.id}" aria-label="Stok al">📦</button>` : ''}<button class="btn small" data-a="brx" data-id="${b.id}" aria-label="Şube ayrıntıları">⋯</button></div></div>`;
 }
 // ---- v6: sektör uzmanlaşması ----
 function specCard(sid, mine) {
@@ -3195,6 +3326,18 @@ function cityLayout(w) {
   const x0 = Math.max(8, (w - total) / 2);
   layout = list.map((b, i) => ({ b, x: x0 + i * (bw + gap), w: bw }));
 }
+// gökyüzü anahtar kareleri: gündüz (0–%45), gün batımı (~%55), gece (%65–%95), şafak
+const SKY_KEYS = [
+  [0, [96, 165, 250], [191, 219, 254], 0], [0.45, [96, 165, 250], [191, 219, 254], 0],
+  [0.55, [124, 58, 237], [249, 115, 22], 0.4], [0.65, [11, 16, 40], [30, 27, 75], 1],
+  [0.95, [11, 16, 40], [30, 27, 75], 1], [1, [96, 165, 250], [191, 219, 254], 0],
+];
+function skyAt(p) {
+  let i = 0; while (i < SKY_KEYS.length - 2 && p > SKY_KEYS[i + 1][0]) i++;
+  const A = SKY_KEYS[i], B = SKY_KEYS[i + 1], t0 = (p - A[0]) / Math.max(1e-9, B[0] - A[0]), t = t0 * t0 * (3 - 2 * t0);
+  const mix = (a, b) => 'rgb(' + a.map((v, k) => Math.round(v + (b[k] - v) * t)).join(',') + ')';
+  return { top: mix(A[1], B[1]), bot: mix(A[2], B[2]), night: A[3] + (B[3] - A[3]) * t };
+}
 const easeOutBack = (t) => 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2);
 function drawCity(dt) {
   const dpr = window.devicePixelRatio || 1, w = city.clientWidth, h = city.clientHeight;
@@ -3202,12 +3345,12 @@ function drawCity(dt) {
   cx.setTransform(dpr, 0, 0, dpr, 0, 0);
   cityTime += dt;
   const fresh = cityFresh && !!st; if (st) cityFresh = false;
-  // gökyüzü: 8 oyun gününde bir gün-gece döngüsü
-  const phase = st ? ((st.day + acc / DAY_SEC) % 8) / 8 : 0.3;
-  const night = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
+  // gökyüzü: 30 oyun günlük gündüz → gün batımı → gece döngüsü (yumuşak geçişli)
+  const phase = st ? ((st.day + acc / DAY_SEC) % 30) / 30 : 0.2;
+  const { top: skyTop, bot: skyBot, night } = skyAt(phase);
   const sky = cx.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, `rgb(${20 + 70 * (1 - night)},${30 + 110 * (1 - night)},${60 + 150 * (1 - night)})`);
-  sky.addColorStop(1, `rgb(${40 + 120 * (1 - night)},${40 + 90 * (1 - night)},${70 + 90 * (1 - night)})`);
+  sky.addColorStop(0, skyTop);
+  sky.addColorStop(1, skyBot);
   cx.fillStyle = sky; cx.fillRect(0, 0, w, h);
   if (night > 0.6) { cx.fillStyle = 'rgba(255,255,255,' + (night - 0.6) * 2 + ')'; for (let i = 0; i < 30; i++) cx.fillRect((i * 97) % w, (i * 37) % 60, 1.5, 1.5); }
   cx.fillStyle = 'rgba(10,15,30,0.35)';
@@ -3232,7 +3375,7 @@ function drawCity(dt) {
     cx.fillStyle = s.color; cx.fillRect(L.x, y, L.w, bh);
     cx.fillStyle = 'rgba(0,0,0,.18)'; cx.fillRect(L.x + L.w * 0.7, y, L.w * 0.3, bh);
     for (let wy = y + 8; wy < ground - 14; wy += 11) for (let wx = L.x + 4; wx < L.x + L.w - 6; wx += 9) {
-      cx.fillStyle = night > 0.4 ? (((wx * 7 + wy * 3) | 0) % 5 ? '#ffe9a0' : '#3a3f55') : 'rgba(255,255,255,.45)';
+      cx.fillStyle = night > 0.45 ? (((wx * 7 + wy * 3) | 0) % 5 ? '#fde047' : '#3a3f55') : 'rgba(255,255,255,.45)';
       cx.fillRect(wx, wy, 5, 6);
     }
     cx.fillStyle = '#1a1f2e'; cx.fillRect(L.x + L.w / 2 - 4, ground - 12, 8, 12);
@@ -3243,6 +3386,13 @@ function drawCity(dt) {
       for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + age * 3, r = 10 + age * 30; cx.fillRect(L.x + L.w / 2 + Math.cos(a) * r - 1.5, y + bh / 2 + Math.sin(a) * r - 1.5, 3, 3); }
     }
     if (b.last.stockout && Math.sin(cityTime * 8) > 0) { cx.fillStyle = '#ef5350'; cx.font = '800 16px system-ui'; cx.textAlign = 'center'; cx.fillText('!', L.x + L.w / 2, y + 16); cx.textAlign = 'left'; }
+    // Pazar Lideri binası: çatıda yanıp sönen ikaz ışığı
+    if (st.regions.leaders[b.reg] && grow >= 1) {
+      const on = Math.sin(cityTime * 5 + b.id) > 0;
+      cx.fillStyle = '#475569'; cx.fillRect(L.x + L.w / 2 - 0.75, y - 7, 1.5, 7);
+      cx.fillStyle = on ? '#ef4444' : 'rgba(239,68,68,.25)'; cx.beginPath(); cx.arc(L.x + L.w / 2, y - 8, on ? 2.6 : 2, 0, Math.PI * 2); cx.fill();
+      if (on && night > 0.3) { cx.fillStyle = 'rgba(239,68,68,.18)'; cx.beginPath(); cx.arc(L.x + L.w / 2, y - 8, 7, 0, Math.PI * 2); cx.fill(); }
+    }
     const auto = b.autoStock && b.autoPrice && b.autoStaff;
     if (auto) { cx.fillStyle = '#66bb6a'; cx.beginPath(); cx.arc(L.x + L.w - 5, y + 5, 3, 0, Math.PI * 2); cx.fill(); }
     L.top = y;
@@ -3289,7 +3439,7 @@ function panelClick(e) {
   const el = e.target.closest('[data-a],[data-open],[data-tabgo]');
   if (!el || !st) return;
   if (el.dataset.tabgo && !el.dataset.a) { if (tabLock(el.dataset.tabgo)) { SFX.error(); toast(tabLockText(el.dataset.tabgo), 'bad'); return; } tab = el.dataset.tabgo; view = null; SFX.click(); renderAll(true); return; }
-  if (el.dataset.open && !el.dataset.a) { view = el.dataset.open; SFX.click(); renderAll(true); window.scrollTo({ top: 0 }); return; }
+  if (el.dataset.open && !el.dataset.a) { if (view !== el.dataset.open) { brFilter = 'all'; brView = null; brOpen.clear(); } view = el.dataset.open; SFX.click(); renderAll(true); window.scrollTo({ top: 0 }); return; }
   const a = el.dataset.a, id = el.dataset.id ? +el.dataset.id : null, d = el.dataset.d ? +el.dataset.d : 0;
   switch (a) {
     case 'back': view = null; SFX.click(); renderAll(true); return;
@@ -3318,6 +3468,9 @@ function panelClick(e) {
       if (el.dataset.confirm !== '1') { el.dataset.confirm = '1'; el.textContent = 'Emin misin? (⭐ ' + GOAL_FAIL_REP + ')'; holdUntil = performance.now() + 3000; return; }
       doAction('dropGoal'); return;
     }
+    case 'brf': brFilter = el.dataset.k; SFX.click(); renderAll(true); return;
+    case 'brv': brView = el.dataset.k; brOpen.clear(); SFX.click(); renderAll(true); return;
+    case 'brx': if (brOpen.has(id)) brOpen.delete(id); else brOpen.add(id); SFX.click(); renderAll(true); return;
     case 'setSpec': doAction('setSpec', el.dataset.sec, el.dataset.k === 'none' ? null : el.dataset.k); return;
     case 'order': doAction('setOrder', el.dataset.id, el.dataset.k, +el.dataset.v); return;
     case 'policy': doAction('setPolicy', el.dataset.k); return;
@@ -3381,12 +3534,26 @@ $('mute').addEventListener('click', () => {
   renderTop();
 });
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && st) { // kapatılabilir pencereler: özet kartı, pazarlık, çevrimdışı brifing, prestij
+    if (sumOpen) { toggleSum(false); return; }
+    if (st.nego) { doAction('negoLeave'); return; }
+    if (offlineOpen) { const b = $('btnClaim'); if (b) b.click(); return; }
+    if (!$('prestigeScreen').classList.contains('hidden')) { const b = document.querySelector('#prestigeBody [data-p="cancel"]'); if (b) b.click(); return; }
+  }
   if (!st || e.target.tagName === 'INPUT') return;
   if (e.key === ' ') { e.preventDefault(); speed = speed ? 0 : 1; renderTop(); }
   else if (e.key === '1') { speed = 1; renderTop(); } else if (e.key === '2') { speed = 3; renderTop(); } else if (e.key === '3') { speed = 10; renderTop(); }
   else if (e.key === 'm' || e.key === 'M') $('mute').click();
 });
-$('btnNew').addEventListener('click', () => { audio(); SFX.good(); newGame(); });
+$('btnNew').addEventListener('click', () => { audio(); SFX.good(); newGame(null, startProfile); });
+function renderTitle() {
+  $('profiles').innerHTML = PROFILES.map(p => `<button data-prof="${p.id}" role="radio" aria-checked="${p.id === startProfile}"><span class="pi">${p.icon}</span><span><b>${esc(p.name)}</b>${p.id === 'esnaf' ? ' <span class="sub">(varsayılan)</span>' : ''}<br><span class="sub">${esc(p.txt)}</span></span></button>`).join('');
+  // kayıtlı oyun ya da rekor varsa hedef ilerlemesi
+  let nw = best || 0;
+  try { const raw = localStorage.getItem('holding-save-v1'); if (raw && !params.has('fresh')) { const sv = JSON.parse(raw); nw = Math.max(nw, sv.peak || 0); } } catch (e) { /* yok */ }
+  $('titleGoal').innerHTML = nw > 0 ? `<div class="kv"><span>Rekor net değer</span><span>${money(nw)} / ${money(WIN_NW)}</span></div><div class="bar"><i style="width:${Math.min(100, Math.max(1, nw / WIN_NW * 100))}%;background:var(--gold)"></i></div>` : '';
+}
+$('profiles').addEventListener('click', (e) => { const b = e.target.closest('[data-prof]'); if (!b) return; startProfile = b.dataset.prof; audio(); SFX.click(); renderTitle(); });
 $('btnContinue').addEventListener('click', () => { const s = loadSave(); if (s) { audio(); SFX.good(); startGame(s); } });
 $('btnEndA').addEventListener('click', () => { st.wonAck = true; $('endScreen').classList.add('hidden'); speed = 1; renderAll(true); save(); });
 $('btnEndB').addEventListener('click', () => { try { localStorage.removeItem('holding-save-v1'); } catch (e) { /* yok */ } newGame(); });
@@ -3439,10 +3606,10 @@ function tickDays(n, ui) {
     rep = simDay(st);
     if (rep) {
       for (const id of rep.restocks.slice(0, 2)) trucks.push({ x: -30, id });
-      if (ui) for (const b of st.branches) if (b.last.profit > 0 && Math.random() < 0.25 && floats.length < 14) floats.push({ id: b.id, t: 0, text: '+' + money(b.last.profit) });
+
     }
   }
-  if (ui && rep) floatProfit(rep.profit);
+  if (ui && rep) { floatProfit(rep.profit); spawnPops(); }
   dirty = true;
   if (st) save();
 }
@@ -3471,6 +3638,7 @@ requestAnimationFrame(loop);
   $('bestLine').textContent = best ? 'En yüksek net değer: ' + money(best) : '';
   $('visionLine').textContent = meta.total ? '🔮 Kurucu Vizyonu: ' + meta.vision + ' harcanabilir · ' + meta.prestiges + ' Global Holding kuruldu' : '';
   rebuildTicker();
+  renderTitle();
   if (params.has('auto')) newGame();
   // PWA: service worker yalnızca http(s) üzerinde (çevrimdışı açılış ve ana ekrana ekleme)
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -3481,7 +3649,7 @@ window.G = {
   get st() { return st; },
   get meta() { return meta; },
   SECTORS, SEC, EVENTS, CARDS, SYNERGIES, PERKS, RANKS, createState, simDay, act, netWorth, demandAt, managerPlan, botRun, money,
-  STOCKS, PROPS, LUX, offlineSummary, applyOffline, checkOffline, portfolioValue, propsValue, rebuildTicker,
+  STOCKS, PROPS, LUX, offlineSummary, applyOffline, checkOffline, PROFILES, applyProfile, skyAt, spawnPops, portfolioValue, propsValue, rebuildTicker,
   migrate, curRank, loanLimit, visionFor, companyValue, marketShare, upgradeAllPlan, staffPlan, bracketTax, periodTax, profit30, divPool,
   REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick, triggerEvent, directorRegion, marketTick, goalsTick, regionRulesTick, GOAL_KINDS, REG_RULES, SPECS, refPrice, capacity,
   crisisPolicy, policyPick, CSUITE, MEGA, megaValue, csCost, csWage, openCost, upgradeCost, loseHeart, buyPerk, spawnCard, refreshSynergy, unitCost, rentOf, wagesOf,
