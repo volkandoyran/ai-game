@@ -163,6 +163,8 @@
   .ladder div .li{display:block;font-size:20px;filter:grayscale(1);opacity:.5}
   .ladder div.done{color:var(--text)} .ladder div.done .li{filter:none;opacity:1}
   .ladder div.cur{border-color:var(--gold);box-shadow:0 0 12px rgba(255,213,79,.35);color:var(--gold)}
+  .ladder div{min-width:0}
+  @media (max-width:520px){.ladder div:not(.cur){font-size:0}.ladder div.cur{flex:2.4}} /* v14: 7 rütbe telefonda sığsın: yalnızca mevcut rütbenin adı yazılır */
   .syn{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px}
   .badge{border-radius:12px;padding:9px;background:var(--panel2);border:1px solid var(--line);opacity:.65}
   .badge.on{opacity:1;border-color:var(--green);box-shadow:0 0 14px rgba(102,187,106,.3),inset 0 0 18px rgba(102,187,106,.08)}
@@ -249,6 +251,7 @@
   .tabs button.unlockAnim{animation:unlockGlow 1.6s ease-out 2}
   @keyframes unlockGlow{0%{box-shadow:0 0 0 rgba(255,213,79,0);transform:scale(1)}30%{box-shadow:0 0 22px rgba(255,213,79,.9);transform:scale(1.12)}100%{box-shadow:0 0 0 rgba(255,213,79,0);transform:scale(1)}}
   .goal{border-color:rgba(255,213,79,.6);background:linear-gradient(160deg,#2b2a17,#1d2945)}
+  .goal.crisis{border-color:rgba(239,83,80,.7);background:linear-gradient(160deg,#3a1a1f,#1d2945)}
   .goal h3{color:var(--gold)}
   .regs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px}
   .regs .badge{opacity:1}
@@ -418,16 +421,18 @@ const rampMul = (st, b) => { const r = SEC[b.sec].ramp; if (!r || b.born == null
 const SEC = Object.fromEntries(SECTORS.map(s => [s.id, s]));
 
 const MAX_BRANCHES = 8, MAX_LEVEL = 5, START_CASH = 150e3, WIN_NW = 1e9, START_HEARTS = 3, DEBT_DAYS_PER_HEART = 10;
-const SAVE_VERSION = 11;
+const SAVE_VERSION = 12;
 
 // ---- kariyer merdiveni: her rütbe yeni sektörlerin ve özelliklerin kilidini açar ----
-const RANKS = [[0, 'Mahalle Esnafı'], [500e3, 'Semt Tüccarı'], [5e6, 'Zincir Patronu'], [50e6, 'Sanayici'], [1e9, 'Holding Başkanı']];
+const RANKS = [[0, 'Mahalle Esnafı'], [500e3, 'Semt Tüccarı'], [5e6, 'Zincir Patronu'], [50e6, 'Sanayici'], [1e9, 'Holding Başkanı'], [10e9, 'Dünya Devi'], [100e9, 'Küresel İmparator']];
 const RANK_INFO = [
   { icon: '🧺', unlock: 'Büfe, Kafe ve Market' },
   { icon: '🏬', unlock: 'Restoran ve Butik sektörleri · Banka & Kredi' },
   { icon: '🔗', unlock: 'Oto Galeri ve Lojistik sektörleri · Rakip Satın Alma · Merkez Ofis (C-Level)' },
   { icon: '🏭', unlock: 'Teknoloji ve Enerji sektörleri · 1,5 kat kredi limiti · Mega Projeler' },
   { icon: '👑', unlock: 'Global Holding Kur (Prestij)' },
+  { icon: '🌍', unlock: 'Global Holding kurarken +%25 Kurucu Vizyonu' },
+  { icon: '🪐', unlock: 'Global Holding kurarken +%50 Kurucu Vizyonu' },
 ];
 const SECTOR_RANK = { bufe: 0, kafe: 0, market: 0, restoran: 1, butik: 1, galeri: 2, lojistik: 2, tekno: 3, enerji: 3 };
 const BANK_RANK = 1, MA_RANK = 2, CSUITE_RANK = 2, MEGA_RANK = 3;
@@ -595,7 +600,8 @@ function emptyMeta() { return { v: 1, vision: 0, total: 0, prestiges: 0, perks: 
 function visionFor(st) {
   if (!st.won) return 0;
   const base = Math.floor(10 * Math.sqrt(st.peak / WIN_NW)) + Math.max(0, Math.floor((1500 - (st.wonDay || st.day)) / 150));
-  return Math.floor(base * (1 + luxSum(st, 'vision')));
+  // v14: her başarım +1 🔮; 10 ve 100 milyar rütbeleri vizyonu %25 / %50 artırır
+  return Math.floor((base + achCount(st)) * (1 + luxSum(st, 'vision')) * (1 + 0.25 * Math.max(0, curRank(st) - 4)));
 }
 function buyPerk(meta, id) {
   const p = PERKS.find(x => x.id === id); if (!p) return 'Bilinmeyen perk.';
@@ -841,7 +847,8 @@ function createState(seed, meta) {
     // v2 alanları
     rep: 50, rankIdx: 0, synergy: [], pending: null, lastCard: '', nextCard: 14,
     loans: [], loanSeq: 1, taxAcc: 0, taxPaid: 0, rivals: [], nextRival: 0, calm: 0,
-    perks, gen: ((meta && meta.prestiges) || 0) + 1, stats: { cards: 0, deals: 0, loans: 0 },
+    perks, gen: ((meta && meta.prestiges) || 0) + 1, stats: { cards: 0, deals: 0, loans: 0, tenders: 0, rescues: 0, absorbs: 0 },
+    holdings: defHoldings(), holdNext: 0, crisis: defCrisis(), ach: {}, // v14: rakip holdingler, büyük kriz, başarımlar
     // v3 alanları: borsa, gayrimenkul, koleksiyon, haber bandı, çevrimdışı kazanç
     mkt: null, port: {}, props: [], lux: [], news: [], upcoming: null, lastSeen: 0,
     // v4 alanları: kişisel servet, yönetim kurulu, C-Level, otomasyon politikaları, mega projeler, kayyum
@@ -893,6 +900,7 @@ function migrate(s) {
     turnaroundDeals: [], turnarounds: [], nextTurn: 0, nego: null, negoBlock: {}, negoMem: {}, negoWalks: [], unlockedTabs: null,
     // v6: kurul hedefleri, fiyat savaşı, tedarik dalgası
     goals: { offers: [], active: null, next: (s.day || 0) + GOAL_PERIOD, seq: 1, done: 0, failed: 0 }, priceWar: { until: 0, next: (s.day || 0) + 40 }, supplyDay: {},
+    holdings: defHoldings(), holdNext: 0, crisis: defCrisis(), ach: {},
   };
   for (const k in def) if (s[k] === undefined || s[k] === null && k !== 'pending') s[k] = def[k];
   if (typeof s.maxHearts !== 'number') s.maxHearts = START_HEARTS;
@@ -924,6 +932,10 @@ function migrate(s) {
   s.goals = Object.assign({ offers: [], active: null, next: (s.day || 0) + GOAL_PERIOD, seq: 1, done: 0, failed: 0 }, s.goals);
   s.goals.offers = (s.goals.offers || []).filter(g => GOALK[g.k]); if (s.goals.active && !GOALK[s.goals.active.k]) s.goals.active = null;
   s.priceWar = Object.assign({ until: 0, next: (s.day || 0) + 40 }, s.priceWar);
+  // v14: eksik ya da bozuk rakip holding kaydı yeniden kurulur; kriz ve başarım alanları tamamlanır
+  if (!Array.isArray(s.holdings) || s.holdings.length !== HOLD_DEFS.length || s.holdings.some(h => !h || !(h.nw > 0) || !SEC[h.sec])) s.holdings = defHoldings();
+  s.crisis = Object.assign(defCrisis(), s.crisis); if (s.crisis.ph && !CRISIS_PH[s.crisis.ph]) { s.crisis.ph = null; s.crisis.left = 0; }
+  if (!s.ach || typeof s.ach !== 'object') s.ach = {}; for (const id in s.ach) if (!ACH.some(A => A.id === id)) delete s.ach[id];
   if (!s.tut || typeof s.tut !== 'object') { // v13: eski kayıtta rehber, oyuncu zaten ilerlemişse kapalı gelir
     const vet = (s.day || 0) > 30 || (s.branches || []).length > 2 || (s.rankIdx || 0) >= 1;
     s.tut = { got: {}, f: {}, off: vet, done: vet };
@@ -1083,6 +1095,7 @@ function loseHeart(st, why) {
   if (st.over) return;
   if (st.restructuringDays > 0) { log(st, why + ' (Kayyum süreci zaten sürüyor.)', 'bad'); return; }
   st.hearts--; st.calm = 0;
+  if (st.crisis && st.crisis.ph && st.crisis.ph !== 'warn') st.crisis.hit = true;
   if (typeof onHeart === 'function') onHeart();
   if (st.hearts <= 0) { st.hearts = 0; startRestructuring(st, why); }
   else log(st, why + ' ❤ Kalan güven: ' + st.hearts, 'bad');
@@ -1619,8 +1632,10 @@ function simDay(st) {
     for (const s of SECTORS) if (st.sectors[s.id].entered) { const sh = marketShare(st, s.id); if (sh > hs) { hs = sh; hot = s.id; } }
     if (hot && rnd(st) < 0.04) { spawnCard(st, 'antitrust', [hot]); st.nextAudit = st.day + ANTITRUST_COOLDOWN; }
   }
-  // rakip işletmeler (satın alma pazarı)
+  // rakip işletmeler (satın alma pazarı), v14: büyük kriz döngüsü ve rakip holdingler
   rivalTick(st);
+  crisisTick(st);
+  holdTick(st);
 
   const nw = netWorth(st);
   st.peak = Math.max(st.peak, nw);
@@ -1633,6 +1648,7 @@ function simDay(st) {
     if (typeof onRankUp === 'function') onRankUp(ri);
   }
   if (!st.won && nw >= WIN_NW) { st.won = true; st.wonDay = st.day; log(st, 'Net değerin 1 milyar ₺\'yi aştı. Artık Holding Başkanısın!', 'good'); }
+  if (st.day % 5 === 0) achTick(st, nw); // başarımlar 5 günde bir denetlenir (geç oyunda hız)
   if (st.tut && !st.tut.done) tutTick(st);
   report.profit = dayProfit;
   return report;
@@ -1871,13 +1887,143 @@ function rivalTick(st) {
   st.nextRival = st.day + 18 + Math.floor(rnd(st) * 18);
 }
 
+// ---- v14 (Faz 8): orta ve geç oyun ----
+// Rakip holdingler: oyuncuyla aynı ekonomide büyüyen üç yapay holding. Net değerleri tavanlarına doğru yavaşlayarak büyür
+// (ln nw, ln cap'e günde HOLD_K oranında yaklaşır); günlük dalgalanma hashNoise ile gelir, RNG'yi tüketmez.
+// Oyuncu bir holdingin odak sektöründe %40'tan fazla pazar payı tutarsa o holding yavaşlar; krizler hepsini sarsar.
+const HOLD_K = 0.0015, HOLD_RANK = 1, HOLD_MOVE = [45, 75], HOLD_WAR_DAYS = 20;
+const HOLD_DEFS = [
+  { id: 'h1', name: 'Kartal Holding', icon: '🦅', nw0: 2e6, cap: 3e9, sec: 'market' },
+  { id: 'h2', name: 'Demirtaş Grup', icon: '⚙️', nw0: 6e6, cap: 12e9, sec: 'lojistik' },
+  { id: 'h3', name: 'Atlas Global', icon: '🌐', nw0: 15e6, cap: 40e9, sec: 'tekno' },
+];
+const defHoldings = () => HOLD_DEFS.map(d => ({ id: d.id, name: d.name, icon: d.icon, nw: d.nw0, cap: d.cap, sec: d.sec, fall: 0 }));
+// Büyük ekonomik kriz: kulis (uyarı) → panik → durgunluk → toparlanma. Sanayici rütbesinden sonra ~300–420 günde bir.
+// Panikte talep düşer, borsa çöker, banka kredi limitini daraltır ve faizi artırır; gayrimenkul ucuzlar (fırsat).
+const CRISIS_RANK = 2, CRISIS_WARN = 10, CRISIS_FIRST = [150, 250], CRISIS_GAP = [300, 420], CRISIS_CRASH = 0.78, AUSTERITY = { wage: 0.85, demand: 0.96, rep: -3 };
+const CRISIS_PH = {
+  warn: { icon: '🗞️', name: 'Kriz kulisi', days: CRISIS_WARN, demand: 1, credit: 1, rate: 1, prop: 1, txt: 'Ekonomistler bankacılıkta sorun konuşuyor. Nakit biriktir, borcunu azalt.' },
+  panic: { icon: '💥', name: 'Panik', days: 15, demand: 0.8, credit: 0.6, rate: 1.35, prop: 0.85, txt: 'Talep %20 düştü, borsa çöktü, banka limitleri %40 daralttı ve faizler arttı.' },
+  rec: { icon: '🌧️', name: 'Durgunluk', days: 30, demand: 0.88, credit: 0.8, rate: 1.15, prop: 0.88, txt: 'Talep %12 düşük; kiracılar zorlanıyor. Ucuz mülk ve batık şirketler için fırsat dönemi.' },
+  recov: { icon: '🌤️', name: 'Toparlanma', days: 20, demand: 1.08, credit: 1, rate: 1, prop: 1, txt: 'Talep %8 yukarıda. Krizde güçlü kalanlar pazar payını büyütüyor.' },
+};
+const CRISIS_NEXT = { warn: 'panic', panic: 'rec', rec: 'recov', recov: null };
+const defCrisis = () => ({ ph: null, left: 0, next: 0, n: 0, hit: false, aus: false, survived: 0 });
+const crisisFx = (st) => CRISIS_PH[(st.crisis && st.crisis.ph) || ''] || null;
+const crisisMul = (st, k) => { const f = crisisFx(st); return f ? f[k] : 1; };
+function crisisTick(st) {
+  const c = st.crisis;
+  if (!c.ph) {
+    if (curRank(st) < CRISIS_RANK || st.restructuringDays > 0) return;
+    if (!c.next) { c.next = st.day + CRISIS_FIRST[0] + Math.floor(rnd(st) * (CRISIS_FIRST[1] - CRISIS_FIRST[0])); return; }
+    if (st.day < c.next || st.offlineSim) return; // çevrimdışıyken yeni kriz başlamaz, sürenler ilerler
+    c.ph = 'warn'; c.left = CRISIS_WARN;
+    log(st, '🗞️ Kriz kulisi: bankacılık sektöründe sorunlar konuşuluyor. ~' + CRISIS_WARN + ' gün içinde büyük bir ekonomik kriz bekleniyor. Nakit biriktir, borcu azalt!', 'bad');
+    pushNews(st, '🗞️ Ekonomistler uyarıyor: büyük kriz kapıda');
+    return;
+  }
+  if (--c.left > 0) return;
+  const nx = CRISIS_NEXT[c.ph];
+  if (!nx) { // kriz bitti
+    if (!c.hit && !st.over) c.survived++;
+    log(st, '🌈 Büyük kriz sona erdi.' + (!c.hit ? ' Tek kalp kaybetmeden atlattın!' : ''), 'good');
+    pushNews(st, '🌈 Ekonomi normale döndü');
+    c.ph = null; c.aus = false; c.next = st.day + CRISIS_GAP[0] + Math.floor(rnd(st) * (CRISIS_GAP[1] - CRISIS_GAP[0]));
+    return;
+  }
+  const P = CRISIS_PH[nx];
+  c.ph = nx; c.left = P.days;
+  if (nx === 'panic') {
+    c.n++; c.hit = false;
+    if (st.mkt) for (const id in st.mkt.p) { st.mkt.p[id] *= CRISIS_CRASH; st.mkt.h[id].push(Math.round(st.mkt.p[id] * 100) / 100); }
+    for (const h of st.holdings) h.nw *= 0.92;
+  }
+  st.mods.push({ name: P.icon + ' Büyük kriz: ' + P.name, demand: P.demand, days: P.days + 1, crisis: nx });
+  log(st, P.icon + ' Büyük kriz · ' + P.name + ' (' + P.days + ' gün): ' + P.txt, nx === 'recov' ? 'good' : 'bad');
+  pushNews(st, P.icon + ' ' + (nx === 'panic' ? 'Borsa çöktü, bankalar kredi musluğunu kıstı' : nx === 'rec' ? 'Ekonomi durgunluğa girdi' : 'Ekonomide toparlanma sinyalleri'));
+}
+function holdTick(st) {
+  const ph = st.crisis && st.crisis.ph;
+  st.holdings.forEach((h, i) => {
+    let g = HOLD_K * (Math.log(h.cap) - Math.log(h.nw)) + 0.004 * hashNoise(st.seed, st.day, 9001 + i);
+    if (st.sectors[h.sec] && st.sectors[h.sec].entered) g -= 0.003 * Math.max(0, marketShare(st, h.sec) - 0.4);
+    if (ph === 'panic') g -= 0.006; else if (ph === 'rec') g -= 0.0015; else if (ph === 'recov') g += 0.002;
+    h.nw = Math.max(1e6, h.nw * Math.exp(g));
+  });
+  if (curRank(st) < HOLD_RANK || st.restructuringDays > 0) return;
+  // krizde zayıf düşen rakip holding konkordato ilan edebilir: şubeleri batık şirket olarak satışa çıkar
+  if ((ph === 'panic' || ph === 'rec') && curRank(st) >= MA_RANK) {
+    const cv = companyValue(st);
+    for (const h of st.holdings) if (h.fall < st.crisis.n && h.nw < cv * 0.8 && rnd(st) < 0.04) { holdCollapse(st, h); break; }
+  }
+  if (!st.holdNext) st.holdNext = st.day + 30;
+  if (st.day < st.holdNext) return;
+  st.holdNext = st.day + HOLD_MOVE[0] + Math.floor(rnd(st) * (HOLD_MOVE[1] - HOLD_MOVE[0]));
+  if (!st.holdings.length) return;
+  const h = st.holdings[Math.floor(rnd(st) * st.holdings.length)];
+  if (st.sectors[h.sec] && st.sectors[h.sec].entered) {
+    // fiyat savaşı: odak sektöründe 20 gün talep düşer; oyuncu o sektörde pazara hâkimse (%50+) etkisi yarıya iner
+    const dom = marketShare(st, h.sec) >= 0.5, dm = dom ? 0.95 : 0.9;
+    st.mods.push({ name: h.icon + ' ' + h.name + ' fiyat savaşı', secs: [h.sec], demand: dm, days: HOLD_WAR_DAYS, hold: h.id });
+    log(st, '⚔️ ' + h.name + ' ' + SEC[h.sec].name + ' sektöründe fiyat savaşı başlattı: ' + HOLD_WAR_DAYS + ' gün talep −%' + Math.round((1 - dm) * 100) + (dom ? ' (pazar hâkimiyetin etkiyi yarıya indirdi).' : '. %50 pazar payı etkiyi yarıya indirir.'), 'bad');
+    pushNews(st, '⚔️ ' + h.name + ' ' + SEC[h.sec].name + ' fiyatlarını kırdı');
+  } else {
+    h.nw *= 1.04;
+    pushNews(st, h.icon + ' ' + h.name + ' ' + SEC[h.sec].name + ' alanında büyük yatırım açıkladı');
+  }
+}
+function holdCollapse(st, h) {
+  h.fall = st.crisis.n; h.nw *= 0.45;
+  const rank = curRank(st), sec = SECTOR_RANK[h.sec] <= rank ? h.sec : 'market', S = SEC[sec];
+  const n = 4 + Math.floor(rnd(st) * 2), lvl = 3;
+  const fair = branchValue(sec, lvl) * n;
+  st.turnaroundDeals.push({ id: st.loanSeq++, sec, n, lvl, fair, name: h.name + ' ' + S.name + ' (konkordato)', hold: h.id,
+    price: Math.round(fair * (0.25 + rnd(st) * 0.1) / 1000) * 1000, debt: Math.round(fair * (0.15 + rnd(st) * 0.15) / 1000) * 1000, until: st.day + 25 });
+  log(st, '🦈 Rakip ' + h.name + ' krizde konkordato ilan etti! ' + n + ' ' + S.name + ' şubesi ucuza satışta. Finans › Banka\'ya bak.', 'deal');
+  pushNews(st, '🦈 ' + h.name + ' konkordato ilan etti');
+}
+// Sıralama: oyuncu net değeriyle rakip holdinglerin yanında
+function holdBoard(st, nw) {
+  const me = { me: true, name: 'Senin holdingin', icon: '⭐', nw: nw == null ? netWorth(st) : nw };
+  return st.holdings.map(h => ({ id: h.id, name: h.name, icon: h.icon, nw: h.nw, sec: h.sec })).concat([me]).sort((a, b) => b.nw - a.nw);
+}
+const holdPlace = (st, nw) => holdBoard(st, nw).findIndex(x => x.me) + 1;
+// Uzun vadeli başarımlar: her biri ⭐ +2 itibar ve Global Holding kurarken +1 🔮 Kurucu Vizyonu
+const ACH_REP = 2;
+const ACH = [
+  { id: 'first', icon: '🏪', name: 'İlk Dükkân', txt: 'İlk şubeni aç', ok: (st) => st.branches.length >= 1 },
+  { id: 'lvl5', icon: '⬆️', name: 'Amiral Gemisi', txt: 'Bir şubeyi 5. seviyeye çıkar', ok: (st) => st.branches.some(b => b.lvl >= MAX_LEVEL) },
+  { id: 'br20', icon: '🏙️', name: 'Zincir', txt: '20 şubeye ulaş', ok: (st) => st.branches.length >= 20 },
+  { id: 'br50', icon: '🌆', name: 'Ticaret İmparatorluğu', txt: '50 şubeye ulaş', ok: (st) => st.branches.length >= 50 },
+  { id: 'allsec', icon: '🧩', name: 'Konglomera', txt: '9 sektörün hepsinde şuben olsun', ok: (st) => ownedSecs(st).length >= SECTORS.length },
+  { id: 'lead3', icon: '🏅', name: 'Bölge Hâkimi', txt: '3 bölgede Pazar Lideri ol', ok: (st) => Object.keys(st.regions.leaders || {}).length >= 3 },
+  { id: 'dom', icon: '👑', name: 'Sektör Hâkimi', txt: 'Bir sektörde %60 pazar payına ulaş', ok: (st) => SECTORS.some(s => st.sectors[s.id].entered && marketShare(st, s.id) >= 0.6) },
+  { id: 'tender5', icon: '🏆', name: 'İhale Ustası', txt: '5 ihale kazan', ok: (st) => (st.stats.tenders || 0) >= 5 },
+  { id: 'rescue', icon: '🩹', name: 'Kurtarıcı', txt: 'Batık bir şirketi kâra geçir', ok: (st) => (st.stats.rescues || 0) >= 1 },
+  { id: 'crisis', icon: '🛡️', name: 'Fırtınada Kaptan', txt: 'Büyük krizi tek kalp kaybetmeden atlat', ok: (st) => (st.crisis.survived || 0) >= 1 },
+  { id: 'absorb', icon: '🦈', name: 'Köpekbalığı', txt: 'Çöken bir rakip holdingin şubelerini devral', ok: (st) => (st.stats.absorbs || 0) >= 1 },
+  { id: 'pass', icon: '🏁', name: 'Rakibi Geç', txt: 'Bir rakip holdingi net değerde geç', ok: (st, nw) => st.holdings.some(h => nw > h.nw) },
+  { id: 'mega', icon: '🏗️', name: 'Kurucu', txt: 'Bir mega projeyi tamamla', ok: (st) => Object.keys(st.megaProjects || {}).some(id => megaDone(st, id)) },
+  { id: 'billion', icon: '💎', name: 'Milyarder', txt: '1 milyar ₺ net değere ulaş', ok: (st) => !!st.won },
+  { id: 'top', icon: '🥇', name: 'Bir Numara', txt: 'Rakip holding sıralamasında 1. ol', ok: (st, nw) => st.holdings.every(h => nw > h.nw) },
+  { id: 'b10', icon: '🌍', name: 'Dünya Devi', txt: '10 milyar ₺ net değere ulaş', ok: (st, nw) => nw >= 1e10 },
+];
+const achCount = (st) => Object.keys(st.ach || {}).length;
+function achTick(st, nw) {
+  for (const A of ACH) {
+    if (A.id in st.ach || !A.ok(st, nw)) continue;
+    st.ach[A.id] = st.day; addRep(st, ACH_REP);
+    log(st, '🏅 Başarım: ' + A.icon + ' ' + A.name + ' (' + A.txt + '). ⭐ +' + ACH_REP + ', Global Holding kurarken +1 🔮', 'rank');
+  }
+}
+
 // ---- kredi ----
 // v7: limit yalnızca şirketin brüt varlıklarına bakar; Başkanın kişisel serveti ve koleksiyonu şirket kredisini büyütmez.
 // Mevcut kredi borcu ve eksi kasa (tedarikçi vadesi dahil) limitten düşer.
 function creditRoom(st) {
   const gross = Math.max(0, companyValue(st) + loanDebt(st) - Math.min(0, st.cash));
   const lim = Math.max(250e3, gross * 0.6) * (rankIdxOf(companyValue(st)) >= 3 ? 1.5 : 1) * (megaDone(st, 'banka') ? 2 : 1);
-  return Math.max(0, lim - loanDebt(st) - Math.max(0, -st.cash));
+  return Math.max(0, lim * crisisMul(st, 'credit') - loanDebt(st) - Math.max(0, -st.cash)); // v14: krizde banka limiti daraltır
 }
 function loanLimit(st) { return bankOpen(st) ? creditRoom(st) : 0; }
 // v7: tedarikçi vadesi. Otomatik stok, kasa geçici olarak eksiye düşse de kârlı şubeleri günde en çok 3 günlük satışla besleyebilir;
@@ -1890,9 +2036,9 @@ function supplierLine(st) {
   const gross = Math.max(0, companyValue(st) + loanDebt(st) - Math.min(0, st.cash));
   return Math.min(need, Math.max(0, gross * 0.6 - loanDebt(st) - Math.max(0, -st.cash)));
 }
-const propPrice = (st, type) => PROP[type].price * st.priceMul * (1 + 0.1 * st.props.filter(x => x.type === type).length);
+const propPrice = (st, type) => PROP[type].price * st.priceMul * (1 + 0.1 * st.props.filter(x => x.type === type).length) * crisisMul(st, 'prop');
 const periodTax = (st, profit) => bracketTax(profit) * (1 - 0.04 * csl(st, 'cfo'));
-const loanRate = (st, t) => LOAN_TERMS[t].rate * (1 + (50 - st.rep) / 100) * (1 - 0.2 * pk(st, 'bank')) * (1 - 0.08 * csl(st, 'cfo')) * (megaDone(st, 'banka') ? 0.6 : 1);
+const loanRate = (st, t) => LOAN_TERMS[t].rate * (1 + (50 - st.rep) / 100) * (1 - 0.2 * pk(st, 'bank')) * (1 - 0.08 * csl(st, 'cfo')) * (megaDone(st, 'banka') ? 0.6 : 1) * crisisMul(st, 'rate');
 
 // Oyuncu eylemleri. Her biri başarılıysa true, değilse hata metni döndürür.
 const ACTIONS = {
@@ -2311,8 +2457,20 @@ const ACTIONS = {
     st.turnaroundDeals = st.turnaroundDeals.filter(x => x !== d);
     st.turnarounds.push({ id: d.id, name: d.name, sec: d.sec, ids, fair: d.fair, until: st.day + TURN_DAYS, ok: 0, loanId });
     st.stats.deals++;
+    if (d.hold) { const h = st.holdings.find(x => x.id === d.hold); if (h) h.nw *= 0.7; st.stats.absorbs = (st.stats.absorbs || 0) + 1; }
     log(st, '🩹 ' + d.name + ' devralındı (' + money(d.price) + ' + ' + money(d.debt) + ' borç). ' + TURN_DAYS + ' gün içinde müdür atayıp kâra geçir!', 'deal');
     refreshSynergy(st);
+    return true;
+  },
+  // ---- v14: krizde isteğe bağlı tasarruf planı: krizin kalanında maaşlar −%15, hizmet düşer (talep −%4), ⭐ −3 ----
+  austerity(st) {
+    const c = st.crisis;
+    if (!c || (c.ph !== 'panic' && c.ph !== 'rec')) return 'Tasarruf planı yalnızca kriz (panik ya da durgunluk) sırasında uygulanabilir.';
+    if (c.aus) return 'Bu krizde tasarruf planı zaten uygulandı.';
+    const days = c.left + (c.ph === 'panic' ? CRISIS_PH.rec.days : 0) + 1;
+    st.mods.push({ name: '🛡️ Tasarruf planı', secs: SECTORS.map(x => x.id), wage: AUSTERITY.wage, demand: AUSTERITY.demand, days });
+    c.aus = true; addRep(st, AUSTERITY.rep);
+    log(st, '🛡️ Tasarruf planı: ' + (days - 1) + ' gün boyunca maaşlar −%' + Math.round((1 - AUSTERITY.wage) * 100) + ', hizmet zayıfladı (talep −%' + Math.round((1 - AUSTERITY.demand) * 100) + '), ⭐ ' + AUSTERITY.rep + '.', 'bad');
     return true;
   },
   // ---- v4: Mega Projeler ----
@@ -2367,7 +2525,7 @@ function turnTick(st) {
     const chk = turnCheck(st, t, mine);
     t.ok = chk.profit && chk.managed && chk.cover && chk.pop ? t.ok + 1 : 0;
     if (t.ok >= TURN_OK_DAYS) { // başarı: piyasa şirketi yeniden değerler
-      t.done = true;
+      t.done = true; st.stats.rescues = (st.stats.rescues || 0) + 1;
       const per = t.fair * 1.5 / mine.length;
       for (const b of mine) { b.invested += per; b.pop = Math.max(b.pop, 1); }
       addRep(st, 5); st.stats.turns = (st.stats.turns || 0) + 1;
@@ -2440,7 +2598,8 @@ function botRun(days, seed, manual, meta) {
     for (const [t, n] of RANKS) if (nw >= t && !(n in milestones)) milestones[n] = st.day;
   }
   return { day: st.day, nw: netWorth(st), cash: st.cash, over: st.over, won: st.won, branches: st.branches.length, hearts: st.hearts,
-    sectors: SECTORS.filter(s => st.sectors[s.id].entered).map(s => s.id), milestones, synergy: st.synergy.slice(), rep: st.rep, taxPaid: st.taxPaid };
+    sectors: SECTORS.filter(s => st.sectors[s.id].entered).map(s => s.id), milestones, synergy: st.synergy.slice(), rep: st.rep, taxPaid: st.taxPaid,
+    crises: st.crisis.n, ach: Object.keys(st.ach), place: holdPlace(st), holdings: st.holdings.map(h => Math.round(h.nw)) };
 }
 // ============================ BİÇİMLENDİRME ============================
 function money(n) {
@@ -2790,7 +2949,7 @@ function goalCard() {
   let t, g, pr;
   if (!st.unlockedTabs.finance) { t = 'Net değerini ' + money(UNLOCK_FIN_NW) + '\'ye çıkar'; g = '🏦 Finans sekmesi açılır: banka, borsa, gayrimenkul, ihaleler'; pr = nw / UNLOCK_FIN_NW; }
   else if (!st.unlockedTabs.holding) { t = money(UNLOCK_HOLD_NW) + ' net değer ya da 2. sektör'; g = '🏛️ Holding sekmesi açılır: Yönetim Kurulu, C-Level, 🗺️ Pazarlar'; pr = Math.max(nw / UNLOCK_HOLD_NW, ownedSecs(st).length >= 2 ? 1 : 0); }
-  else return '';
+  else return crisisBanner();
   return `<div class="card goal"><h3>🎯 Sıradaki hedef: ${t}</h3><div class="sub" style="margin:4px 0">${g}</div>
     <div class="bar"><i style="width:${Math.min(100, pr * 100)}%;background:var(--gold)"></i></div></div>`;
 }
@@ -3143,6 +3302,37 @@ function renderGoals() {
   return `<div class="card"><h3>🎯 Yönetim Kurulu Hedefleri</h3>
     <p class="sub" style="margin:4px 0 0">İsteğe bağlı: kurul her ${GOAL_PERIOD} günde 3 hedef önerir, istersen birini üstlenirsin. Tamamlanan: ${G.done} · kaçan: ${G.failed}</p>${body}</div>`;
 }
+// ---- v14: kriz, rakip holdingler, başarımlar ----
+function crisisBanner() {
+  const c = st.crisis, P = crisisFx(st); if (!P) return '';
+  const can = (c.ph === 'panic' || c.ph === 'rec') && !c.aus;
+  return `<div class="card goal crisis"><h3>${P.icon} Büyük kriz · ${esc(P.name)} <span class="sub">${c.left} gün</span></h3>
+    <div class="sub" style="margin:4px 0">${esc(P.txt)}</div>
+    ${c.ph !== 'warn' ? `<div class="sub">Talep ×${P.demand} · kredi limiti ×${P.credit} · yeni kredi faizi ×${P.rate}${P.prop < 1 ? ' · mülk fiyatları ×' + P.prop : ''}</div>` : ''}
+    ${can ? `<button class="btn" style="width:100%;margin-top:6px" data-a="austerity">🛡️ Tasarruf planı: maaşlar −%${Math.round((1 - AUSTERITY.wage) * 100)}, talep −%${Math.round((1 - AUSTERITY.demand) * 100)}, ⭐ ${AUSTERITY.rep}</button>` : c.aus ? '<div class="chip" style="margin-top:6px">🛡️ Tasarruf planı uygulanıyor</div>' : ''}</div>`;
+}
+function renderCrisis() {
+  const c = st.crisis;
+  if (crisisFx(st)) return crisisBanner();
+  if (curRank(st) < CRISIS_RANK) return '';
+  return `<div class="card"><h3>🌦️ Ekonomik Döngü</h3><p class="sub" style="margin:4px 0 0">Büyük krizler birkaç yüz günde bir gelir: kulis (${CRISIS_WARN} gün uyarı) → panik → durgunluk → toparlanma. Panikte talep ve borsa düşer, banka limiti daralır; durgunlukta mülk ve batık şirketler ucuzlar. Nakit ve düşük borç krizi fırsata çevirir.${c.n ? ' Atlatılan kriz: ' + c.n + ' (kalp kaybetmeden: ' + c.survived + ').' : ''}</p></div>`;
+}
+function renderRivals() {
+  const nw = netWorth(st), board = holdBoard(st, nw), place = board.findIndex(x => x.me) + 1;
+  const rows = board.map((x, i) => `<div class="kv" style="padding:4px 0;${x.me ? 'color:var(--gold);font-weight:700' : ''}"><span>${i + 1}. ${x.icon} ${esc(x.name)}${x.me ? '' : ' <span class="sub">' + SEC[x.sec].icon + ' ' + esc(SEC[x.sec].name) + (st.sectors[x.sec].entered ? ' · payın %' + Math.round(marketShare(st, x.sec) * 100) : '') + '</span>'}</span><span>${money(x.nw)}</span></div>`).join('');
+  const lead = board[0].me ? null : board[place - 2];
+  return `<div class="card"><h3>🏁 Rakip Holdingler</h3>
+    <p class="sub" style="margin:4px 0 6px">Üç holding seninle aynı ekonomide büyüyor. Odak sektörlerinde %40'tan fazla pazar payı tutarsan yavaşlarlar; ara sıra fiyat savaşı açarlar, krizde zayıf düşen konkordato ilan edip şubelerini ucuza bırakabilir.</p>
+    ${rows}
+    <div class="sub" style="margin-top:6px">${board[0].me ? '🥇 Sıralamada birincisin. Zirvede kalmak için büyümeye devam et.' : 'Sıradaki hedef: ' + lead.icon + ' ' + esc(lead.name) + ' (' + money(lead.nw - nw) + ' fark)'}</div></div>`;
+}
+function renderAch() {
+  const n = achCount(st);
+  return `<div class="card"><h3>🏅 Başarımlar <span class="sub">${n}/${ACH.length}</span></h3>
+    <p class="sub" style="margin:4px 0 0">Her başarım ⭐ +${ACH_REP} itibar ve Global Holding kurarken +1 🔮 Kurucu Vizyonu verir.</p>
+    <div class="lux">${ACH.map(A => { const on = A.id in st.ach;
+      return `<div class="badge ${on ? 'on' : ''}"><div class="row between"><span class="bi">${A.icon}</span><span class="sub">${on ? '<b class="pos">Gün ' + st.ach[A.id] + '</b>' : '🔒'}</span></div><b>${esc(A.name)}</b><div class="sub">${esc(A.txt)}</div></div>`; }).join('')}</div></div>`;
+}
 function renderHoldingMain() {
   const ri = curRank(st), nw = netWorth(st);
   const next = RANKS[ri + 1];
@@ -3168,14 +3358,15 @@ function renderHoldingMain() {
   return `<div class="card"><h3>🎖️ Kariyer: ${RANK_INFO[ri].icon} ${esc(RANKS[ri][1])}</h3>
     <div class="ladder">${ladder}</div>
     ${next ? `<div class="kv" style="margin-top:10px"><span>Sonraki rütbe: ${esc(next[1])}</span><span>${money(nw)} / ${money(next[0])}</span></div><div class="bar"><i style="width:${prog}%;background:var(--gold)"></i></div>` : '<p class="sub">Zirvedesin. Global Holding kurarak yeniden yüksel!</p>'}
+    ${st.won ? `<div class="lock" style="margin-top:8px">👑 Milyarder oldun, oyun sürüyor. Sıradaki hedefler: ${next ? esc(next[1]) + ' (' + money(next[0]) + ')' : 'zirvede kalmak'} · rakip sıralamasında ${holdPlace(st, nw) === 1 ? '1. kalmak' : '1. olmak (şu an ' + holdPlace(st, nw) + '.)'} · ${ACH.length - achCount(st)} başarım · istediğin an 🌍 Global Holding kurmak.</div>` : ''}
     <div style="margin-top:8px">${unlocks}</div></div>
-  ${renderGoals()}${renderBoard()}${renderPolicy()}${renderCSuite()}
+  ${renderCrisis()}${renderRivals()}${renderGoals()}${renderBoard()}${renderPolicy()}${renderCSuite()}
   <div class="card"><h3>⭐ İtibar ve Güven</h3>
     <div class="kv" style="margin-top:6px"><span>Holding itibarı</span><span>${Math.round(rep)}/100 · müşteri akışı ×${repMul(st).toFixed(2)}</span></div>
     <div class="bar"><i style="width:${rep}%;background:${repColor}"></i></div>
     <div class="kv" style="margin-top:8px"><span>Güven</span><span class="hearts">${'❤'.repeat(Math.max(0, st.hearts))}${'♡'.repeat(Math.max(0, st.maxHearts - st.hearts))}</span></div>
     <p class="sub" style="margin:6px 0 0">Riskli kararlar, 10 gün eksi bakiye, ${LOAN_MISS_DAYS} gün ödenmeyen kredi taksiti ve çöken itibar kalp götürür. Kalpler biterse ${RESTRUCT_DAYS} günlük kayyum süreci başlar. ${st.hearts < st.maxHearts ? 'Sorunsuz geçen her ' + CALM_DAYS_PER_HEART + ' gün bir kalbi geri getirir (' + st.calm + '/' + CALM_DAYS_PER_HEART + ').' : 'Tüm kalpler yerinde.'} İtibar, kredi faizini de etkiler.</p></div>
-  ${renderMega()}
+  ${renderMega()}${renderAch()}
   <div class="card"><h3>🔗 Holding Sinerji Ağacı</h3><p class="sub" style="margin:4px 0 0">Doğru sektör kombinasyonları kalıcı pasif bonus verir.</p><div class="syn">${syn}</div></div>
   <div class="card"><h3>👑 Başkanlık Koleksiyonu</h3>
     <p class="sub" style="margin:4px 0 0">Statü varlıkları kalıcı ⭐ itibar, unvan ve Global Holding kurarken ek Kurucu Vizyonu kazandırır. Değerlerinin %${LUX_NW * 100}'i net değere sayılır. Koleksiyon itibar tabanı: ${Math.round(repTarget(st))}.<br><b style="color:#c5e1a5">Yalnızca 👛 Kişisel Servet ile alınır</b> (şu an ${money(st.personalWealth)}). Şirket kasası koleksiyona harcanamaz.</p>
@@ -3805,6 +3996,7 @@ function panelClick(e) {
     case 'setSpec': doAction('setSpec', el.dataset.sec, el.dataset.k === 'none' ? null : el.dataset.k); return;
     case 'order': doAction('setOrder', el.dataset.id, el.dataset.k, +el.dataset.v); return;
     case 'policy': doAction('setPolicy', el.dataset.k); return;
+    case 'austerity': doAction('austerity'); return;
     case 'salary': doAction('setSalary', +el.dataset.t); return;
     case 'dividend': case 'inject': doAction(a, +el.dataset.f); return;
     case 'hireC': case 'transferC': case 'buildMega': doAction(a, el.dataset.k); return;
@@ -3991,6 +4183,7 @@ window.G = {
   STOCKS, PROPS, LUX, offlineSummary, applyOffline, checkOffline, simulateOffline, offlineDays, PROFILES, applyProfile, skyAt, spawnPops, portfolioValue, propsValue, rebuildTicker,
   migrate, curRank, loanLimit, visionFor, companyValue, marketShare, upgradeAllPlan, staffPlan, bracketTax, periodTax, profit30, divPool,
   REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick, triggerEvent, directorRegion, marketTick, goalsTick, regionRulesTick, GOAL_KINDS, REG_RULES, SPECS, refPrice, capacity, SELLERS, negoSeller, SECTOR_PROFILE, hashNoise, rampMul, propTick, propNet, propSellMul, marketHeat, STOCK_DAYS, stockAllPlan, DAY_SEC, MGR_TIERS, MODES, secMode, mgrHireFee, tipPlan, tenderBeat, tenderQual, tenderReady, tenderLoad, secLoad, turnCheck, TUT, tutStep, tutTick, creditRoom, supplierLine, turnDebtTotal,
+  holdTick, crisisTick, holdCollapse, holdBoard, achTick, ACH, CRISIS_PH, HOLD_DEFS, crisisMul, propPrice, loanRate,
   crisisPolicy, policyPick, CSUITE, MEGA, megaValue, csCost, csWage, openCost, upgradeCost, loseHeart, buyPerk, spawnCard, refreshSynergy, unitCost, rentOf, wagesOf,
   newGame: (seed) => newGame(seed),
   load: () => { const s = loadSave(); if (s) startGame(s); return !!s; },

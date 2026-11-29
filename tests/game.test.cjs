@@ -20,6 +20,7 @@ async function run() {
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 
   async function test(name, fn) {
+    if (process.env.ONLY && !name.includes(process.env.ONLY)) return; // ONLY=v14 node tests/game.test.cjs
     try { await fn(); results.push(['✓', name]); }
     catch (e) { results.push(['✗', name + '\n    ' + (e && e.message || e)]); }
   }
@@ -374,7 +375,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { G.setSpeed(0); G.days(60); const st = G.st;
       return { pw: st.personalWealth, cs: st.cSuite, pol: st.autoPolicies.crisis, rd: st.restructuringDays, v: st.v, day: st.day, hearts: st.hearts, max: st.maxHearts, rank: st.rankIdx, syn: st.synergy, nan: /NaN|Infinity/.test(JSON.stringify(st)), branches: st.branches.length, loans: Array.isArray(st.loans), pause: st.settings.pauseOnCard }; });
-    assert.equal(r.v, 11); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
+    assert.equal(r.v, 12); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
     assert.equal(r.pw, 0); assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.equal(r.pol, 'manual'); assert.equal(r.rd, 0);
     assert.ok(r.syn.includes('sokak')); assert.ok(!r.nan); assert.ok(r.branches >= 2); assert.ok(r.loans); assert.equal(r.pause, true);
     await page.evaluate(() => localStorage.clear());
@@ -761,7 +762,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); const c = st.cash; G.days(5);
       return { v: st.v, c, pw: st.personalWealth, pol: st.autoPolicies.crisis, cs: st.cSuite, mp: st.megaProjects, rd: st.restructuringDays, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day }; });
-    assert.equal(r.v, 11); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
+    assert.equal(r.v, 12); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
     assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.deepEqual(r.mp, {}); assert.equal(r.rd, 0); assert.ok(!r.nan); assert.equal(r.day, 95);
     await page.click('[data-tab="holding"]');
     assert.ok(await page.isVisible('text=Yönetim Kurulu'));
@@ -971,7 +972,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); G.days(20);
       return { v: st.v, u: st.unlockedTabs, reg: st.branches.map(b => b.reg), ex: st.regions.expand, ten: Array.isArray(st.activeTenders), td: Array.isArray(st.turnaroundDeals), nego: st.nego, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day, tenders: st.activeTenders.length }; });
-    assert.equal(r.v, 11); assert.deepEqual(r.u, { finance: true, holding: true }); assert.ok(r.reg.every(x => x === 'mahalle'));
+    assert.equal(r.v, 12); assert.deepEqual(r.u, { finance: true, holding: true }); assert.ok(r.reg.every(x => x === 'mahalle'));
     assert.equal(r.ex, 'mahalle'); assert.ok(r.ten && r.td); assert.equal(r.nego, null); assert.ok(!r.nan); assert.equal(r.day, 140);
     assert.ok(r.tenders >= 3, 'eski kayıtta da ihaleler açılır');
     await page.click('[data-tab="holding"]');
@@ -1233,7 +1234,7 @@ async function run() {
     assert.equal(r.f1, r.f2, 'yeniden oturmak yeni taban üretmez');
     assert.ok(r.late > r.early, 'aciliyet: ' + r.early + ' → ' + r.late);
     assert.ok(r.pA > r.pI, 'inatçının sabrı daha hızlı biter');
-    assert.deepEqual(r.mig, [11, 'object', true, 'dengeli']);
+    assert.deepEqual(r.mig, [12, 'object', true, 'dengeli']);
   });
 
   await test('v7 finans: kişisel servet kredi limitini büyütmez; devralınan borç limite tabi ve faizli; tedarikçi vadesi kârlı şubeyi stoksuz bırakmaz', async () => {
@@ -1454,6 +1455,55 @@ async function run() {
       return { off, step, noReward, vet: [vet.tut.off, vet.tut.done], nw: [nw.tut.off, nw.tut.done], n: G.TUT.length }; });
     assert.equal(r3.off, true); assert.equal(r3.step, null, 'gizlenen rehber kart göstermez'); assert.ok(r3.noReward, 'gizliyken ödül yok');
     assert.deepEqual(r3.vet, [true, true], 'ilerlemiş eski kayıtta rehber kapalı'); assert.deepEqual(r3.nw, [false, false]); assert.ok(r3.n >= 10);
+  });
+
+  await test('v14 geç oyun: rakip holdingler, büyük kriz döngüsü, çöküşte devralma, başarımlar, milyar sonrası rütbeler', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const o = {};
+      // rakip holdingler RNG tüketmeden büyür; 600 günde en büyüğü yaklaşık milyar düzeyinde, tavanı aşmaz
+      const a = G.createState(5); o.n = a.holdings.length; const r0 = a.r;
+      for (let i = 0; i < 600; i++) { a.day++; G.holdTick(a); }
+      o.rngSame = a.r === r0; o.top = Math.max(...a.holdings.map(h => h.nw)); o.capOk = a.holdings.every(h => h.nw < h.cap);
+      // kriz: kulis → panik (talep, borsa, kredi, faiz, mülk) → durgunluk → toparlanma → bitiş
+      const st = G.createState(9); st.cash = 50e6; st.rankIdx = 2; st.nextCard = 1e9; st.nextEvent = 1e9;
+      G.act(st, 'enter', 'bufe');
+      const credit0 = G.creditRoom(st), rate0 = G.loanRate(st, 1), prop0 = G.propPrice(st, G.PROPS[0].id), mk0 = st.mkt.p[G.STOCKS[0].id];
+      st.crisis.next = st.day + 1; G.simDay(st); o.warn = st.crisis.ph;
+      o.ausEarly = G.act(st, 'austerity');
+      for (let i = 0; i < 10 && st.crisis.ph === 'warn'; i++) G.simDay(st);
+      o.panic = st.crisis.ph; o.mod = st.mods.some(m => m.crisis === 'panic' && m.demand < 1);
+      o.credit = G.creditRoom(st) < credit0 * 0.7; o.rate = G.loanRate(st, 1) > rate0 * 1.2; o.prop = G.propPrice(st, G.PROPS[0].id) < prop0;
+      o.mk = st.mkt.p[G.STOCKS[0].id] < mk0 * 0.9;
+      const w0 = G.wagesOf(st, st.branches[0]);
+      o.aus = G.act(st, 'austerity'); o.aus2 = G.act(st, 'austerity'); o.wage = G.wagesOf(st, st.branches[0]) < w0;
+      // krizde zayıf rakip konkordato ilan eder: devralınca rakip küçülür, başarım sayacı artar
+      const h = st.holdings[0]; h.nw = 1e6; const hn = h.nw; G.holdCollapse(st, h);
+      const d = st.turnaroundDeals.find(x => x.hold === h.id); o.deal = !!d; o.fall = h.nw < hn;
+      st.cash = 1e9; o.buy = G.act(st, 'buyTurn', d.id); o.absorbs = st.stats.absorbs;
+      const phases = [st.crisis.ph];
+      for (let i = 0; i < 80 && st.crisis.ph; i++) { G.simDay(st); if (phases[phases.length - 1] !== st.crisis.ph) phases.push(st.crisis.ph); }
+      o.phases = phases; o.next = st.crisis.next > st.day + 250; o.survived = st.crisis.survived;
+      // başarımlar: ödüllü, bir kez; vizyona eklenir
+      const rep0 = st.rep; G.achTick(st, G.netWorth(st)); o.ach = Object.keys(st.ach); o.rep = st.rep > rep0;
+      const n1 = Object.keys(st.ach).length; G.achTick(st, G.netWorth(st)); o.once = Object.keys(st.ach).length === n1;
+      st.won = true; st.peak = 1e9; const v1 = G.visionFor(st); st.ach = {}; o.vis = v1 > G.visionFor(st);
+      o.ranks = G.RANKS.length; o.board = G.holdBoard(st).length;
+      // eski kayıt göçü
+      const old = JSON.parse(JSON.stringify(G.createState(3))); delete old.holdings; delete old.crisis; delete old.ach; old.v = 11;
+      const m = G.migrate(old); o.mig = [m.v, m.holdings.length, m.crisis.ph, typeof m.ach];
+      return o;
+    });
+    assert.equal(r.n, 3); assert.ok(r.rngSame, 'rakip büyümesi RNG tüketmemeli'); assert.ok(r.capOk);
+    assert.ok(r.top > 3e8 && r.top < 5e9, 'en büyük rakip 600. günde ' + r.top);
+    assert.equal(r.warn, 'warn'); assert.equal(typeof r.ausEarly, 'string', 'kulis sırasında tasarruf planı yok');
+    assert.equal(r.panic, 'panic'); assert.ok(r.mod && r.credit && r.rate && r.prop && r.mk, JSON.stringify(r));
+    assert.equal(r.aus, true); assert.equal(typeof r.aus2, 'string'); assert.ok(r.wage, 'tasarruf planı maaşı düşürür');
+    assert.ok(r.deal && r.fall); assert.equal(r.buy, true); assert.equal(r.absorbs, 1);
+    assert.deepEqual(r.phases, ['panic', 'rec', 'recov', null]); assert.ok(r.next); assert.equal(r.survived, 1);
+    assert.ok(r.ach.includes('first') && r.ach.includes('crisis') && r.ach.includes('absorb'), r.ach.join(',')); assert.ok(r.rep && r.once && r.vis);
+    assert.equal(r.ranks, 7); assert.equal(r.board, 4);
+    assert.deepEqual(r.mig, [12, 3, null, 'object']);
   });
 
   await test('10x hız: geç oyunda (40+ şube, C-Level, emirler) gün hesabı hızlı', async () => {
