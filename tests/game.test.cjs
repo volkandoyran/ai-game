@@ -476,7 +476,7 @@ async function run() {
     assert.equal(anim, 'tick');
   });
 
-  await test('çevrimdışı kazanç: 2 saat sonra dönünce özet çıkar, yalnızca otomatik şubeler sayılır', async () => {
+  await test('çevrimdışı: 2 saat sonra dönünce gerçek simülasyonla özet çıkar; müdürsüz şube kepenk kapatır', async () => {
     await page.goto(FILE + '?mute&nocards&seed=8');
     await page.evaluate(() => localStorage.clear());
     await page.goto(FILE + '?mute&nocards&seed=8&auto');
@@ -486,14 +486,18 @@ async function run() {
       const a = st.branches[0]; ['autoStock', 'autoPrice', 'autoStaff'].forEach(k => G.act(st, 'toggle', a.id, k));
       G.act(st, 'staff', st.branches[1].id, 1);
       G.days(15); G.save();
-      return { sum: G.offlineSummary(st, 2 * 3600e3), cash: st.cash };
+      const clone = G.migrate(JSON.parse(JSON.stringify(st)));
+      const b1 = clone.branches[1], st1 = b1.stock;
+      const sum = G.simulateOffline(clone, 2 * 3600e3);
+      return { sum, cash: st.cash, closedStock: [st1, b1.stock], cloneCash: clone.cash };
     });
     // başlık ekranındaki sayfada (oyun yüklü değil, kayıt üzerine yazılmaz) son görülme zamanını 2 saat geriye al
     const back = async (ms) => { await page.goto(FILE + '?mute&nocards&seed=8');
       await page.evaluate((ms) => { const raw = JSON.parse(localStorage.getItem('holding-save-v1')); raw.lastSeen = Date.now() - ms; localStorage.setItem('holding-save-v1', JSON.stringify(raw)); }, ms); };
     await back(2 * 3600e3);
-    assert.equal(exp.sum.branches, 1, 'yalnızca müdürlü şube çalışmalı');
-    assert.ok(exp.sum.rent > 0 && exp.sum.sum > 0);
+    assert.equal(exp.sum.branches, 1, 'yalnızca müdürlü şube çalışmalı'); assert.equal(exp.sum.ran, 20, '2 saat = 20 gün');
+    assert.equal(exp.closedStock[0], exp.closedStock[1], 'müdürsüz şube satış yapmaz');
+    assert.ok(exp.sum.rent > 0 && exp.sum.wages > 0 && exp.sum.brRent > 0, 'maaş, kira ve emlak gerçek simülasyonda');
     await page.reload(); await page.click('#btnContinue');
     assert.ok(await page.isVisible('#offlineModal'), 'özet penceresi çıkmalı');
     if (SHOT_DIR) await page.screenshot({ path: path.join(SHOT_DIR, 'offline.png') });
@@ -505,7 +509,7 @@ async function run() {
     await page.keyboard.press('Escape');
     assert.ok(await page.isHidden('#offlineModal'), 'Escape brifingi kapatır (kazancı alır)');
     const gained = await page.evaluate((c) => G.st.cash - c, exp.cash);
-    assert.ok(Math.abs(gained - exp.sum.sum) / exp.sum.sum < 0.02, 'kasaya aktarılan ' + gained + ' / ' + exp.sum.sum);
+    assert.ok(Math.abs(gained - exp.sum.sum) <= Math.max(1, Math.abs(exp.sum.sum) * 0.001), 'çevrimdışı sonuç normal simülasyonla aynı: ' + gained + ' / ' + exp.sum.sum);
     // ayar kapalıysa ya da 5 dakikadan kısa ise pencere çıkmaz
     await page.evaluate(() => { G.setSpeed(0); G.act(G.st, 'setDefault', 'offline', false); G.save(); });
     await back(3600e3);
@@ -1366,6 +1370,28 @@ async function run() {
     assert.ok(await page.isVisible('[data-a="applyTip"]'), 'Yardımcı modda öneri görünür');
     await page.click('[data-a="setMode"][data-k="full"]');
     assert.ok(await page.evaluate(() => G.st.branches.every(b => b.autoStock && b.autoPrice && b.autoStaff)));
+  });
+
+  await test('v11 çevrimdışı: normal simülasyonla birebir aynı; kredi, vergi, kart ve olaylar işler; geç oyunda hızlı', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const st = G.createState(121); st.cash = 5e7; st.rankIdx = 3; st.nextCard = 1; st.autoPolicies.crisis = 'manual';
+      G.act(st, 'enter', 'kafe'); for (let i = 0; i < 3; i++) G.act(st, 'open', 'kafe'); G.act(st, 'setMode', 'kafe', 'full'); G.act(st, 'loan', 1e6, 1);
+      for (let i = 0; i < 10; i++) G.simDay(st);
+      const a = G.migrate(JSON.parse(JSON.stringify(st))), b = G.migrate(JSON.parse(JSON.stringify(st)));
+      const sum = G.simulateOffline(a, 8 * 3600e3);
+      b.offlineSim = true; b.autoPolicies.crisis = 'safe'; for (let i = 0; i < 80; i++) { G.simDay(b); if (b.pending) G.act(b, 'decide', 0); }
+      const big = G.createState(122); big.cash = 5e9; big.rankIdx = 4; big.nextCard = 1e9;
+      for (const s of G.SECTORS) { G.act(big, 'enter', s.id); for (let i = 0; i < 4; i++) G.act(big, 'open', s.id); G.act(big, 'setMode', s.id, 'full'); }
+      const t0 = performance.now(); G.simulateOffline(big, 8 * 3600e3); const ms = performance.now() - t0;
+      return { ran: sum.ran, loans: sum.loans, tax: sum.tax, policy: a.autoPolicies.crisis, pending: a.pending, off: a.offlineSim, dayA: a.day, dayB: b.day, cashA: a.cash, cashB: b.cash, ms, days: [G.offlineDays(3 * 60e3), G.offlineDays(3600e3), G.offlineDays(20 * 3600e3)] };
+    });
+    assert.equal(r.ran, 80); assert.ok(r.loans > 0, 'kredi taksiti işler'); assert.ok(r.tax > 0, 'vergi işler');
+    assert.equal(r.policy, 'manual', 'politika geri yüklenir'); assert.equal(r.pending, null, 'kart güvenli seçenekle çözülür'); assert.equal(r.off, false);
+    assert.equal(r.dayA, r.dayB);
+    assert.ok(Math.abs(r.cashA - r.cashB) / Math.max(1, Math.abs(r.cashB)) < 0.02, 'çevrimdışı ≈ normal simülasyon: ' + r.cashA + ' / ' + r.cashB);
+    assert.ok(r.ms < 3000, '8 saatlik geç oyun çevrimdışı hesabı ' + Math.round(r.ms) + ' ms');
+    assert.deepEqual(r.days, [0, 10, 80]);
   });
 
   await test('10x hız: geç oyunda (40+ şube, C-Level, emirler) gün hesabı hızlı', async () => {
