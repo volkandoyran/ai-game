@@ -374,7 +374,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { G.setSpeed(0); G.days(60); const st = G.st;
       return { pw: st.personalWealth, cs: st.cSuite, pol: st.autoPolicies.crisis, rd: st.restructuringDays, v: st.v, day: st.day, hearts: st.hearts, max: st.maxHearts, rank: st.rankIdx, syn: st.synergy, nan: /NaN|Infinity/.test(JSON.stringify(st)), branches: st.branches.length, loans: Array.isArray(st.loans), pause: st.settings.pauseOnCard }; });
-    assert.equal(r.v, 10); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
+    assert.equal(r.v, 11); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
     assert.equal(r.pw, 0); assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.equal(r.pol, 'manual'); assert.equal(r.rd, 0);
     assert.ok(r.syn.includes('sokak')); assert.ok(!r.nan); assert.ok(r.branches >= 2); assert.ok(r.loans); assert.equal(r.pause, true);
     await page.evaluate(() => localStorage.clear());
@@ -761,7 +761,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); const c = st.cash; G.days(5);
       return { v: st.v, c, pw: st.personalWealth, pol: st.autoPolicies.crisis, cs: st.cSuite, mp: st.megaProjects, rd: st.restructuringDays, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day }; });
-    assert.equal(r.v, 10); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
+    assert.equal(r.v, 11); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
     assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.deepEqual(r.mp, {}); assert.equal(r.rd, 0); assert.ok(!r.nan); assert.equal(r.day, 95);
     await page.click('[data-tab="holding"]');
     assert.ok(await page.isVisible('text=Yönetim Kurulu'));
@@ -971,7 +971,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); G.days(20);
       return { v: st.v, u: st.unlockedTabs, reg: st.branches.map(b => b.reg), ex: st.regions.expand, ten: Array.isArray(st.activeTenders), td: Array.isArray(st.turnaroundDeals), nego: st.nego, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day, tenders: st.activeTenders.length }; });
-    assert.equal(r.v, 10); assert.deepEqual(r.u, { finance: true, holding: true }); assert.ok(r.reg.every(x => x === 'mahalle'));
+    assert.equal(r.v, 11); assert.deepEqual(r.u, { finance: true, holding: true }); assert.ok(r.reg.every(x => x === 'mahalle'));
     assert.equal(r.ex, 'mahalle'); assert.ok(r.ten && r.td); assert.equal(r.nego, null); assert.ok(!r.nan); assert.equal(r.day, 140);
     assert.ok(r.tenders >= 3, 'eski kayıtta da ihaleler açılır');
     await page.click('[data-tab="holding"]');
@@ -1233,7 +1233,7 @@ async function run() {
     assert.equal(r.f1, r.f2, 'yeniden oturmak yeni taban üretmez');
     assert.ok(r.late > r.early, 'aciliyet: ' + r.early + ' → ' + r.late);
     assert.ok(r.pA > r.pI, 'inatçının sabrı daha hızlı biter');
-    assert.deepEqual(r.mig, [10, 'object', true, 'dengeli']);
+    assert.deepEqual(r.mig, [11, 'object', true, 'dengeli']);
   });
 
   await test('v7 finans: kişisel servet kredi limitini büyütmez; devralınan borç limite tabi ve faizli; tedarikçi vadesi kârlı şubeyi stoksuz bırakmaz', async () => {
@@ -1424,6 +1424,36 @@ async function run() {
     assert.equal(r.capBefore, 0); assert.ok(Math.abs(r.capAfter - 0.5) < 1e-9, 'sözleşme kapasite bağlar');
     assert.ok(r.okNet > 0); assert.ok(r.late >= 1, 'kapasite aşılınca gecikme');
     assert.equal(r.rivals, 2);
+  });
+
+  await test('v13 Başlangıç Rehberi: adımlar sırayla, ödüllü, gizlenebilir; eski kayıtta kapalı; erken ekran sade', async () => {
+    await fresh('&auto');
+    await page.evaluate(() => { G.setSpeed(0); G.st.nextCard = 1e9; G.days(0); });
+    assert.equal(await page.evaluate(() => G.tutStep(G.st).id), 'open');
+    await page.click('.goal [data-a="enter"][data-sec="bufe"]');
+    await page.click('[data-a="back"]');
+    assert.match(await page.textContent('.card.goal'), /Gelir ve giderini incele/);
+    const c0 = await page.evaluate(() => G.st.cash);
+    await page.click('.card.goal [data-open="bufe"]');
+    const r1 = await page.evaluate((c0) => ({ step: G.tutStep(G.st).id, gain: G.st.cash - c0 }), c0);
+    assert.equal(r1.step, 'stock'); assert.equal(r1.gain, 5e3, 'adım ödülü');
+    // erken sektör sayfası sade: bölge seçimi, direktör anahtarı ve uzmanlaşma yok
+    assert.equal(await page.locator('select.regSel').count(), 0); assert.equal(await page.locator('[data-a="director"]').count(), 0);
+    assert.equal(await page.locator('[data-a="setSpec"]').count(), 0);
+    const r2 = await page.evaluate(() => { const st = G.st, b = st.branches[0];
+      b.stock = 0; G.act(st, 'stock', b.id, 5); const a = G.tutStep(st).id; G.act(st, 'price', b.id, 1); const p = G.tutStep(st).id;
+      G.act(st, 'staff', b.id, 1); const s = G.tutStep(st).id; st.cash = 1e6; G.act(st, 'open', 'bufe'); const g = G.tutStep(st).id;
+      return { a, p, s, g }; });
+    assert.deepEqual([r2.a, r2.p, r2.s, r2.g], ['price', 'staff', 'grow', 'auto']);
+    await page.evaluate(() => G.days(0)); await page.click('[data-tab="sectors"]'); if (await page.evaluate(() => G.view)) await page.click('[data-a="back"]');
+    await page.click('.card.goal [data-a="tutOff"]');
+    const r3 = await page.evaluate(() => { const st = G.st; const off = st.tut.off, step = G.tutStep(st);
+      const c = st.cash; G.act(st, 'setMode', 'bufe', 'full'); const noReward = st.cash === c;
+      const vet = G.migrate(JSON.parse(JSON.stringify(Object.assign(G.createState(3), { v: 10, day: 200, tut: undefined }))));
+      const nw = G.migrate(JSON.parse(JSON.stringify(Object.assign(G.createState(3), { v: 10, day: 2, tut: undefined }))));
+      return { off, step, noReward, vet: [vet.tut.off, vet.tut.done], nw: [nw.tut.off, nw.tut.done], n: G.TUT.length }; });
+    assert.equal(r3.off, true); assert.equal(r3.step, null, 'gizlenen rehber kart göstermez'); assert.ok(r3.noReward, 'gizliyken ödül yok');
+    assert.deepEqual(r3.vet, [true, true], 'ilerlemiş eski kayıtta rehber kapalı'); assert.deepEqual(r3.nw, [false, false]); assert.ok(r3.n >= 10);
   });
 
   await test('10x hız: geç oyunda (40+ şube, C-Level, emirler) gün hesabı hızlı', async () => {
