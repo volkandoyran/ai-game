@@ -395,7 +395,7 @@ for (const s of SECTORS) {
 const SEC = Object.fromEntries(SECTORS.map(s => [s.id, s]));
 
 const MAX_BRANCHES = 8, MAX_LEVEL = 5, START_CASH = 150e3, WIN_NW = 1e9, START_HEARTS = 3, DEBT_DAYS_PER_HEART = 10;
-const SAVE_VERSION = 6;
+const SAVE_VERSION = 7;
 
 // ---- kariyer merdiveni: her rütbe yeni sektörlerin ve özelliklerin kilidini açar ----
 const RANKS = [[0, 'Mahalle Esnafı'], [500e3, 'Semt Tüccarı'], [5e6, 'Zincir Patronu'], [50e6, 'Sanayici'], [1e9, 'Holding Başkanı']];
@@ -768,7 +768,13 @@ const OVERRUN_MIN = -0.04, OVERRUN_MAX = 0.14;            // kazanınca ortaya �
 const TENDER_DEPOSIT = 0.03, TENDER_REP_WIN = 3, TENDER_REP_LOSS = -6;
 
 // ---- v5: pazarlık ve batık şirket kurtarma ----
-const NEGO_ROUNDS = 3, NEGO_BLOCK_DAYS = 10, NEGO_FLOOR_MIN = 0.05, NEGO_FLOOR_MAX = 0.25;
+const NEGO_ROUNDS = 3, NEGO_BLOCK_DAYS = 10, NEGO_FLOOR_MIN = 0.02, NEGO_FLOOR_MAX = 0.25, NEGO_MEM_DAYS = 30;
+// v7: satıcı karakteri. floor: gizli indirim tabanı çarpanı, pm: sabır kaybı çarpanı
+const SELLERS = {
+  aceleci: { icon: '⏱️', name: 'Aceleci', txt: 'Satmak için acelesi var; sabırlı ve indirime açık.', floor: 1.15, pm: 0.8 },
+  dengeli: { icon: '⚖️', name: 'Dengeli', txt: 'Makul tekliflere açık.', floor: 1, pm: 1 },
+  inatci: { icon: '🪨', name: 'İnatçı', txt: 'Fiyatından zor iner; sert teklifte hemen kalkar.', floor: 0.7, pm: 1.4 },
+};
 const NEGO_OFFERS = [0.05, 0.1, 0.15, 0.2, 0.25];
 const TURN_DAYS = 60, TURN_OK_DAYS = 5;
 
@@ -816,7 +822,7 @@ function createState(seed, meta) {
     megaProjects: {}, restructuringDays: 0, restrOk: 0, restrDay: 0, nextAudit: 0,
     // v5 alanları: bölgeler, Pazar Lideri rozetleri, ihaleler, sekme kilitleri
     regions: { expand: 'mahalle', leaders: {} }, activeTenders: [], contracts: [], nextTender: TENDER_PERIOD, tenderSeq: 1,
-    turnaroundDeals: [], turnarounds: [], nextTurn: 0, nego: null, negoBlock: {},
+    turnaroundDeals: [], turnarounds: [], nextTurn: 0, nego: null, negoBlock: {}, negoMem: {}, negoWalks: [],
     unlockedTabs: { finance: false, holding: false },
     goals: { offers: [], active: null, next: GOAL_PERIOD, seq: 1, done: 0, failed: 0 }, priceWar: { until: 0, next: 40 }, supplyDay: {},
   };
@@ -857,7 +863,7 @@ function migrate(s) {
     megaProjects: {}, restructuringDays: 0, restrOk: 0, restrDay: 0, nextAudit: 0,
     // v5: mevcut şubeler Mahalle'de sayılır; eski kayıtlarda sekmeler açık gelir
     regions: { expand: 'mahalle', leaders: {} }, activeTenders: [], contracts: [], nextTender: (s.day || 0) + TENDER_PERIOD, tenderSeq: 1,
-    turnaroundDeals: [], turnarounds: [], nextTurn: 0, nego: null, negoBlock: {}, unlockedTabs: null,
+    turnaroundDeals: [], turnarounds: [], nextTurn: 0, nego: null, negoBlock: {}, negoMem: {}, negoWalks: [], unlockedTabs: null,
     // v6: kurul hedefleri, fiyat savaşı, tedarik dalgası
     goals: { offers: [], active: null, next: (s.day || 0) + GOAL_PERIOD, seq: 1, done: 0, failed: 0 }, priceWar: { until: 0, next: (s.day || 0) + 40 }, supplyDay: {},
   };
@@ -890,6 +896,10 @@ function migrate(s) {
   s.goals.offers = (s.goals.offers || []).filter(g => GOALK[g.k]); if (s.goals.active && !GOALK[s.goals.active.k]) s.goals.active = null;
   s.priceWar = Object.assign({ until: 0, next: (s.day || 0) + 40 }, s.priceWar);
   if (!s.supplyDay || typeof s.supplyDay !== 'object') s.supplyDay = {};
+  // v7: pazarlık hafızası; süren pazarlıkta karakter yoksa dengeli sayılır
+  if (!s.negoMem || typeof s.negoMem !== 'object') s.negoMem = {};
+  if (!Array.isArray(s.negoWalks)) s.negoWalks = [];
+  if (s.nego) { if (!SELLERS[s.nego.seller]) s.nego.seller = 'dengeli'; if (typeof s.nego.pm !== 'number') s.nego.pm = 1; }
   s.props = s.props.filter(x => PROP[x.type]); s.lux = s.lux.filter(x => LUXM[x.id]);
   for (const id in s.port) if (!STK[id]) delete s.port[id];
   refreshSynergy(s, true);
@@ -1242,9 +1252,9 @@ function newBranch(st, sec, cost, reg) {
   return b;
 }
 
-function buyStockQty(st, b, qty) {
+function buyStockQty(st, b, qty, minCash) {
   const u = branchUnit(st, b);
-  qty = Math.max(0, Math.min(qty, Math.max(0, st.cash) / u));
+  qty = Math.max(0, Math.min(qty, Math.max(0, st.cash - Math.min(0, minCash || 0)) / u));
   st.cash -= qty * u;
   b.stock += qty;
   return qty;
@@ -1276,6 +1286,7 @@ function simDay(st) {
   // v6: dalgalı tedarik bölgelerinde günün maliyet çarpanı
   st.supplyDay = {};
   for (const id in REG_RULES) { const sp = REG_RULES[id].supply; if (sp) st.supplyDay[id] = sp[0] + rnd(st) * (sp[1] - sp[0]); }
+  const supFloor = Math.min(0, st.cash) - supplierLine(st); // v7: bugün tedarikçi vadesiyle inilebilecek en düşük kasa
   for (const b of st.branches) {
     const s = SEC[b.sec];
     const u = branchUnit(st, b);
@@ -1304,7 +1315,7 @@ function simDay(st) {
 
     // otomatik stok: stok 2 günlük satışın altına inerse 5 günlüğe tamamla
     if (b.autoStock && b.stock < b.avgSales * 2) {
-      const q = buyStockQty(st, b, b.avgSales * 5 - b.stock);
+      const q = buyStockQty(st, b, b.avgSales * 5 - b.stock, (b.avgProfit == null ? b.last.profit : b.avgProfit) > 0 ? supFloor : 0);
       if (q > 0) { b.last.restocked = q; report.restocks.push(b.id); }
     }
     // müdür: fiyatı yavaşça hedefe çeker, ekibi birer birer ayarlar
@@ -1652,7 +1663,7 @@ function rivalTick(st) {
   if (!st.nextRival) st.nextRival = st.day + 3;
   if (st.day < st.nextRival || st.rivals.length >= 3) return;
   const rank = curRank(st);
-  const open = SECTORS.filter(s => SECTOR_RANK[s.id] <= rank && s.C <= Math.max(1e6, netWorth(st) * 0.6));
+  const open = SECTORS.filter(s => SECTOR_RANK[s.id] <= rank && s.C <= Math.max(1e6, companyValue(st) * 0.6));
   if (!open.length) return;
   const owned = open.filter(s => st.branches.some(b => b.sec === s.id));
   const pool = owned.length && rnd(st) < 0.7 ? owned : open;
@@ -1670,11 +1681,23 @@ function rivalTick(st) {
 }
 
 // ---- kredi ----
-function loanLimit(st) {
-  if (!bankOpen(st)) return 0;
-  const nw = Math.max(0, netWorth(st));
-  const lim = Math.max(250e3, nw * 0.6) * (curRank(st) >= 3 ? 1.5 : 1) * (megaDone(st, 'banka') ? 2 : 1);
-  return Math.max(0, lim - loanDebt(st));
+// v7: limit yalnızca şirketin brüt varlıklarına bakar; Başkanın kişisel serveti ve koleksiyonu şirket kredisini büyütmez.
+// Mevcut kredi borcu ve eksi kasa (tedarikçi vadesi dahil) limitten düşer.
+function creditRoom(st) {
+  const gross = Math.max(0, companyValue(st) + loanDebt(st) - Math.min(0, st.cash));
+  const lim = Math.max(250e3, gross * 0.6) * (rankIdxOf(companyValue(st)) >= 3 ? 1.5 : 1) * (megaDone(st, 'banka') ? 2 : 1);
+  return Math.max(0, lim - loanDebt(st) - Math.max(0, -st.cash));
+}
+function loanLimit(st) { return bankOpen(st) ? creditRoom(st) : 0; }
+// v7: tedarikçi vadesi. Otomatik stok, kasa geçici olarak eksiye düşse de kârlı şubeleri günde en çok 3 günlük satışla besleyebilir;
+// toplam eksi bakiye şirket varlıklarının %60'ını (kredi borcu düşülmüş) aşamaz: kredi limitini delmenin yolu değildir.
+// Eksi bakiyenin güven (❤) cezası aynen sürer; vade yalnızca kârlı şubelerin stoksuz kalıp batma sarmalını keser.
+const SUPPLIER_DAYS = 3;
+function supplierLine(st) {
+  let need = 0;
+  for (const b of st.branches) if (b.autoStock && (b.avgProfit == null ? b.last.profit : b.avgProfit) > 0) need += b.avgSales * branchUnit(st, b) * SUPPLIER_DAYS;
+  const gross = Math.max(0, companyValue(st) + loanDebt(st) - Math.min(0, st.cash));
+  return Math.min(need, Math.max(0, gross * 0.6 - loanDebt(st) - Math.max(0, -st.cash)));
 }
 const propPrice = (st, type) => PROP[type].price * st.priceMul * (1 + 0.1 * st.props.filter(x => x.type === type).length);
 const periodTax = (st, profit) => bracketTax(profit) * (1 - 0.04 * csl(st, 'cfo'));
@@ -2010,8 +2033,11 @@ const ACTIONS = {
       ask = r.price; name = SEC[r.sec].icon + ' ' + r.name;
     } else return 'Geçersiz pazarlık.';
     if (st.cash < ask * (1 - NEGO_FLOOR_MAX)) return 'En yüksek indirimde bile nakdin yetmiyor (' + money(ask * (1 - NEGO_FLOOR_MAX)) + ').';
-    // satıcının gizli taban indirimi %10-%25 arası; sabır 100'den başlar
-    st.nego = { kind, ref, name, ask, floor: NEGO_FLOOR_MIN + rnd(st) * (NEGO_FLOOR_MAX - NEGO_FLOOR_MIN), patience: 100, round: 0, counter: null, msg: 'Satıcı masada. Fiyat ' + money(ask) + '. Karşı teklifini ver.' };
+    // v7: satıcının gizli taban indirimi karakterine, aciliyetine, itibarına, pazarlık geçmişine ve piyasaya bağlı.
+    // Aynı ilan için taban hafızada tutulur: masadan kalkıp yeniden oturmak yeni zar atmaz.
+    const sp = negoSeller(st, kind, ref);
+    st.nego = { kind, ref, name, ask, floor: sp.floor, seller: sp.type, pm: SELLERS[sp.type].pm, urgency: sp.urgency, patience: 100, round: 0, counter: null,
+      msg: SELLERS[sp.type].icon + ' ' + SELLERS[sp.type].name + ' satıcı masada. Fiyat ' + money(ask) + '. Karşı teklifini ver.' };
     return true;
   },
   negoOffer(st, disc) {
@@ -2021,9 +2047,10 @@ const ACTIONS = {
     n.round++;
     const price = Math.round(n.ask * (1 - disc));
     if (disc <= n.floor + 1e-9) return negoClose(st, price, '🤝 Anlaştınız! ' + money(n.ask - price) + ' indirim kopardın.');
-    n.patience -= 22 + (disc - n.floor) * 320;
+    n.patience -= (22 + (disc - n.floor) * 320) * (n.pm || 1);
     if (n.patience <= 0) {
       st.negoBlock[n.kind + ':' + n.ref] = st.day + NEGO_BLOCK_DAYS;
+      st.negoWalks.push(st.day); if (st.negoWalks.length > 10) st.negoWalks.shift(); // sert pazarlıkçı ünü yayılır
       log(st, '😤 ' + n.name + ' satıcısı sabrını yitirip masadan kalktı. ' + NEGO_BLOCK_DAYS + ' gün teklif veremezsin.', 'bad');
       st.nego = null; return true;
     }
@@ -2044,6 +2071,7 @@ const ACTIONS = {
     const ro = regionOpen(st, st.regions.expand); if (ro !== true) return ro;
     if (secRegCount(st, d.sec) + d.n > MAX_BRANCHES) return REG[st.regions.expand].name + ' bölgesinde bu sektörde yeterli şube yeri yok.';
     if (st.cash < d.price) return 'Yeterli nakit yok.';
+    if (d.debt > creditRoom(st) + 1) return 'Banka ' + money(d.debt) + ' borcun devrine onay vermiyor: kalan kredi kapasiten ' + money(creditRoom(st)) + '.';
     st.sectors[d.sec].entered = true;
     const ids = [];
     for (let i = 0; i < d.n; i++) {
@@ -2052,7 +2080,7 @@ const ACTIONS = {
       b.lvl = d.lvl; b.pop = 0.45; b.cashiers = maxCashiers(b); b.price = basePrice(st, d.sec) * 0.7; b.stock = SEC[d.sec].D * 2;
       b.autoStock = b.autoPrice = b.autoStaff = false; ids.push(b.id);
     }
-    if (d.debt > 0) { const days = 90; st.loans.push({ id: st.loanSeq++, amount: d.debt, left: d.debt, daily: d.debt / days, days, missed: 0, day: st.day, inherited: true }); }
+    if (d.debt > 0) { const days = 90, left = turnDebtTotal(st, d); st.loans.push({ id: st.loanSeq++, amount: d.debt, left, daily: left / days, days, missed: 0, day: st.day, inherited: true }); }
     st.turnaroundDeals = st.turnaroundDeals.filter(x => x !== d);
     st.turnarounds.push({ id: d.id, name: d.name, sec: d.sec, ids, fair: d.fair, until: st.day + TURN_DAYS, ok: 0 });
     st.stats.deals++;
@@ -2071,6 +2099,24 @@ const ACTIONS = {
     return true;
   },
 };
+// v7: satıcı profili. Taban = rastgele temel × karakter + aciliyet + itibar − sert pazarlık ünü − sıcak piyasa
+function negoSeller(st, kind, ref) {
+  const key = kind + ':' + ref, mem = st.negoMem[key];
+  let base, type;
+  if (mem && mem.until > st.day) { base = mem.base; type = mem.type; }
+  else {
+    base = 0.04 + rnd(st) * 0.16;
+    type = ['aceleci', 'dengeli', 'dengeli', 'inatci'][Math.floor(rnd(st) * 4)];
+    st.negoMem[key] = { base, type, until: st.day + NEGO_MEM_DAYS };
+  }
+  for (const k in st.negoMem) if (st.negoMem[k].until <= st.day) delete st.negoMem[k];
+  let urgency = 0.2;
+  if (kind === 'rival') { const r = st.rivals.find(x => x.id === ref); if (r) urgency = Math.max(0, Math.min(1, 1 - (r.until - st.day) / 25)); }
+  const walks = st.negoWalks.filter(d => st.day - d <= 120).length;
+  let heat = 0; if (st.mkt && st.mkt.p) { let s = 0, c = 0; for (const id in st.mkt.p) { s += st.mkt.p[id] / Math.max(1e-9, st.mkt.f[id]); c++; } if (c) heat = Math.max(-0.3, Math.min(0.3, s / c - 1)); }
+  const floor = base * SELLERS[type].floor + urgency * 0.06 + (st.rep - 50) / 1000 - Math.min(0.06, walks * 0.015) - heat * 0.1;
+  return { type, urgency, walks, heat, floor: Math.max(NEGO_FLOOR_MIN, Math.min(NEGO_FLOOR_MAX + 0.05, floor)) };
+}
 function negoClose(st, price, text) {
   const n = st.nego;
   const r = n.kind === 'prop' ? ACTIONS.buyProp(st, n.ref, price) : ACTIONS.buyRival(st, n.ref, price);
@@ -2106,7 +2152,7 @@ function turnTick(st) {
   if (st.day < st.nextTurn) return;
   st.nextTurn = st.day + 35 + Math.floor(rnd(st) * 30);
   const rank = curRank(st);
-  const open = SECTORS.filter(x => SECTOR_RANK[x.id] <= rank && x.C <= Math.max(1e6, netWorth(st) * 0.5));
+  const open = SECTORS.filter(x => SECTOR_RANK[x.id] <= rank && x.C <= Math.max(1e6, companyValue(st) * 0.5));
   if (!open.length) return;
   const S = open[Math.floor(rnd(st) * open.length)];
   const n = 2 + Math.floor(rnd(st) * 3), lvl = 1 + Math.floor(rnd(st) * 3);
@@ -2115,6 +2161,8 @@ function turnTick(st) {
     price: Math.round(fair * (0.25 + rnd(st) * 0.15) / 1000) * 1000, debt: Math.round(fair * (0.15 + rnd(st) * 0.2) / 1000) * 1000, until: st.day + 20 });
   log(st, '🩹 Batık şirket fırsatı: ' + st.turnaroundDeals[st.turnaroundDeals.length - 1].name + '. Finans › Banka\'ya bak.', 'deal');
 }
+// v7: devralınan borç 90 günlük yapılandırılmış krediye döner; yapılandırma faizi 90 günlük kredinin yarısıdır
+const turnDebtTotal = (st, d) => Math.round(d.debt * (1 + loanRate(st, 1) * 0.5));
 const specSwitchCost = (st, sec) => { let v = 0; for (const b of st.branches) if (b.sec === sec) v += b.invested; return Math.round(v * SPEC_SWITCH / 1000) * 1000; };
 const csTransferCost = (st, id) => { let c = 0; for (let i = csl(st, id); i < CS_TRANSFER_LVL; i++) c += csCost(i); return c * CS_TRANSFER_MUL; };
 const divPool = (st) => Math.max(0, Math.min(st.cash, profit30(st) - st.board.divRecent));
@@ -2589,11 +2637,13 @@ function negoHTML() {
   const n = st.nego, pt = Math.max(0, n.patience);
   const col = pt > 60 ? 'var(--green)' : pt > 30 ? 'var(--gold)' : 'var(--red)';
   const done = n.round >= NEGO_ROUNDS;
-  const RISK = [['Güvenli', 'var(--green)'], ['Dengeli', 'var(--blue)'], ['Riskli', 'var(--gold)'], ['Agresif', '#fb923c'], ['Kumar', 'var(--red)']];
+  const RISK = [['Temkinli', 'var(--green)'], ['Dengeli', 'var(--blue)'], ['Riskli', 'var(--gold)'], ['Agresif', '#fb923c'], ['Kumar', 'var(--red)']];
   const offers = NEGO_OFFERS.map((d, i) => `<button class="btn" data-a="negoOffer" data-d="${d}" ${done ? 'disabled' : ''}>−%${Math.round(d * 100)}<br><span class="sub">${money(n.ask * (1 - d))}</span><span class="risk" style="color:${RISK[i][1]}">${RISK[i][0]}</span></button>`).join('');
   const segs = [0, 1, 2].map(i => `<i style="background:${pt > i * 100 / 3 + 0.01 ? col : ''}"></i>`).join('');
   return `<div class="dh"><div class="di">🤝</div><div><div class="sub">Pazarlık masası · Tur ${n.round}/${NEGO_ROUNDS}</div><h2>${esc(n.name)}</h2></div></div>
     <div class="kv" style="margin-top:8px"><span>Satıcının istediği</span><b>${money(n.ask)}</b></div>
+    <div class="kv"><span>Satıcı</span><span>${SELLERS[n.seller || 'dengeli'].icon} ${SELLERS[n.seller || 'dengeli'].name}${(n.urgency || 0) > 0.6 ? ' · ilan süresi doluyor' : ''}</span></div>
+    <div class="sub">${esc(SELLERS[n.seller || 'dengeli'].txt)} İtibarın, son pazarlıkların ve piyasanın havası da indirimi etkiler; hiçbir teklif garanti değil.</div>
     <div class="kv"><span>Satıcının sabrı</span><span>${Math.round(pt)}%</span></div>
     <div class="patSeg" role="meter" aria-label="Satıcının sabrı" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pt)}">${segs}</div>
     ${pt > 0 && pt <= 100 / 3 ? '<div class="patWarn">⚠️ Satıcı masadan kalkmak üzere!</div>' : ''}
@@ -3074,9 +3124,10 @@ function renderTurnarounds() {
   if (curRank(st) < MA_RANK) return '';
   const fz = st.restructuringDays > 0, reg = REG[st.regions.expand];
   const deals = st.turnaroundDeals.map(d => {
-    const S = SEC[d.sec], fits = secRegCount(st, d.sec) + d.n <= MAX_BRANCHES, can = fits && st.cash >= d.price && !fz;
+    const S = SEC[d.sec], fits = secRegCount(st, d.sec) + d.n <= MAX_BRANCHES, okDebt = d.debt <= creditRoom(st) + 1, can = fits && okDebt && st.cash >= d.price && !fz;
     return `<div class="stk"><div class="row between"><span>${S.icon} <b>${esc(d.name)}</b></span><span class="sub">${d.until - st.day} gün kaldı</span></div>
-      <div class="sub" style="margin-top:4px">${d.n} şube · seviye ${d.lvl} · gerçek değer ${money(d.fair)} · devralınan borç <span class="neg">${money(d.debt)}</span> (90 gün taksit)</div>
+      <div class="sub" style="margin-top:4px">${d.n} şube · seviye ${d.lvl} · gerçek değer ${money(d.fair)} · devralınan borç <span class="neg">${money(d.debt)}</span> → yapılandırılmış ${money(turnDebtTotal(st, d))} (90 gün taksit)</div>
+      ${okDebt ? '' : `<div class="sub neg">Banka bu borcun devrine onay vermez: kalan kredi kapasiten ${money(creditRoom(st))}.</div>`}
       <div class="sub">Kurtarırsan şirket değerine ~${money(d.fair * 1.5)} eklenir, ⭐ +5. ${TURN_DAYS} günde kâra geçiremezsen ⭐ −5.</div>
       <button class="btn ${can ? 'gold' : ''}" style="width:100%;margin-top:6px" data-a="buyTurn" data-id="${d.id}" ${can ? '' : 'disabled'}>🩹 Devral · ${money(d.price)} → ${reg.icon} ${esc(reg.name)}${fits ? '' : ' (bölge dolu)'}</button></div>`;
   }).join('');
@@ -3106,6 +3157,7 @@ function renderBank() {
     const amts = [0.25, 0.5, 1].map(f => { const a = Math.floor(lim * f / 1000) * 1000; return `<button class="btn small ${a >= 10e3 ? 'gold' : ''}" data-a="loan" data-amt="${a}" ${a < 10e3 || st.loans.length >= 3 ? 'disabled' : ''}>${money(a)} çek</button>`; }).join('');
     const rows = st.loans.map(l => `<tr><td>${money(l.amount)}</td><td>${money(l.left)}</td><td>${money(l.daily)}</td><td>${Math.ceil(l.left / l.daily)} gün${l.missed ? ' <span class="warn">⚠️' + l.missed + '</span>' : ''}</td><td><button class="btn small" data-a="repay" data-id="${l.id}" ${st.cash < l.left ? 'disabled' : ''}>Kapat</button></td></tr>`).join('');
     bank = `<div class="kv"><span>Kullanılabilir limit</span><span>${money(lim)}</span></div>
+      <div class="sub">Limit şirket varlıklarının %60'ıdır; kredi borcu ve eksi kasa düşülür. Kişisel servetin ve koleksiyonun sayılmaz.</div>
       <div class="seg">${terms}</div>
       <div class="row wrap">${amts}</div>
       <p class="sub" style="margin:6px 0">Taksitler her gün kasadan otomatik düşer. Nakit yetmezse gecikme faizi eklenir; ${LOAN_MISS_DAYS} gün üst üste ödenmezse ❤ kaybedersin. Faiz itibarına göre değişir. En fazla 3 kredi.</p>
@@ -3651,7 +3703,7 @@ window.G = {
   SECTORS, SEC, EVENTS, CARDS, SYNERGIES, PERKS, RANKS, createState, simDay, act, netWorth, demandAt, managerPlan, botRun, money,
   STOCKS, PROPS, LUX, offlineSummary, applyOffline, checkOffline, PROFILES, applyProfile, skyAt, spawnPops, portfolioValue, propsValue, rebuildTicker,
   migrate, curRank, loanLimit, visionFor, companyValue, marketShare, upgradeAllPlan, staffPlan, bracketTax, periodTax, profit30, divPool,
-  REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick, triggerEvent, directorRegion, marketTick, goalsTick, regionRulesTick, GOAL_KINDS, REG_RULES, SPECS, refPrice, capacity,
+  REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick, triggerEvent, directorRegion, marketTick, goalsTick, regionRulesTick, GOAL_KINDS, REG_RULES, SPECS, refPrice, capacity, SELLERS, negoSeller, creditRoom, supplierLine, turnDebtTotal,
   crisisPolicy, policyPick, CSUITE, MEGA, megaValue, csCost, csWage, openCost, upgradeCost, loseHeart, buyPerk, spawnCard, refreshSynergy, unitCost, rentOf, wagesOf,
   newGame: (seed) => newGame(seed),
   load: () => { const s = loadSave(); if (s) startGame(s); return !!s; },
