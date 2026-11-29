@@ -1373,7 +1373,7 @@ function simDay(st) {
   if (st.over) return null;
   st.day++;
   let dayProfit = 0;
-  const report = { restocks: [], lowStock: [], sales: {}, loanPaid: 0, tax: 0 };
+  const report = { restocks: [], lowStock: [], sales: {}, loanPaid: 0, tax: 0, wages: 0, brRent: 0, bySec: {} };
 
   // v6: dalgalı tedarik bölgelerinde günün maliyet çarpanı
   st.supplyDay = {};
@@ -1382,16 +1382,18 @@ function simDay(st) {
   for (const b of st.branches) {
     const s = SEC[b.sec];
     const u = branchUnit(st, b);
-    const d = demandAt(st, b, b.price) * (1 + s.vol * hashNoise(st.seed, st.day, b.id)); // v8: sektöre özgü günlük dalgalanma
+    // v11: oyuncu yokken müdürü/direktörü olmayan şube kepenk kapatır: satış ve personel maaşı yok, kira sürer
+    const closed = st.offlineSim && !(b.autoPrice || b.autoStaff || st.sectors[b.sec].director);
+    const d = closed ? 0 : demandAt(st, b, b.price) * (1 + s.vol * hashNoise(st.seed, st.day, b.id)); // v8: sektöre özgü günlük dalgalanma
     const cap = capacity(b);
     const sold = Math.min(d, cap, b.stock);
     const rev = sold * b.price * leaderMul(st, b); // Pazar Lideri bölgelerde ciro +%15
     b.stock -= sold;
-    const wages = wagesOf(st, b), rent = rentOf(st, b);
-    st.cash += rev - wages - rent;
-    const waste = b.stock * s.spoil; b.stock -= waste; // v8: taze ürün bozulur; fazla stok tutmak maliyetlidir
+    const wages = closed ? 0 : wagesOf(st, b), rent = rentOf(st, b);
+    st.cash += rev - wages - rent; report.wages += wages; report.brRent += rent;
+    const waste = closed ? 0 : b.stock * s.spoil; b.stock -= waste; // v8: taze ürün bozulur; fazla stok tutmak maliyetlidir
     const profit = rev - sold * u - waste * u - wages - rent;
-    dayProfit += profit;
+    dayProfit += profit; report.bySec[b.sec] = (report.bySec[b.sec] || 0) + profit;
     b.avgSales = b.avgSales * 0.7 + Math.min(d, cap) * 0.3;
     b.avgProfit = (b.avgProfit == null ? profit : b.avgProfit * 0.85 + profit * 0.15); // ~2 haftalık ortalama
 
@@ -1690,6 +1692,10 @@ function marketTick(st) {
 }
 
 // ---- çevrimdışı kazanç: yalnızca müdürü ya da direktörü olan şubeler ve kira geliri çalışır ----
+// v11: çevrimdışı süre gerçek simülasyonla işlenir (normal oyunla aynı simDay): maaş, kira, stok, kredi, vergi,
+// sözleşmeler, olaylar ve kartlar. Müdürsüz şubeler kepenk kapatır. Kartlar güvenli seçenekle çözülür.
+// offlineSummary yalnızca önizleme tahminidir; simulateOffline gerçek sonucu üretir.
+function offlineDays(ms) { return Math.floor(Math.min(Math.max(0, ms), OFFLINE_MAX_MS) / 3600e3 * OFFLINE_DAYS_PER_HOUR); }
 function offlineSummary(st, ms) {
   ms = Math.min(Math.max(0, ms), OFFLINE_MAX_MS);
   const days = ms / 3600e3 * OFFLINE_DAYS_PER_HOUR;
@@ -1697,7 +1703,7 @@ function offlineSummary(st, ms) {
   for (const b of st.branches) {
     const managed = b.autoPrice || b.autoStaff || st.sectors[b.sec].director;
     if (!managed) continue;
-    const bp = (b.avgProfit != null ? b.avgProfit : b.last.profit) * (b.autoStock ? 1 : 0.3); // tek günlük dalgalanma yerine ortalama kâr
+    const bp = (b.avgProfit != null ? b.avgProfit : b.last.profit) * (b.autoStock ? 1 : 0.3);
     n++; profit += bp; bySec[b.sec] = (bySec[b.sec] || 0) + bp;
   }
   for (const x of st.props) rent += propNet(st, x);
@@ -1705,10 +1711,30 @@ function offlineSummary(st, ms) {
   for (const k in bySec) bySec[k] = Math.max(0, bySec[k]) * days;
   return { ms, days, branches: n, total: st.branches.length, profit, rent, sum: profit + rent, bySec };
 }
-function applyOffline(st, sum) {
-  st.cash += sum.sum;
-  log(st, '🌙 Yokluğunda ' + sum.branches + ' otomatik şube ve kira gelirinden ' + money(sum.sum) + ' kazandın.', 'good');
+function simulateOffline(st, ms) {
+  const days = offlineDays(ms);
+  const sum = { ms, days, ran: 0, branches: st.branches.filter(b => b.autoPrice || b.autoStaff || st.sectors[b.sec].director).length, total: st.branches.length,
+    cash0: st.cash, nw0: netWorth(st), profit: 0, wages: 0, brRent: 0, rent: 0, loans: 0, tax: 0, contracts: 0, dividends: 0, bySec: {}, events: [], hearts0: st.hearts };
+  if (!days || st.over) { sum.sum = 0; return sum; }
+  const pol = st.autoPolicies.crisis, logLen = st.log.length;
+  if (pol === 'manual') st.autoPolicies.crisis = 'safe'; // yokken kartlar güvenli seçenekle çözülür
+  if (st.pending) resolveCard(st, policyPick(st, CARD[st.pending.id], st.pending, 'safe'), POLICY_WHO.safe);
+  st.offlineSim = true;
+  try {
+    for (let i = 0; i < days && !st.over; i++) {
+      const r = simDay(st); if (!r) break;
+      if (st.pending) resolveCard(st, policyPick(st, CARD[st.pending.id], st.pending, 'safe'), POLICY_WHO.safe);
+      sum.ran++; sum.wages += r.wages; sum.brRent += r.brRent; sum.rent += r.rent || 0; sum.loans += r.loanPaid; sum.tax += r.tax;
+      sum.contracts += r.contracts || 0; sum.dividends += r.dividends || 0;
+      for (const k in r.bySec) sum.bySec[k] = (sum.bySec[k] || 0) + r.bySec[k];
+    }
+  } finally { st.offlineSim = false; st.autoPolicies.crisis = pol; }
+  sum.events = st.log.slice(0, Math.max(0, st.log.length - logLen)).filter(l => l.kind === 'bad' || l.kind === 'good' || l.kind === 'card' || l.kind === 'deal').slice(0, 5).map(l => l.text);
+  sum.sum = st.cash - sum.cash0; sum.nw = netWorth(st) - sum.nw0;
+  log(st, '🌙 Yokluğunda ' + sum.ran + ' gün geçti: kasa ' + (sum.sum >= 0 ? '+' : '') + money(sum.sum) + ', net değer ' + (sum.nw >= 0 ? '+' : '') + money(sum.nw) + '.', sum.sum >= 0 ? 'good' : 'bad');
+  return sum;
 }
+function applyOffline(st, sum) { /* v11: sonuç simulateOffline ile zaten uygulanır; eski çağrılarla uyum için boş */ }
 
 // ---- karar kartı akışı ----
 function spawnCard(st, forced, fsecs) {
@@ -2526,25 +2552,27 @@ function checkOffline() {
   if (!st || st.over || !st.settings.offline || !st.lastSeen) return;
   const ms = Date.now() - st.lastSeen;
   if (ms < OFFLINE_MIN_MS) return;
-  offlineSum = offlineSummary(st, ms);
+  offlineSum = simulateOffline(st, ms);
   offlineOpen = true;
   const h = Math.floor(ms / 3600e3), m = Math.floor(ms % 3600e3 / 60e3);
-  const capped = ms > OFFLINE_MAX_MS;
-  const bs = offlineSum.bySec ? Object.entries(offlineSum.bySec).sort((a, b) => b[1] - a[1])[0] : null;
+  const capped = ms > OFFLINE_MAX_MS, O = offlineSum;
+  const bs = Object.entries(O.bySec).sort((a, b) => b[1] - a[1])[0];
+  const sg = (v) => `<span class="${v >= 0 ? 'pos' : 'neg'}">${v >= 0 ? '+' : '−'}${money(Math.abs(v))}</span>`;
   $('offlineBody').innerHTML = `<div style="font-size:42px">☕</div><h1 style="font-size:22px">SABAH BRİFİNGİ</h1>
     <p>Günaydın Başkan, yokluğunun özeti:</p>
     <ul class="brief">
-      <li><span>📅</span><span><b>${qty(offlineSum.days)} oyun günü</b> geçti (${h ? h + ' sa ' : ''}${m} dk${capped ? ', en fazla 8 saat sayılır' : ''}).</span></li>
-      <li><span>🏆</span><span>${bs && bs[1] > 0 ? `En kârlı sektör <b>${SEC[bs[0]].icon} ${SEC[bs[0]].name}</b>: ${money(bs[1])}` : 'Otomatik çalışan kârlı şube yoktu.'}</span></li>
-      <li><span>🏢</span><span>Emlak kirası ${money(offlineSum.rent)} · borsa portföyün ${money(portfolioValue(st))} (piyasa yokken kapalıydı)</span></li>
+      <li><span>📅</span><span><b>${O.ran} oyun günü</b> geçti (${h ? h + ' sa ' : ''}${m} dk${capped ? ', en fazla 8 saat sayılır' : ''}). ${O.branches}/${O.total} şube müdürle çalıştı${O.total > O.branches ? ', diğerleri kepenk kapattı' : ''}.</span></li>
+      <li><span>🏆</span><span>${bs && bs[1] > 0 ? `En kârlı sektör <b>${SEC[bs[0]].icon} ${SEC[bs[0]].name}</b>: ${money(bs[1])}` : 'Kâr eden şube olmadı.'}</span></li>
+      <li><span>📰</span><span>${O.events.length ? esc(O.events[0]) : 'Kayda değer bir olay yaşanmadı.'}${O.hearts0 > st.hearts ? ' · <span class="neg">❤ ' + (O.hearts0 - st.hearts) + ' güven kaybı</span>' : ''}</span></li>
     </ul>
-    <div class="kv"><span>Geçen süre</span><span>${h ? h + ' sa ' : ''}${m} dk${capped ? ' (en fazla 8 saat sayılır)' : ''}</span></div>
-    <div class="kv"><span>Çalışan otomatik şube</span><span>${offlineSum.branches} / ${offlineSum.total}</span></div>
-    <div class="kv"><span>Şube kârı</span><span class="pos">${money(offlineSum.profit)}</span></div>
-    <div class="kv"><span>Kira geliri</span><span class="pos">${money(offlineSum.rent)}</span></div>
-    <div class="bigNum">+${money(offlineSum.sum)}</div>
-    <p class="sub">${offlineSum.branches ? 'Müdürü ya da direktörü olan şubelerin çalışmaya devam etti (1 saat ≈ 10 otomatik gün). Stok sorumlusu olmayanlar %30 verimle çalıştı.' : 'Hiçbir şubende müdür ya da direktör yoktu, bu yüzden yalnızca kira geliri birikti. Otomasyon açarsan yokken de kazanırsın.'}</p>
-    <button class="btn gold" id="btnClaim">💰 Kasaya Aktar</button>`;
+    <div class="kv"><span>Şube kârı (maaş, kira, stok sonrası)</span>${sg(Object.values(O.bySec).reduce((a, x) => a + x, 0))}</div>
+    <div class="kv"><span>Ödenen maaş / şube kirası</span><span class="neg">${money(O.wages)} / ${money(O.brRent)}</span></div>
+    <div class="kv"><span>Emlak (net) · temettü · sözleşme</span><span>${money(O.rent)} · ${money(O.dividends)} · ${money(O.contracts)}</span></div>
+    <div class="kv"><span>Kredi taksiti · vergi</span><span class="neg">${money(O.loans)} · ${money(O.tax)}</span></div>
+    <div class="kv"><span>Net değer değişimi</span>${sg(O.nw)}</div>
+    <div class="bigNum">${O.sum >= 0 ? '+' : '−'}${money(Math.abs(O.sum))}</div>
+    <p class="sub">Yokluğun normal oyunla aynı ekonomiyle işlendi (1 saat ≈ 10 gün): müdürlü şubeler sattı, maaş, kira, kredi ve vergi ödendi, kartlar güvenli seçenekle çözüldü. Müdürsüz şubeler satış yapmadı ama kira ödedi.</p>
+    <button class="btn gold" id="btnClaim">👍 Devam</button>`;
   $('offlineModal').classList.remove('hidden');
   SFX.card();
 }
@@ -3866,7 +3894,7 @@ window.G = {
   get st() { return st; },
   get meta() { return meta; },
   SECTORS, SEC, EVENTS, CARDS, SYNERGIES, PERKS, RANKS, createState, simDay, act, netWorth, demandAt, managerPlan, botRun, money,
-  STOCKS, PROPS, LUX, offlineSummary, applyOffline, checkOffline, PROFILES, applyProfile, skyAt, spawnPops, portfolioValue, propsValue, rebuildTicker,
+  STOCKS, PROPS, LUX, offlineSummary, applyOffline, checkOffline, simulateOffline, offlineDays, PROFILES, applyProfile, skyAt, spawnPops, portfolioValue, propsValue, rebuildTicker,
   migrate, curRank, loanLimit, visionFor, companyValue, marketShare, upgradeAllPlan, staffPlan, bracketTax, periodTax, profit30, divPool,
   REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick, triggerEvent, directorRegion, marketTick, goalsTick, regionRulesTick, GOAL_KINDS, REG_RULES, SPECS, refPrice, capacity, SELLERS, negoSeller, SECTOR_PROFILE, hashNoise, rampMul, propTick, propNet, propSellMul, marketHeat, STOCK_DAYS, stockAllPlan, DAY_SEC, MGR_TIERS, MODES, secMode, mgrHireFee, tipPlan, creditRoom, supplierLine, turnDebtTotal,
   crisisPolicy, policyPick, CSUITE, MEGA, megaValue, csCost, csWage, openCost, upgradeCost, loseHeart, buyPerk, spawnCard, refreshSynergy, unitCost, rentOf, wagesOf,
