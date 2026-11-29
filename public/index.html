@@ -459,7 +459,7 @@ const rampMul = (st, b) => { const r = SEC[b.sec].ramp; if (!r || b.born == null
 const SEC = Object.fromEntries(SECTORS.map(s => [s.id, s]));
 
 const MAX_BRANCHES = 8, MAX_LEVEL = 5, START_CASH = 150e3, WIN_NW = 1e9, START_HEARTS = 3, DEBT_DAYS_PER_HEART = 10;
-const SAVE_VERSION = 15;
+const SAVE_VERSION = 16;
 
 // ---- kariyer merdiveni: her rütbe yeni sektörlerin ve özelliklerin kilidini açar ----
 const RANKS = [[0, 'Mahalle Esnafı'], [500e3, 'Semt Tüccarı'], [5e6, 'Zincir Patronu'], [50e6, 'Sanayici'], [1e9, 'Holding Başkanı'], [10e9, 'Dünya Devi'], [100e9, 'Küresel İmparator']];
@@ -485,7 +485,7 @@ const EVENTS = [
   { name: 'Soğuk kış', text: 'Sert bir kış geldi: enerji talebi %50 arttı, büfelere gelen azaldı.', secs: ['enerji'], demand: 1.5, days: 20, extra: { secs: ['bufe'], demand: 0.85 } },
   { name: 'Kredi kampanyası', text: 'Bankalar taşıt kredisi faizini indirdi: oto galerilerde talep %40 arttı.', secs: ['galeri'], demand: 1.4, days: 20 },
   { name: 'Okullar açıldı', text: 'Okullar açıldı: büfe ve marketlerde talep %25 arttı.', secs: ['bufe', 'market'], demand: 1.25, days: 20 },
-  { name: 'Enflasyon', text: 'Enflasyon: maaşlar %8, fiyatlar ve maliyetler %6 arttı.', inflation: true },
+  { name: 'Enflasyon', text: 'Enflasyon verisi beklentinin üstünde geldi: fiyatlar ve maaşlar bir anda %3 arttı, yıllık enflasyon 4 puan hızlandı. Merkez Bankası faiz artırabilir.', inflation: true },
   { name: 'Gıda denetimi', text: 'Gıda denetimi yapıldı: müdürü olmayan büfe, kafe, market ve restoranların itibarı zedelendi.', inspection: ['bufe', 'kafe', 'market', 'restoran'], bad: true },
 ];
 
@@ -678,6 +678,7 @@ const STOCKS = [
 ];
 const STK = Object.fromEntries(STOCKS.map(s => [s.id, s]));
 const STOCK_FEE = 0.0025, DIV_PERIOD = 30;
+const LOAN_VAR_DISC = 0.85; // v19: değişken faizli kredi bugün %15 ucuz başlar, PPK kararlarıyla taksiti değişir
 const LOAN_EARLY_FEE = 0.01; // v17: erken kapatma komisyonu (kalan anaparanın %1'i)
 
 // ---- gayrimenkul: günlük kira getirisi, değeri yavaşça artar ----
@@ -727,6 +728,82 @@ function bracketTax(profit) {
   let tax = 0, lo = 0;
   for (const [hi, r] of TAX_BRACKETS) { if (profit <= lo) break; tax += (Math.min(profit, hi) - lo) * r; lo = hi; }
   return tax;
+}
+
+
+// ============================ v19: MAKROEKONOMİ ============================
+// Birbirine bağlı göstergeler: iş döngüsü (büyüme/durgunluk), petrol, döviz kuru, enflasyon, alım gücü ve merkez bankası faizi.
+// Zincir: petrol ↑ → lojistik ve hammadde maliyeti ↑ → fiyatlar ve enflasyon ↑ → politika faizi ↑ → kredi faizi ↑, talep ↓.
+// Kur ↑ → ithal girdili sektörlerin (galeri, teknoloji, butik, kafe) maliyeti ↑. Gürültü hashNoise ile gelir, oyun RNG'sini tüketmez.
+const ECON = { target: 0.08, neutral: 0.11, r0: 0.15, spread: 0.25, mpk: 30, fx0: 34, oil0: 75, year: 360, passPrice: 0.6 };
+const OIL_SHARE = { bufe: 0.08, kafe: 0.06, market: 0.12, restoran: 0.08, butik: 0.05, galeri: 0.04, lojistik: 0.35, tekno: 0.02, enerji: 0.3 };
+const FX_SHARE = { bufe: 0.05, kafe: 0.25, market: 0.1, restoran: 0.1, butik: 0.3, galeri: 0.6, lojistik: 0.15, tekno: 0.5, enerji: 0.2 };
+const ECON_INC_SECS = ['tekno', 'enerji']; // Ar-Ge ve yenilenebilir enerji teşviki: bu sektörlerin kârına kurumlar vergisi %30 indirimli
+const INCOME_BRACKETS = [[110e3, 0.15], [230e3, 0.2], [870e3, 0.27], [3e6, 0.35], [Infinity, 0.4]]; // aylık maaşa gelir vergisi
+const TAX_DEBT_INT = 0.025 / 30, TAX_DEBT_DAYS = 60; // vergi borcu: aylık %2,5 gecikme zammı; 60 gün ödenmezse haciz (❤)
+const defEcon = () => ({ inf: ECON.target, infW: ECON.target, rate: ECON.r0, cyc: 0, lo: 0, lfx: 0, nextMpk: ECON.mpk, taxAdj: 1, taxUntil: 0, nextTaxRule: 180, h: [] });
+const econOf = (st) => st.econ || defEcon();
+const econOil = (st) => Math.exp(econOf(st).lo);
+const econFx = (st) => Math.exp(econOf(st).lfx);
+const realFx = (st) => econFx(st) / (st.priceMul || 1); // fiyat endeksine göre kur (ithal ürün göreli pahalılığı)
+const rateIdx = (st) => (econOf(st).rate + ECON.spread) / (ECON.r0 + ECON.spread); // kredi faizleri politika faiziyle oynar
+const purchasingPower = (st) => (st.wageMul || 1) / (st.priceMul || 1);
+const econCycle = (st) => { const ph = st.crisis && st.crisis.ph; return econOf(st).cyc + (ph === 'panic' ? -0.06 : ph === 'rec' ? -0.04 : ph === 'recov' ? 0.02 : 0); };
+const econDemand = (st) => (1 + econOf(st).cyc) * Math.pow(Math.min(1.2, Math.max(0.7, purchasingPower(st))), 0.8);
+function costIdx(st, sec) { // petrol ve kurun sektör birim maliyetine etkisi
+  return Math.max(0.6, 1 + OIL_SHARE[sec] * (econOil(st) - 1) + FX_SHARE[sec] * (realFx(st) - 1));
+}
+const priceIdx = (st, sec) => (1 + ECON.passPrice * (costIdx(st, sec) - 1)) * (sec === 'enerji' ? 1 + 0.5 * (econOil(st) - 1) : 1);
+function bracketOf(v, B) { let t = 0, lo = 0; for (const [hi, r] of B) { if (v <= lo) break; t += (Math.min(v, hi) - lo) * r; lo = hi; } return t; }
+const pctTxt = (x, d = 1) => '%' + (x * 100).toLocaleString('tr-TR', { minimumFractionDigits: d, maximumFractionDigits: d });
+function econTick(st) {
+  if (!st.econ) st.econ = defEcon();
+  const E = st.econ, d = st.day, n = (k) => hashNoise(st.seed, d, 9100 + k), p = (k) => (hashNoise(st.seed, d, 9200 + k) + 1) / 2;
+  // iş döngüsü: yavaş dalgalanan büyüme açığı (±%6); büyük kriz ayrıca talebi düşürür
+  E.cyc = Math.max(-0.06, Math.min(0.06, E.cyc * 0.992 + 0.0035 * n(1)));
+  // petrol: ortalamaya dönen fiyat + nadir şoklar
+  E.lo = E.lo * 0.995 + 0.012 * n(2);
+  if (p(3) < 1 / 420) { E.lo += 0.3; log(st, '🛢️ Petrol şoku: Brent fırladı. Lojistik ve hammadde maliyetleri artacak, enflasyon hızlanabilir.', 'bad'); pushNews(st, '🛢️ Brent petrol sert yükseldi: navlun ve üretim maliyetleri artıyor'); }
+  else if (p(4) < 1 / 480) { E.lo -= 0.25; log(st, '🛢️ Petrol fiyatları çöktü: taşıma ve üretim maliyetleri düşüyor.', 'good'); pushNews(st, '🛢️ Petrol fiyatlarında sert düşüş: maliyetler geriliyor'); }
+  E.lo = Math.max(Math.log(0.5), Math.min(Math.log(2.2), E.lo));
+  // enflasyon: hedef + talep baskısı + petrol + kur − sıkı para politikası
+  const og = econCycle(st);
+  const star = ECON.target + 0.5 * og + 0.2 * (econOil(st) - 1) + 0.5 * (realFx(st) - 1) - 0.6 * (E.rate - (ECON.neutral + ECON.target - 0.08));
+  E.inf = Math.max(0, Math.min(0.6, E.inf + 0.012 * (star - E.inf) + 0.0015 * n(5)));
+  E.infW += 0.03 * (E.inf - (og < -0.02 ? 0.02 : 0) - E.infW); // ücretler fiyatları gecikmeyle izler: enflasyon hızlanınca alım gücü düşer
+  // kur: uzun vadede fiyat endeksini izler (reel kur 1'e döner), faiz yüksekse güçlenir; nadir kur şokları
+  E.lfx += 0.01 * (Math.log(st.priceMul || 1) - E.lfx) - 0.4 * (E.rate - E.inf - 0.03) / ECON.year + 0.004 * n(6); // satın alma gücü paritesine döner
+  if (p(7) < 1 / 600) { E.lfx += 0.14; log(st, '💱 Kur şoku: dolar bir günde %15 değer kazandı. İthal girdili sektörlerde maliyet artacak.', 'bad'); pushNews(st, '💱 Döviz kurunda sert yükseliş: ithalatçılar zorda'); }
+  st.priceMul *= 1 + E.inf / ECON.year;
+  st.wageMul *= 1 + E.infW / ECON.year;
+  for (const b of st.branches) b.price *= 1 + E.inf / ECON.year; // raf fiyatları enflasyonla güncellenir (elle fiyatlanan şube de geride kalmaz)
+  // Merkez Bankası: 30 günde bir Para Politikası Kurulu; Taylor kuralına göre faizi hedefe yarı yarıya yaklaştırır
+  if (d >= E.nextMpk) {
+    E.nextMpk = d + ECON.mpk;
+    const tgt = Math.max(0.03, Math.min(0.6, ECON.neutral + 1.5 * (E.inf - ECON.target) + 0.5 * og));
+    const nr = Math.round((E.rate + 0.5 * (tgt - E.rate)) / 0.0025) * 0.0025, dr = nr - E.rate;
+    E.rate = nr;
+    if (Math.abs(dr) >= 0.005) {
+      log(st, '🏛️ Merkez Bankası politika faizini ' + pctTxt(Math.abs(dr), 2) + (dr > 0 ? ' artırdı' : ' indirdi') + ': yeni faiz ' + pctTxt(nr, 2) + '. ' + (dr > 0 ? 'Kredi maliyeti artıyor.' : 'Kredi ucuzluyor.') + (st.loans.some(l => l.v) ? ' Değişken faizli kredilerin taksitleri güncellendi.' : ''), dr > 0 ? 'bad' : 'good');
+      pushNews(st, '🏛️ PPK: politika faizi ' + pctTxt(nr, 2) + (dr > 0 ? ' (artırım)' : ' (indirim)'));
+    }
+    for (const l of st.loans) if (l.v) repriceLoan(st, l);
+  }
+  // vergi politikası: ~6 ayda bir hükümet kurumlar vergisini geçici olarak değiştirebilir
+  if (E.taxAdj !== 1 && d >= E.taxUntil) { E.taxAdj = 1; log(st, '🧾 Geçici vergi düzenlemesi sona erdi, kurumlar vergisi normale döndü.', ''); }
+  if (d >= E.nextTaxRule) {
+    E.nextTaxRule = d + 180;
+    const q = p(8);
+    if (q < 0.25) { E.taxAdj = 1.15; E.taxUntil = d + 360; log(st, '🧾 Yeni vergi kuralı: bütçe açığı için kurumlar vergisi 1 yıl boyunca %15 artırıldı.', 'bad'); pushNews(st, '🧾 Hükümet kurumlar vergisini geçici olarak artırdı'); }
+    else if (q < 0.4) { E.taxAdj = 0.9; E.taxUntil = d + 360; log(st, '🧾 Vergi teşviki: yatırımları artırmak için kurumlar vergisi 1 yıl boyunca %10 indirildi.', 'good'); pushNews(st, '🧾 Yatırımcıya vergi indirimi açıklandı'); }
+  }
+  if (d % 7 === 0) { E.h.push({ day: d, inf: E.inf, rate: E.rate, fx: econFx(st) * ECON.fx0, oil: econOil(st) * ECON.oil0, cyc: og }); if (E.h.length > 520) E.h.shift(); }
+}
+// değişken faizli kredi: kalan anaparaya, kalan süre için yeni faizle yeniden taksitlendirilir
+function repriceLoan(st, l) {
+  const rem = Math.max(1, Math.ceil(l.left / Math.max(1e-9, l.daily))), pr = loanPrin(l);
+  const r = l.r0 * rateIdx(st) * crisisMul(st, 'rate') * rem / l.days;
+  l.p = pr; l.r = r; l.left = pr * (1 + r); l.daily = l.left / rem;
 }
 
 // ---- v4: Merkez Ofis, C-Level yöneticiler (seviye 0 = koltuk boş) ----
@@ -891,7 +968,7 @@ function createState(seed, meta) {
   const st = {
     v: SAVE_VERSION, seed, r: seed | 0, day: 0, cash: START_CASH + 150e3 * (perks.capital || 0), hearts: maxHearts, maxHearts, debtDays: 0,
     over: false, won: false, wonAck: false, wonDay: 0, peak: START_CASH, nextId: 1,
-    wageMul: 1, priceMul: 1,
+    wageMul: 1, priceMul: 1, econ: defEcon(), taxDebt: 0, taxDebtDays: 0, taxIncAcc: 0, incomeTaxPaid: 0,
     sectors: {}, branches: [], mods: [], log: [], hist: [], hist2: [],
     nextEvent: 25,
     settings: { autoStock: false, autoPrice: false, autoStaff: false, pauseOnCard: true, autoDecide: false, lowStockPause: false },
@@ -1010,6 +1087,10 @@ function migrate(s) {
   s.props = s.props.filter(x => PROP[x.type]); for (const x of s.props) { if (!REG[x.reg]) x.reg = 'mahalle'; if (!(x.vacant >= 0)) x.vacant = 0; } // v8 s.lux = s.lux.filter(x => LUXM[x.id]);
   for (const id in s.port) if (!STK[id]) delete s.port[id];
   refreshSynergy(s, true);
+  // v19: makroekonomi, vergi borcu ve teşvik birikimi
+  if (!s.econ || typeof s.econ.inf !== 'number') s.econ = defEcon();
+  s.econ = Object.assign(defEcon(), s.econ); if (s.econ.nextMpk <= (s.day || 0)) s.econ.nextMpk = (s.day || 0) + ECON.mpk; if (s.econ.nextTaxRule <= (s.day || 0)) s.econ.nextTaxRule = (s.day || 0) + 180;
+  for (const k of ['taxDebt', 'taxDebtDays', 'taxIncAcc', 'incomeTaxPaid']) if (typeof s[k] !== 'number') s[k] = 0;
   // v18: uzun dönem değer geçmişi; eski kayıtta son 120 günden haftalık noktalarla başlar
   if (!Array.isArray(s.hist2)) s.hist2 = (s.hist || []).filter(h => h.day % 7 === 0).map(h => ({ day: h.day, nw: h.nw, cv: null, c: h.c != null ? h.c : null, d: h.d != null ? h.d : null }));
   s.v = SAVE_VERSION;
@@ -1063,19 +1144,19 @@ function secMode(st, sec) { // kayıtlı mod yoksa şube anahtarlarından çıka
 }
 const rivalPressure = (st, sec) => { let m = 1; if (st.rivals) for (const r of st.rivals) if (r.sec === sec) m *= 0.96; return m; };
 const lvlMul = (lvl) => 1 + 0.6 * (lvl - 1);
-const basePrice = (st, sec) => SEC[sec].P * st.priceMul;
+const basePrice = (st, sec) => SEC[sec].P * st.priceMul * priceIdx(st, sec); // v19: maliyet artışının bir kısmı raf fiyatına yansır
 // COO tedarik krizlerinin (maliyet artışı) hasarını seviye başına %10 azaltır; enerji ağı maliyeti düşürür
 function unitCost(st, sec) {
   let um = modMul(st, sec, 'unit');
   if (um > 1) um = 1 + (um - 1) * (1 - 0.1 * csl(st, 'coo'));
-  return SEC[sec].U * st.priceMul * um * (1 - 0.04 * pk(st, 'supply')) * (megaDone(st, 'enerjiag') ? 0.92 : 1) * (specOf(st, sec) ? specOf(st, sec).unit : 1);
+  return SEC[sec].U * st.priceMul * costIdx(st, sec) * um * (1 - 0.04 * pk(st, 'supply')) * (megaDone(st, 'enerjiag') ? 0.92 : 1) * (specOf(st, sec) ? specOf(st, sec).unit : 1);
 }
 // v6: şubenin bulunduğu bölgedeki günlük tedarik dalgası
 const branchUnit = (st, b) => unitCost(st, b.sec) * ((st.supplyDay && st.supplyDay[b.reg]) || 1);
 
 const megaDemand = (st, sec) => (megaDone(st, 'teknokent') ? (sec === 'tekno' ? 1.06 * 1.15 : 1.06) : 1) * (1 + 0.04 * csl(st, 'cmo'));
 const maxCashiers = (b) => 2 + 2 * b.lvl;
-const rentOf = (st, b) => SEC[b.sec].R * (1 + 0.4 * (b.lvl - 1)) * modMul(st, b.sec, 'rent') * (megaDone(st, 'enerjiag') ? 0.92 : 1) * regOf(b).cm * ((regRule(b.reg) && regRule(b.reg).rent) || 1);
+const rentOf = (st, b) => SEC[b.sec].R * (st.priceMul || 1) * (1 + 0.4 * (b.lvl - 1)) * modMul(st, b.sec, 'rent') * (megaDone(st, 'enerjiag') ? 0.92 : 1) * regOf(b).cm * ((regRule(b.reg) && regRule(b.reg).rent) || 1);
 const leaderMul = (st, b) => (st.regions.leaders && st.regions.leaders[b.reg]) ? LEADER_BONUS : 1;
 // v8: gayrimenkul. Kira bölgeye göre değişir; boş mülk kira getirmez ama bakım ve emlak vergisi sürer.
 // Durgunlukta ve ayı piyasasında kiracı kaybı artar, değer düşer; satış fiyatı piyasaya ve doluluğa bağlıdır.
@@ -1110,7 +1191,7 @@ const capacity = (b) => b.cashiers * SEC[b.sec].K * (b.capMul || 1); // capMul: 
 function demandAt(st, b, price) {
   const s = SEC[b.sec];
   const camp = st.sectors[b.sec].campaign > 0 ? 1.35 : 1;
-  return s.D * Math.pow(lvlMul(b.lvl), s.G) * rampMul(st, b) * (hasMgr(b) ? mgrTier(st, b.sec).eff : 1) * b.pop * camp * modMul(st, b.sec, 'demand') * repMul(st) * (1 + 0.05 * pk(st, 'demand')) * rivalPressure(st, b.sec) * megaDemand(st, b.sec) * regOf(b).dm
+  return s.D * Math.pow(lvlMul(b.lvl), s.G) * rampMul(st, b) * (hasMgr(b) ? mgrTier(st, b.sec).eff : 1) * b.pop * camp * modMul(st, b.sec, 'demand') * repMul(st) * (1 + 0.05 * pk(st, 'demand')) * rivalPressure(st, b.sec) * megaDemand(st, b.sec) * regOf(b).dm * econDemand(st)
     * regDemand(st, b, price) * Math.pow(refPrice(st, b.sec) / price, s.E);
 }
 // v6: bölge kuralının talebe etkisi (sektör bonusu, kalite duyarlılığı, fiyat savaşı)
@@ -1158,7 +1239,7 @@ function megaValue(st) {
 function companyValue(st) {
   let v = st.cash;
   for (const b of st.branches) v += b.invested * 0.7 + b.stock * unitCost(st, b.sec);
-  return v + portfolioValue(st) + propsValue(st) + megaValue(st) - loanDebt(st);
+  return v + portfolioValue(st) + propsValue(st) + megaValue(st) - loanDebt(st) - (st.taxDebt || 0);
 }
 // Kişisel servet = kişisel nakit + kişisel gayrimenkul − kişisel borç + koleksiyonun sayılan kısmı. Net değer = holding net değeri + kişisel servet.
 const personalNet = (st) => (st.personalWealth || 0) + homesValue(st) - personalDebt(st) + luxSum(st, 'price') * LUX_NW;
@@ -1167,7 +1248,7 @@ function netWorth(st) { return companyValue(st) + personalNet(st); }
 function wealthSheet(st) {
   let br = 0; for (const b of st.branches) br += b.invested * 0.7 + b.stock * unitCost(st, b.sec);
   const assets = br + portfolioValue(st) + propsValue(st) + megaValue(st);
-  return { companies: assets, branches: br, cash: st.cash, companyDebt: loanDebt(st) + Math.max(0, -st.cash), holdingNet: companyValue(st),
+  return { companies: assets, branches: br, cash: st.cash, companyDebt: loanDebt(st) + Math.max(0, -st.cash) + (st.taxDebt || 0), holdingNet: companyValue(st),
     pCash: st.personalWealth || 0, pHomes: homesValue(st), lux: luxSum(st, 'price'), luxCounted: luxSum(st, 'price') * LUX_NW, pDebt: personalDebt(st),
     personal: personalNet(st), total: netWorth(st) };
 }
@@ -1544,6 +1625,7 @@ function managerPlan(st, b) {
 function simDay(st) {
   if (st.over) return null;
   st.day++;
+  econTick(st); // v19: makroekonomi günün maliyet, fiyat ve talebini belirler
   let dayProfit = 0;
   const report = { restocks: [], lowStock: [], sales: {}, loanPaid: 0, loanInt: 0, tax: 0, wages: 0, brRent: 0, bySec: {}, xtra: 0, xtraBy: {}, rev: 0, revBySec: {} };
   // v17: önceki günün kapanışından bu yana işlenen tek seferlik kalemler bugünün kâr/zararına yazılır
@@ -1605,6 +1687,7 @@ function simDay(st) {
     }
   }
 
+  for (const k of ECON_INC_SECS) st.taxIncAcc += report.bySec[k] || 0; // v19: teşvikli sektör kârı
   // sektör direktörleri
   for (const s of SECTORS) {
     const sc = st.sectors[s.id];
@@ -1621,7 +1704,10 @@ function simDay(st) {
   const bd = st.board;
   if (bd.salary > 0 && !st.restructuringDays) {
     const due = bd.salary / 30;
-    if (st.cash >= due) { st.cash -= due; st.personalWealth += due; dayProfit -= due; bd.salaryPaid += due; }
+    if (st.cash >= due) { // v19: gelir vergisi kesilir (aylık maaşa kademeli), net maaş kişisel servete
+      const itax = bracketOf(bd.salary, INCOME_BRACKETS) / 30;
+      st.cash -= due; st.personalWealth += due - itax; dayProfit -= due; bd.salaryPaid += due; st.incomeTaxPaid += itax;
+    }
   }
   bd.divRecent *= 1 - 1 / 30;
 
@@ -1646,7 +1732,7 @@ function simDay(st) {
 
   // borç: eksi bakiyeye günlük %1 faiz; 10 gün üst üste borçta kalırsan güven (kalp) gider
   if (st.cash < 0) {
-    const interest = -st.cash * 0.01;
+    const interest = -st.cash * 0.01 * rateIdx(st); // v19: eksi bakiye faizi politika faiziyle değişir
     st.cash -= interest; dayProfit -= interest;
     st.debtDays++;
     if (st.debtDays >= DEBT_DAYS_PER_HEART) {
@@ -1660,11 +1746,25 @@ function simDay(st) {
   st.taxAcc += dayProfit;
   if (st.day % TAX_PERIOD === 0) {
     if (st.taxAcc > 0) {
-      const tax = periodTax(st, st.taxAcc);
-      st.cash -= tax; dayProfit -= tax; st.taxPaid += tax; report.tax = tax;
-      log(st, '🧾 Kurumlar vergisi ödendi: ' + money(tax) + ' (kademeli, efektif %' + (tax / st.taxAcc * 100).toFixed(1) + ').', '');
+      const inc = Math.max(0, Math.min(1, st.taxIncAcc / st.taxAcc)); // v19: teşvikli sektör payı
+      const tax = periodTax(st, st.taxAcc) * econOf(st).taxAdj * (1 - 0.3 * inc);
+      const paid = Math.max(0, Math.min(tax, st.cash)), owe = tax - paid; // v19: kasa yetmezse kalan vergi borcuna yazılır
+      st.cash -= paid; st.taxDebt += owe; dayProfit -= tax; st.taxPaid += tax; report.tax = tax;
+      log(st, '🧾 Kurumlar vergisi tahakkuk etti: ' + money(tax) + ' (efektif %' + (tax / st.taxAcc * 100).toFixed(1) + (inc > 0.01 ? ', teşvik indirimi dahil' : '') + (econOf(st).taxAdj !== 1 ? ', geçici vergi düzenlemesi dahil' : '') + ').' + (owe > 1 ? ' Kasa yetmedi: ' + money(owe) + ' vergi borcu oluştu, aylık %2,5 gecikme zammı işler.' : ''), owe > 1 ? 'bad' : '');
       st.taxAcc = 0;
     } else st.taxAcc = Math.max(st.taxAcc, -1e12);
+    st.taxIncAcc = 0;
+    // v19: belediye ve ruhsat harçları: her şube için ayda bir günlük kira kadar
+    let lic = 0; for (const b of st.branches) lic += rentOf(st, b);
+    if (lic > 0) { st.cash -= lic; dayProfit -= lic; report.license = lic; }
+  }
+  // v19: vergi borcu: gecikme zammı gider yazılır, kasa artıdaysa kendiliğinden ödenir; 60 gün kapanmazsa haciz
+  if (st.taxDebt > 0.5) {
+    const z = st.taxDebt * TAX_DEBT_INT; st.taxDebt += z; dayProfit -= z;
+    const pay = Math.min(st.taxDebt, Math.max(0, st.cash)); st.cash -= pay; st.taxDebt -= pay;
+    if (st.taxDebt > 0.5) {
+      if (++st.taxDebtDays >= TAX_DEBT_DAYS) { st.taxDebtDays = 0; loseHeart(st, '🧾 Vergi dairesi ' + TAX_DEBT_DAYS + ' gündür ödenmeyen vergi borcu için haciz başlattı.'); }
+    } else { st.taxDebt = 0; st.taxDebtDays = 0; log(st, '🧾 Vergi borcu kapandı.', 'good'); }
   }
 
   // borsa ve gayrimenkul
@@ -1804,8 +1904,10 @@ function pickEvent(st) {
 function triggerEvent(st, e) {
   if (!e) return;
   if (e.inflation) {
-    st.wageMul *= 1.06; st.priceMul *= 1.06; // maaş ve fiyat aynı oranda: enflasyon marjı kalıcı olarak eritmez
-    for (const b of st.branches) b.price *= 1.06;
+    // v19: enflasyon şoku: anlık %3 sıçrama + enflasyon hızlanır (PPK tepki verir). Maaş ve fiyat aynı oranda: marj kalıcı erimez
+    st.wageMul *= 1.03; st.priceMul *= 1.03;
+    for (const b of st.branches) b.price *= 1.03;
+    if (st.econ) st.econ.inf = Math.min(0.6, st.econ.inf + 0.04);
   } else if (e.inspection) {
     for (const b of st.branches) if (e.inspection.includes(b.sec) && !(b.autoPrice || b.autoStaff)) b.pop = Math.max(0.3, b.pop - 0.2);
   } else {
@@ -2164,7 +2266,7 @@ function supplierLine(st) {
 }
 const propPrice = (st, type) => PROP[type].price * st.priceMul * (1 + 0.1 * st.props.filter(x => x.type === type).length) * crisisMul(st, 'prop');
 const periodTax = (st, profit) => bracketTax(profit) * (1 - 0.04 * csl(st, 'cfo'));
-const loanRate = (st, t) => LOAN_TERMS[t].rate * (1 + (50 - st.rep) / 100) * (1 - 0.2 * pk(st, 'bank')) * (1 - 0.08 * csl(st, 'cfo')) * (megaDone(st, 'banka') ? 0.6 : 1) * crisisMul(st, 'rate');
+const loanRate = (st, t) => LOAN_TERMS[t].rate * (1 + (50 - st.rep) / 100) * (1 - 0.2 * pk(st, 'bank')) * (1 - 0.08 * csl(st, 'cfo')) * (megaDone(st, 'banka') ? 0.6 : 1) * crisisMul(st, 'rate') * rateIdx(st);
 
 // Oyuncu eylemleri. Her biri başarılıysa true, değilse hata metni döndürür.
 const ACTIONS = {
@@ -2296,15 +2398,16 @@ const ACTIONS = {
     return true;
   },
   decide(st, idx) { return resolveCard(st, idx, ''); },
-  loan(st, amount, term) {
+  loan(st, amount, term, variable) {
     if (!bankOpen(st)) return 'Banka & Kredi ' + RANKS[BANK_RANK][1] + ' rütbesinde açılır.';
     const t = LOAN_TERMS[term]; if (!t) return 'Geçersiz vade.';
     if (st.loans.length >= 3) return 'Aynı anda en fazla 3 kredi kullanabilirsin.';
     amount = Math.floor(amount);
     if (!(amount >= 10e3)) return 'Kredi tutarı çok düşük.';
     if (amount > loanLimit(st) + 1) return 'Kredi limitini aşıyor.';
-    const total = amount * (1 + loanRate(st, term));
-    st.loans.push({ id: st.loanSeq++, amount, left: total, daily: total / t.days, days: t.days, missed: 0, day: st.day, p: amount, r: total / amount - 1 });
+    const rate = loanRate(st, term) * (variable ? LOAN_VAR_DISC : 1), total = amount * (1 + rate);
+    st.loans.push({ id: st.loanSeq++, amount, left: total, daily: total / t.days, days: t.days, missed: 0, day: st.day, p: amount, r: rate,
+      v: !!variable, r0: variable ? rate / (rateIdx(st) * crisisMul(st, 'rate')) : undefined });
     st.cash += amount; st.stats.loans++;
     log(st, '🏦 ' + money(amount) + ' kredi çektin. ' + t.days + ' gün boyunca günlük ' + money(total / t.days) + ' taksit.', 'loan');
     return true;
@@ -2829,7 +2932,7 @@ const SFX = {
 const $ = (id) => document.getElementById(id);
 let st = null;
 let speed = 1, tab = 'sectors', view = null; // view: açık sektör kimliği
-let loanTerm = 1, finTab = 'bank';
+let loanTerm = 1, loanVar = false, finTab = 'bank';
 const DAY_SEC = 4;           // v9: 1x hızda bir gün 4 saniye (daha rahat takip); 3x ≈ 1,3 sn, 10x = 0,4 sn
 let acc = 0, dirty = true, holdUntil = 0, lastRender = 0, pointerDown = false;
 let best = 0, inAction = false, botRunning = false;
@@ -3871,10 +3974,12 @@ function renderBank() {
     const lim = loanLimit(st);
     const terms = LOAN_TERMS.map((t, i) => `<button class="${i === loanTerm ? 'on' : ''}" data-a="term" data-t="${i}">${t.days} gün<br><span class="sub">%${(loanRate(st, i) * 100).toFixed(1)} faiz</span></button>`).join('');
     const amts = [0.25, 0.5, 1].map(f => { const a = Math.floor(lim * f / 1000) * 1000; return `<button class="btn small ${a >= 10e3 ? 'gold' : ''}" data-a="loan" data-amt="${a}" ${a < 10e3 || st.loans.length >= 3 ? 'disabled' : ''}>${money(a)} çek</button>`; }).join('');
-    const rows = st.loans.map(l => `<tr><td>${money(l.amount)}</td><td>${money(l.left)}<div class="sub">anapara ${money(loanPrin(l))}</div></td><td>${money(l.daily)}</td><td>${Math.ceil(l.left / l.daily)} gün${l.missed ? ' <span class="warn">⚠️' + l.missed + '</span>' : ''}</td><td><button class="btn small" data-a="repay" data-id="${l.id}" ${st.cash < loanPayoff(l) ? 'disabled' : ''} title="Kalan anapara + %${Math.round(LOAN_EARLY_FEE * 100)} komisyon">Kapat<br><span class="sub">${money(loanPayoff(l))}</span></button></td></tr>`).join('');
+    const rows = st.loans.map(l => `<tr><td>${money(l.amount)}${l.v ? '<div class="sub">📉 değişken</div>' : ''}</td><td>${money(l.left)}<div class="sub">anapara ${money(loanPrin(l))}</div></td><td>${money(l.daily)}</td><td>${Math.ceil(l.left / l.daily)} gün${l.missed ? ' <span class="warn">⚠️' + l.missed + '</span>' : ''}</td><td><button class="btn small" data-a="repay" data-id="${l.id}" ${st.cash < loanPayoff(l) ? 'disabled' : ''} title="Kalan anapara + %${Math.round(LOAN_EARLY_FEE * 100)} komisyon">Kapat<br><span class="sub">${money(loanPayoff(l))}</span></button></td></tr>`).join('');
     bank = `<div class="kv"><span>Kullanılabilir limit</span><span>${money(lim)}</span></div>
       <div class="sub">Limit şirket varlıklarının %60'ıdır; kredi borcu ve eksi kasa düşülür. Kişisel servetin ve koleksiyonun sayılmaz.</div>
+      <div class="kv"><span>Politika faizi</span><span>${pctTxt(econOf(st).rate, 2)} <span class="sub">· PPK ${Math.max(0, econOf(st).nextMpk - st.day)} gün sonra</span></span></div>
       <div class="seg">${terms}</div>
+      <div class="seg" style="margin-top:6px"><button class="${!loanVar ? 'on' : ''}" data-a="loanVar" data-k="0">🔒 Sabit faiz<br><span class="sub">taksit değişmez</span></button><button class="${loanVar ? 'on' : ''}" data-a="loanVar" data-k="1">📉 Değişken faiz<br><span class="sub">bugün %${Math.round((1 - LOAN_VAR_DISC) * 100)} ucuz, PPK ile değişir</span></button></div>
       <div class="row wrap">${amts}</div>
       <p class="sub" style="margin:6px 0">Taksitler her gün kasadan otomatik düşer. Nakit yetmezse gecikme faizi eklenir; ${LOAN_MISS_DAYS} gün üst üste ödenmezse ❤ kaybedersin. Faiz itibarına göre değişir. En fazla 3 kredi.</p>
       ${rows ? `<table><tr><th>Çekilen</th><th>Kalan</th><th>Taksit</th><th>Süre</th><th></th></tr>${rows}</table>` : '<div class="sub">Aktif kredin yok.</div>'}`;
@@ -3921,7 +4026,7 @@ function renderReport() {
   const nw = netWorth(st), p1 = st.hist.length ? st.hist[st.hist.length - 1].profit : 0, p30 = profit30(st);
   // v16: tek günlük kâr vergi ve taksit günlerinde yanıltıcı; ana göstergede son 7 günün ortalaması
   const h7 = st.hist.slice(-7), p7 = h7.length ? h7.reduce((t, x) => t + x.profit, 0) / h7.length : 0;
-  return renderTerminal() + `<div class="card"><h3>📊 Kâr özeti</h3>
+  return renderTerminal() + renderEcon() + `<div class="card"><h3>📊 Kâr özeti</h3>
     <div class="kv" style="margin-top:8px"><span>Dünkü kâr · 7 gün ort.</span><span><span class="${p1 >= 0 ? 'pos' : 'neg'}">${money(p1)}</span> · <span class="${p7 >= 0 ? 'pos' : 'neg'}">${money(p7)}</span></span></div>
     <div class="kv"><span>Son 30 gün kâr</span><span class="${p30 >= 0 ? 'pos' : 'neg'}">${money(p30)}</span></div>
     <div class="kv"><span class="sub">İçinde: tek seferlik kalemler (kart, ceza, reklam, işe alım, prim)</span><span class="${sum30(st, 'x') >= 0 ? 'pos' : 'neg'}">${money(sum30(st, 'x'))}</span></div>
@@ -4111,10 +4216,10 @@ function renderTerminal() {
 // --- SVG grafik yardımcıları: tek eksen, ince işaretler, ızgara geri planda, her işarette dokun/üzerine gel ipucu ---
 const CW = 340, CHh = 170, PADL = 50, PADB = 22, PADT = 10, PADR = 8;
 function yScale(min, max) { if (min === max) { max += 1; min -= 1; } return (v) => PADT + (max - v) / (max - min) * (CHh - PADT - PADB); }
-function yAxis(min, max, y) {
+function yAxis(min, max, y, fmt = money) {
   const ticks = [max, (max + min) / 2, min];
   if (min < 0 && max > 0) ticks.push(0);
-  return ticks.map(t => `<line class="grid" x1="${PADL}" x2="${CW - PADR}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"${t === 0 ? ' style="stroke-opacity:.5"' : ''}/><text class="ax" x="${PADL - 4}" y="${(y(t) + 3).toFixed(1)}" text-anchor="end">${esc(money(t))}</text>`).join('');
+  return ticks.map(t => `<line class="grid" x1="${PADL}" x2="${CW - PADR}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"${t === 0 ? ' style="stroke-opacity:.5"' : ''}/><text class="ax" x="${PADL - 4}" y="${(y(t) + 3).toFixed(1)}" text-anchor="end">${esc(fmt(t))}</text>`).join('');
 }
 const legend = (items) => `<div class="lg">${items.map(([n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('')}</div>`;
 const svgWrap = (inner, label) => `<svg class="ch" viewBox="0 0 ${CW} ${CHh}" role="img" aria-label="${esc(label)}">${inner}</svg>`;
@@ -4135,12 +4240,12 @@ function chartIncExp() {
   });
   return legend([['Gelir', CH_IN], ['Gider', CH_OUT]]) + svgWrap(g, 'Son 7 gün gelir ve gider');
 }
-function lineChart(series, xs, label) { // series: [{name,color,vals}] aynı birim (₺), tek eksen
+function lineChart(series, xs, label, fmt = money) { // series: [{name,color,vals}] aynı birim (₺), tek eksen
   const all = series.flatMap(s => s.vals.filter(v => v != null));
   if (all.length < 2) return noData('Grafik için en az iki veri noktası gerekir.');
   const max = Math.max(...all, 0), min = Math.min(...all, 0), y = yScale(min, max);
   const n = xs.length, x = (i) => PADL + (n < 2 ? 0 : i / (n - 1)) * (CW - PADL - PADR);
-  let g = yAxis(min, max, y);
+  let g = yAxis(min, max, y, fmt);
   for (const s of series) {
     let d = '', pen = false;
     s.vals.forEach((v, i) => { if (v == null) { pen = false; return; } d += (pen ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1); pen = true; });
@@ -4149,7 +4254,7 @@ function lineChart(series, xs, label) { // series: [{name,color,vals}] aynı bir
   }
   // dokunma şeritleri: her x için tüm serilerin değeri
   const sw = (CW - PADL - PADR) / Math.max(1, n - 1);
-  xs.forEach((d, i) => { g += `<rect class="hit" x="${(x(i) - sw / 2).toFixed(1)}" y="${PADT}" width="${sw.toFixed(1)}" height="${CHh - PADT - PADB}" data-tip="Gün ${d} · ${esc(series.map(s => s.name + ': ' + (s.vals[i] == null ? '—' : money(s.vals[i]))).join(' · '))}"/>`; });
+  xs.forEach((d, i) => { g += `<rect class="hit" x="${(x(i) - sw / 2).toFixed(1)}" y="${PADT}" width="${sw.toFixed(1)}" height="${CHh - PADT - PADB}" data-tip="Gün ${d} · ${esc(series.map(s => s.name + ': ' + (s.vals[i] == null ? '—' : fmt(s.vals[i]))).join(' · '))}"/>`; });
   g += `<text class="ax" x="${PADL}" y="${CHh - 6}">G${xs[0]}</text><text class="ax" x="${CW - PADR}" y="${CHh - 6}" text-anchor="end">G${xs[n - 1]}</text>`;
   return (series.length > 1 ? legend(series.map(s => [s.name, s.color])) : '') + svgWrap(g, label);
 }
@@ -4187,6 +4292,32 @@ function chartBranches() {
   const pick = list.length > 8 ? list.slice(0, 5).concat(list.slice(-3)) : list;
   const items = pick.map(({ b, v }) => ({ label: SEC[b.sec].icon + ' #' + b.id + ' ' + regOf(b).name, v, color: v >= 0 ? 'var(--green)' : 'var(--red)', tip: 'Sv ' + b.lvl + ' · ' + (v >= 0 ? 'kârda' : 'zararda') }));
   return hBars(items, true, 'Şube karşılaştırma: ortalama günlük kâr') + (list.length > 8 ? `<div class="sub" style="font-size:11px">En iyi 5 ve en zayıf 3 şube (toplam ${list.length}).</div>` : '');
+}
+
+function renderEcon() {
+  const E = econOf(st), og = econCycle(st), pp = purchasingPower(st);
+  const ph = og <= -0.03 ? ['🌧️', 'Durgunluk', 'neg'] : og < -0.005 ? ['🌥️', 'Yavaşlama', 'gold'] : og > 0.02 ? ['☀️', 'Güçlü büyüme', 'pos'] : ['🌤️', 'Ilımlı büyüme', 'pos'];
+  const secs = SECTORS.filter(x => st.sectors[x.id].entered);
+  const chain = secs.map(x => { const c = costIdx(st, x.id) - 1, o = OIL_SHARE[x.id] * (econOil(st) - 1), f = FX_SHARE[x.id] * (realFx(st) - 1);
+    return `<tr><td>${x.icon} ${x.name}</td><td class="${c > 0.001 ? 'neg' : c < -0.001 ? 'pos' : ''}">${c >= 0 ? '+' : '−'}${pctTxt(Math.abs(c))}</td><td class="sub">petrol ${o >= 0 ? '+' : '−'}${pctTxt(Math.abs(o))} · kur ${f >= 0 ? '+' : '−'}${pctTxt(Math.abs(f))}</td><td>${(priceIdx(st, x.id) - 1) >= 0 ? '+' : '−'}${pctTxt(Math.abs(priceIdx(st, x.id) - 1))}</td></tr>`; }).join('');
+  const h = E.h.slice(-104);
+  const ch = lineChart([{ name: 'Yıllık enflasyon', color: CH_OUT, vals: h.map(x => x.inf) }, { name: 'Politika faizi', color: CH_IN, vals: h.map(x => x.rate) }], h.map(x => x.day), 'Enflasyon ve politika faizi', (v) => pctTxt(v, 0));
+  const inc = E.taxAdj > 1 ? '<span class="neg">geçici vergi artışı</span>' : E.taxAdj < 1 ? '<span class="pos">geçici vergi indirimi</span>' : 'normal';
+  return `<div class="card"><h3>🌍 Ekonomi</h3>
+    <div class="kpis" style="margin-top:8px">
+      ${kpiTile('Politika faizi', pctTxt(E.rate, 2), '', 'PPK ' + Math.max(0, E.nextMpk - st.day) + ' gün sonra', 'Merkez Bankası her 30 günde bir enflasyona ve büyümeye göre karar verir')}
+      ${kpiTile('Yıllık enflasyon', pctTxt(E.inf), E.inf > 0.2 ? 'neg' : E.inf > 0.1 ? 'gold' : 'pos', 'hedef ' + pctTxt(ECON.target, 0))}
+      ${kpiTile('Döngü', ph[0] + ' ' + (og >= 0 ? '+' : '−') + pctTxt(Math.abs(og)), ph[2], ph[1], 'Büyüme açığı: tüketici talebini doğrudan etkiler')}
+      ${kpiTile('Alım gücü', '×' + pp.toLocaleString('tr-TR', { minimumFractionDigits: 3, maximumFractionDigits: 3 }), pp >= 1 ? 'pos' : 'neg', 'ücret ÷ fiyat endeksi', 'Ücretler fiyatları gecikmeyle izler; enflasyon hızlanınca alım gücü ve talep düşer')}
+      ${kpiTile('Dolar/TL', (econFx(st) * ECON.fx0).toLocaleString('tr-TR', { maximumFractionDigits: 2 }), '', 'ithal girdi maliyeti')}
+      ${kpiTile('Brent petrol', '$' + (econOil(st) * ECON.oil0).toLocaleString('tr-TR', { maximumFractionDigits: 1 }), econOil(st) > 1.2 ? 'neg' : '', 'lojistik ve hammadde')}
+      ${kpiTile('Fiyat endeksi', '×' + st.priceMul.toLocaleString('tr-TR', { minimumFractionDigits: 3, maximumFractionDigits: 3 }), '', 'maaş ×' + st.wageMul.toLocaleString('tr-TR', { minimumFractionDigits: 3, maximumFractionDigits: 3 }))}
+      ${kpiTile('Vergi', 'KV ×' + E.taxAdj.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), E.taxAdj > 1 ? 'neg' : E.taxAdj < 1 ? 'pos' : '', st.taxDebt > 0.5 ? '<span class="neg">vergi borcu ' + esc(money(st.taxDebt)) + '</span>' : inc)}
+    </div>
+    ${chain ? `<div class="sub" style="margin-top:10px">Petrol ve kurun sektörlerine etkisi: birim maliyet ve raf fiyatı (maliyet artışının %${ECON.passPrice * 100}'ı fiyata yansır)</div>
+    <table><tr><th>Sektör</th><th>Maliyet</th><th>Kaynak</th><th>Fiyat</th></tr>${chain}</table>` : ''}
+    <div class="sub" style="margin-top:8px">Zincir: petrol ↑ → lojistik ve hammadde ↑ → fiyatlar ve enflasyon ↑ → PPK faizi ↑ → kredi pahalanır, talep yavaşlar. Teknoloji ve enerji kârına %30 vergi teşviki. Başkan maaşından gelir vergisi kesilir.</div>
+    ${h.length > 1 ? ch : ''}</div>`;
 }
 function renderCharts() {
   const card = (t, sub, body) => `<div class="card chCard"><h3>${t}</h3>${sub ? `<div class="sub" style="font-size:12px">${sub}</div>` : ''}${body}</div>`;
@@ -4401,7 +4532,8 @@ function panelClick(e) {
       if (el.dataset.confirm !== '1') { el.dataset.confirm = '1'; el.textContent = 'Emin misin?'; holdUntil = performance.now() + 3000; return; }
       doAction('fireC', el.dataset.k); return;
     }
-    case 'loan': doAction('loan', +el.dataset.amt, loanTerm); return;
+    case 'loan': doAction('loan', +el.dataset.amt, loanTerm, loanVar); return;
+    case 'loanVar': loanVar = el.dataset.k === '1'; SFX.click(); renderAll(true); return;
     case 'repay': case 'buyRival': doAction(a, id); return;
     case 'perk': { const r = buyPerk(meta, el.dataset.k); if (r === true) { saveMeta(); SFX.coin(); } else { SFX.error(); toast(r, 'bad'); } renderAll(true); return; }
     case 'prestige': openPrestige(); return;
@@ -4597,6 +4729,7 @@ window.G = {
   migrate, curRank, loanLimit, visionFor, companyValue, marketShare, upgradeAllPlan, staffPlan, bracketTax, periodTax, profit30, divPool,
   REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick, triggerEvent, directorRegion, marketTick, goalsTick, regionRulesTick, GOAL_KINDS, REG_RULES, SPECS, refPrice, capacity, SELLERS, negoSeller, SECTOR_PROFILE, hashNoise, rampMul, propTick, propNet, propSellMul, marketHeat, STOCK_DAYS, stockAllPlan, DAY_SEC, MGR_TIERS, MODES, secMode, mgrHireFee, tipPlan, tenderBeat, tenderQual, tenderReady, tenderLoad, secLoad, turnCheck, TUT, tutStep, tutTick, creditRoom, supplierLine, turnDebtTotal,
   homeTick, wealthSheet, personalNet, HOMES, homesValue, personalDebt,
+  econTick, costIdx, priceIdx, rateIdx, econDemand, purchasingPower, econOil, econFx, realFx, repriceLoan, ECON, bracketOf, INCOME_BRACKETS, loanPrin, basePrice,
   holdTick, crisisTick, holdCollapse, holdBoard, achTick, ACH, CRISIS_PH, HOLD_DEFS, crisisMul, propPrice, loanRate,
   crisisPolicy, policyPick, CSUITE, MEGA, megaValue, csCost, csWage, openCost, upgradeCost, loseHeart, buyPerk, spawnCard, refreshSynergy, unitCost, rentOf, wagesOf,
   newGame: (seed) => newGame(seed),

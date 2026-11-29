@@ -375,7 +375,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { G.setSpeed(0); G.days(60); const st = G.st;
       return { pw: st.personalWealth, cs: st.cSuite, pol: st.autoPolicies.crisis, rd: st.restructuringDays, v: st.v, day: st.day, hearts: st.hearts, max: st.maxHearts, rank: st.rankIdx, syn: st.synergy, nan: /NaN|Infinity/.test(JSON.stringify(st)), branches: st.branches.length, loans: Array.isArray(st.loans), pause: st.settings.pauseOnCard }; });
-    assert.equal(r.v, 15); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
+    assert.equal(r.v, 16); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
     assert.equal(r.pw, 0); assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.equal(r.pol, 'manual'); assert.equal(r.rd, 0);
     assert.ok(r.syn.includes('sokak')); assert.ok(!r.nan); assert.ok(r.branches >= 2); assert.ok(r.loans); assert.equal(r.pause, true);
     await page.evaluate(() => localStorage.clear());
@@ -657,9 +657,9 @@ async function run() {
       G.act(st, 'dividend', 1);
       const rep2 = st.rep, greedy = st.mods.some(m => m.name === 'Yatırımcı kaygısı');
       const inj0 = st.cash; G.act(st, 'inject', 1);
-      return { sal, paidDay, pw1, rep0, rep1, rep2, greedy, injected: st.cash - inj0, pwLeft: st.personalWealth };
+      return { sal, paidDay, pw1, rep0, rep1, rep2, greedy, injected: st.cash - inj0, pwLeft: st.personalWealth, itax: G.bracketOf(3e6, G.INCOME_BRACKETS) };
     });
-    assert.ok(Math.abs(r.sal - 3e6) < 1, 'cömert maaş 30 günlük kârın %10\'u'); assert.ok(Math.abs(r.paidDay - 1e5) < 1, 'günlük maaş = aylık/30');
+    assert.ok(Math.abs(r.sal - 3e6) < 1, 'cömert maaş 30 günlük kârın %10\'u'); assert.ok(Math.abs(r.paidDay - (3e6 - r.itax) / 30) < 1, 'günlük maaş = aylık/30, v19: gelir vergisi kesilmiş net: ' + r.paidDay);
     assert.ok(Math.abs(r.pw1 - r.paidDay - 0.4 * (30e6 - 1e6) * 0.9) < 2e5, 'temettü %10 stopajla kişisel servete geçer: ' + r.pw1);
     assert.ok(Math.abs(r.rep1 - r.rep0) < 0.2, '%40 dağıtım güvenli');
     assert.ok(r.rep2 < r.rep1 - 5, 'aşırı temettü itibarı düşürür'); assert.ok(r.greedy, 'aşırı temettü büyümeyi yavaşlatır');
@@ -769,7 +769,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); const c = st.cash; G.days(5);
       return { v: st.v, c, pw: st.personalWealth, pol: st.autoPolicies.crisis, cs: st.cSuite, mp: st.megaProjects, rd: st.restructuringDays, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day }; });
-    assert.equal(r.v, 15); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
+    assert.equal(r.v, 16); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
     assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.deepEqual(r.mp, {}); assert.equal(r.rd, 0); assert.ok(!r.nan); assert.equal(r.day, 95);
     await page.click('[data-tab="holding"]');
     assert.ok(await page.isVisible('text=Yönetim Kurulu'));
@@ -979,7 +979,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); G.days(20);
       return { v: st.v, u: st.unlockedTabs, reg: st.branches.map(b => b.reg), ex: st.regions.expand, ten: Array.isArray(st.activeTenders), td: Array.isArray(st.turnaroundDeals), nego: st.nego, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day, tenders: st.activeTenders.length }; });
-    assert.equal(r.v, 15); assert.deepEqual(r.u, { finance: true, holding: true }); assert.ok(r.reg.every(x => x === 'mahalle'));
+    assert.equal(r.v, 16); assert.deepEqual(r.u, { finance: true, holding: true }); assert.ok(r.reg.every(x => x === 'mahalle'));
     assert.equal(r.ex, 'mahalle'); assert.ok(r.ten && r.td); assert.equal(r.nego, null); assert.ok(!r.nan); assert.equal(r.day, 140);
     assert.ok(r.tenders >= 3, 'eski kayıtta da ihaleler açılır');
     await page.click('[data-tab="holding"]');
@@ -1241,7 +1241,7 @@ async function run() {
     assert.equal(r.f1, r.f2, 'yeniden oturmak yeni taban üretmez');
     assert.ok(r.late > r.early, 'aciliyet: ' + r.early + ' → ' + r.late);
     assert.ok(r.pA > r.pI, 'inatçının sabrı daha hızlı biter');
-    assert.deepEqual(r.mig, [15, 'object', true, 'dengeli']);
+    assert.deepEqual(r.mig, [16, 'object', true, 'dengeli']);
   });
 
   await test('v7 finans: kişisel servet kredi limitini büyütmez; devralınan borç limite tabi ve faizli; tedarikçi vadesi kârlı şubeyi stoksuz bırakmaz', async () => {
@@ -1510,7 +1510,7 @@ async function run() {
     assert.deepEqual(r.phases, ['panic', 'rec', 'recov', null]); assert.ok(r.next); assert.equal(r.survived, 1);
     assert.ok(r.ach.includes('first') && r.ach.includes('crisis') && r.ach.includes('absorb'), r.ach.join(',')); assert.ok(r.rep && r.once && r.vis);
     assert.equal(r.ranks, 7); assert.equal(r.board, 4);
-    assert.deepEqual(r.mig, [15, 3, null, 'object']);
+    assert.deepEqual(r.mig, [16, 3, null, 'object']);
   });
 
   await test('v15 servet ayrımı: kişisel mülk ve konut kredisi şirket kredisini değiştirmez; servet tablosu tutarlı; haciz yalnızca kişiseli etkiler', async () => {
@@ -1548,7 +1548,7 @@ async function run() {
     assert.ok(r.sheet && r.nw, 'servet tablosu toplamları tutarlı');
     assert.ok(r.paid && r.cashSame); assert.ok(r.fore && r.cashSame2, 'haciz yalnızca kişisel mülkü etkiler');
     assert.equal(r.sell, true); assert.ok(r.sellUp);
-    assert.deepEqual(r.mig, [15, true, 0]);
+    assert.deepEqual(r.mig, [16, true, 0]);
   });
 
   await test('v16 arayüz: Holding 5 konuya ayrıldı, sektör listesi sade, sektör ayarları 3+ şubede katlanır', async () => {
@@ -1613,7 +1613,7 @@ async function run() {
     const mg = await page.evaluate(() => { const st = G.createState(12); const o = JSON.parse(JSON.stringify(st)); o.v = 13; delete o.xtra;
       o.loans = [{ id: 1, amount: 1e6, left: 1.1e6, daily: 1.1e6 / 100, days: 100, missed: 0, day: 0 }]; const m = G.migrate(o);
       return { v: m.v, r: m.loans[0].r, p: m.loans[0].p, x: m.xtra && m.xtra.sum }; });
-    assert.equal(mg.v, 15); assert.ok(Math.abs(mg.r - 0.1) < 1e-9); assert.ok(Math.abs(mg.p - 1e6) < 1); assert.equal(mg.x, 0);
+    assert.equal(mg.v, 16); assert.ok(Math.abs(mg.r - 0.1) < 1e-9); assert.ok(Math.abs(mg.p - 1e6) < 1); assert.equal(mg.x, 0);
     // O1: rehber düğmesi hata vermez
     await fresh();
     await page.evaluate(() => { G.newGame(3); G.setSpeed(0); });
@@ -1635,7 +1635,7 @@ async function run() {
     assert.ok(await page.isVisible('#chartTip'), 'grafik ipucu görünmeli'); assert.match(await page.textContent('#chartTip'), /Gün \d+/);
     // eski kayıt: hist2 son 120 günden kurulur
     const m = await page.evaluate(() => { const o = JSON.parse(JSON.stringify(G.st)); o.v = 14; delete o.hist2; const r = G.migrate(o); return { v: r.v, n: r.hist2.length }; });
-    assert.equal(m.v, 15); assert.ok(m.n >= 4);
+    assert.equal(m.v, 16); assert.ok(m.n >= 4);
     // kredi düğmesi ikinci dokunuşta çekilir
     await page.click('[data-tab="finance"]'); await page.click('[data-a="fintab"][data-t="bank"]');
     const n0 = await page.evaluate(() => G.st.loans.length);
@@ -1646,6 +1646,45 @@ async function run() {
     // holding açık kayıt yüklenince ana ekran terminal
     await page.evaluate(() => G.save()); await page.goto(FILE + '?mute&nocards'); await page.click('#btnContinue');
     assert.equal(await page.getAttribute('#tabs .on', 'data-tab'), 'report');
+  });
+
+  await test('v19 ekonomi: petrol ve kur maliyete, enflasyon fiyata, PPK faize, değişken kredi, vergi borcu, teşvik, gelir vergisi', async () => {
+    await fresh();
+    const r = await page.evaluate(() => { const st = G.createState(19); st.cash = 50e6; st.rankIdx = 3; G.act(st, 'enter', 'market'); G.act(st, 'enter', 'galeri');
+      const u0 = { m: G.unitCost(st, 'market'), g: G.unitCost(st, 'galeri') }, p0 = G.basePrice(st, 'market');
+      st.econ.lo = Math.log(1.5); // petrol %50 pahalı: market (lojistik payı yüksek) galeriden fazla etkilenir
+      const oil = { m: G.unitCost(st, 'market') / u0.m - 1, g: G.unitCost(st, 'galeri') / u0.g - 1, p: G.basePrice(st, 'market') / p0 - 1 };
+      st.econ.lo = 0; st.econ.lfx = Math.log(1.3); // kur %30: galeri (ithal) marketten fazla etkilenir
+      const fx = { m: G.unitCost(st, 'market') / u0.m - 1, g: G.unitCost(st, 'galeri') / u0.g - 1 }; st.econ.lfx = 0;
+      // enflasyon yükselince PPK faizi artırır, kredi faizi ve değişken kredi taksiti büyür
+      const L0 = G.loanRate(st, 1); G.act(st, 'loan', 1e6, 1, true); const lv = st.loans[0], d0 = lv.daily;
+      st.econ.inf = 0.3; st.econ.nextMpk = st.day + 1; const r0 = st.econ.rate; G.simDay(st);
+      const pr0 = G.loanRate(st, 1);
+      // vergi borcu: kasa yetmezse borç, gecikme zammı, şirket değerinden düşer
+      const t = G.createState(20); G.act(t, 'enter', 'bufe'); t.taxAcc = 5e6; t.cash = 1e5; t.day = 29; const cv0 = G.companyValue(t); G.simDay(t);
+      // teşvik: aynı kârın teknoloji payı vergiyi düşürür
+      const a = G.createState(21), b = G.createState(21); a.taxAcc = b.taxAcc = 10e6; a.cash = b.cash = 50e6; b.taxIncAcc = 10e6; a.day = b.day = 29; G.simDay(a); G.simDay(b);
+      // gelir vergisi
+      const s = G.createState(22); G.act(s, 'enter', 'bufe'); s.board.salary = 300e3; s.cash = 1e6; const pw0 = s.personalWealth; G.simDay(s);
+      return { oil, fx, r0, r1: st.econ.rate, L0, pr0, d0, d1: lv.daily, v: lv.v, debt: t.taxDebt, cvDrop: cv0 - G.companyValue(t), taxA: a.taxPaid, taxB: b.taxPaid,
+        net: s.personalWealth - pw0, gross: 300e3 / 30, itax: s.incomeTaxPaid, dem: G.econDemand(st) > 0 };
+    });
+    assert.ok(r.oil.m > r.oil.g && r.oil.m > 0.04, 'petrol: market maliyeti daha çok artar ' + JSON.stringify(r.oil));
+    assert.ok(r.oil.p > 0 && r.oil.p < r.oil.m, 'maliyet artışının bir kısmı fiyata yansır');
+    assert.ok(r.fx.g > r.fx.m && r.fx.g > 0.15, 'kur: ithal girdili galeri daha çok etkilenir');
+    assert.ok(r.r1 > r.r0, 'enflasyon yükselince PPK faizi artırır'); assert.ok(r.pr0 > r.L0, 'kredi faizi politika faizini izler');
+    assert.equal(r.v, true); assert.ok(r.d1 > r.d0, 'değişken kredinin taksiti PPK sonrası artar');
+    assert.ok(r.debt > 0, 'kasa yetmeyen vergi borca yazılır'); assert.ok(r.cvDrop > 0);
+    assert.ok(r.taxB < r.taxA * 0.75, 'teknoloji/enerji teşviki vergiyi düşürür');
+    assert.ok(r.itax > 0 && Math.abs(r.net + r.itax - r.gross) < 1, 'maaştan gelir vergisi kesilir');
+    // Panel'de ekonomi kartı
+    await page.evaluate(() => { G.newGame(19); G.setSpeed(0); G.st.unlockedTabs.holding = true; G.days(20); });
+    await page.click('[data-tab="report"]');
+    const txt = await page.textContent('#panel');
+    for (const k of ['Ekonomi', 'Politika faizi', 'Yıllık enflasyon', 'Dolar/TL', 'Brent petrol', 'Alım gücü']) assert.ok(txt.includes(k), k);
+    // eski kayıt: ekonomi varsayılanla gelir
+    const m = await page.evaluate(() => { const o = JSON.parse(JSON.stringify(G.st)); o.v = 15; delete o.econ; delete o.taxDebt; const x = G.migrate(o); return { v: x.v, e: typeof x.econ.inf, td: x.taxDebt }; });
+    assert.deepEqual(m, { v: 16, e: 'number', td: 0 });
   });
 
   await test('10x hız: geç oyunda (40+ şube, C-Level, emirler) gün hesabı hızlı', async () => {
