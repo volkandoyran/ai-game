@@ -375,7 +375,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { G.setSpeed(0); G.days(60); const st = G.st;
       return { pw: st.personalWealth, cs: st.cSuite, pol: st.autoPolicies.crisis, rd: st.restructuringDays, v: st.v, day: st.day, hearts: st.hearts, max: st.maxHearts, rank: st.rankIdx, syn: st.synergy, nan: /NaN|Infinity/.test(JSON.stringify(st)), branches: st.branches.length, loans: Array.isArray(st.loans), pause: st.settings.pauseOnCard }; });
-    assert.equal(r.v, 13); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
+    assert.equal(r.v, 14); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
     assert.equal(r.pw, 0); assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.equal(r.pol, 'manual'); assert.equal(r.rd, 0);
     assert.ok(r.syn.includes('sokak')); assert.ok(!r.nan); assert.ok(r.branches >= 2); assert.ok(r.loans); assert.equal(r.pause, true);
     await page.evaluate(() => localStorage.clear());
@@ -762,7 +762,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); const c = st.cash; G.days(5);
       return { v: st.v, c, pw: st.personalWealth, pol: st.autoPolicies.crisis, cs: st.cSuite, mp: st.megaProjects, rd: st.restructuringDays, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day }; });
-    assert.equal(r.v, 13); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
+    assert.equal(r.v, 14); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
     assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.deepEqual(r.mp, {}); assert.equal(r.rd, 0); assert.ok(!r.nan); assert.equal(r.day, 95);
     await page.click('[data-tab="holding"]');
     assert.ok(await page.isVisible('text=Yönetim Kurulu'));
@@ -972,7 +972,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); G.days(20);
       return { v: st.v, u: st.unlockedTabs, reg: st.branches.map(b => b.reg), ex: st.regions.expand, ten: Array.isArray(st.activeTenders), td: Array.isArray(st.turnaroundDeals), nego: st.nego, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day, tenders: st.activeTenders.length }; });
-    assert.equal(r.v, 13); assert.deepEqual(r.u, { finance: true, holding: true }); assert.ok(r.reg.every(x => x === 'mahalle'));
+    assert.equal(r.v, 14); assert.deepEqual(r.u, { finance: true, holding: true }); assert.ok(r.reg.every(x => x === 'mahalle'));
     assert.equal(r.ex, 'mahalle'); assert.ok(r.ten && r.td); assert.equal(r.nego, null); assert.ok(!r.nan); assert.equal(r.day, 140);
     assert.ok(r.tenders >= 3, 'eski kayıtta da ihaleler açılır');
     await page.click('[data-tab="holding"]');
@@ -1234,7 +1234,7 @@ async function run() {
     assert.equal(r.f1, r.f2, 'yeniden oturmak yeni taban üretmez');
     assert.ok(r.late > r.early, 'aciliyet: ' + r.early + ' → ' + r.late);
     assert.ok(r.pA > r.pI, 'inatçının sabrı daha hızlı biter');
-    assert.deepEqual(r.mig, [13, 'object', true, 'dengeli']);
+    assert.deepEqual(r.mig, [14, 'object', true, 'dengeli']);
   });
 
   await test('v7 finans: kişisel servet kredi limitini büyütmez; devralınan borç limite tabi ve faizli; tedarikçi vadesi kârlı şubeyi stoksuz bırakmaz', async () => {
@@ -1503,7 +1503,7 @@ async function run() {
     assert.deepEqual(r.phases, ['panic', 'rec', 'recov', null]); assert.ok(r.next); assert.equal(r.survived, 1);
     assert.ok(r.ach.includes('first') && r.ach.includes('crisis') && r.ach.includes('absorb'), r.ach.join(',')); assert.ok(r.rep && r.once && r.vis);
     assert.equal(r.ranks, 7); assert.equal(r.board, 4);
-    assert.deepEqual(r.mig, [13, 3, null, 'object']);
+    assert.deepEqual(r.mig, [14, 3, null, 'object']);
   });
 
   await test('v15 servet ayrımı: kişisel mülk ve konut kredisi şirket kredisini değiştirmez; servet tablosu tutarlı; haciz yalnızca kişiseli etkiler', async () => {
@@ -1541,7 +1541,7 @@ async function run() {
     assert.ok(r.sheet && r.nw, 'servet tablosu toplamları tutarlı');
     assert.ok(r.paid && r.cashSame); assert.ok(r.fore && r.cashSame2, 'haciz yalnızca kişisel mülkü etkiler');
     assert.equal(r.sell, true); assert.ok(r.sellUp);
-    assert.deepEqual(r.mig, [13, true, 0]);
+    assert.deepEqual(r.mig, [14, true, 0]);
   });
 
   await test('v16 arayüz: Holding 5 konuya ayrıldı, sektör listesi sade, sektör ayarları 3+ şubede katlanır', async () => {
@@ -1570,6 +1570,48 @@ async function run() {
     await page.click('[data-a="back"]');
     await page.click('[data-open="kafe"]', { position: { x: 30, y: 20 } });
     assert.equal(await page.locator('[data-a="seccfg"]').count(), 0); assert.ok(await page.locator('[data-a="setMode"]:visible').count() >= 4);
+  });
+
+  await test('v17 hata düzeltmeleri: çevrimdışı kazanç bir kez, tek seferlik kalemler ve kredi faizi kârda, rehber düğmesi', async () => {
+    // K1: brifing açıkken sayfa yenilenirse çevrimdışı günler ikinci kez sayılmaz
+    await fresh();
+    await page.evaluate(() => { G.newGame(21); const st = G.st; st.tut.off = st.tut.done = true; G.act(st, 'enter', 'bufe'); G.act(st, 'toggle', st.branches[0].id, 'autoPrice'); G.days(30); G.setSpeed(0); G.save(); });
+    await page.goto(FILE + '?mute&nocards');
+    await page.evaluate(() => { const raw = JSON.parse(localStorage.getItem('holding-save-v1')); raw.lastSeen = Date.now() - 3 * 3600e3; localStorage.setItem('holding-save-v1', JSON.stringify(raw)); });
+    await page.reload(); await page.click('#btnContinue');
+    assert.ok(await page.isVisible('#offlineModal'));
+    const d1 = await page.evaluate(() => G.st.day);
+    assert.equal(d1, 60, '3 saat = 30 gün');
+    await page.reload(); await page.click('#btnContinue');
+    assert.equal(await page.evaluate(() => G.st.day), d1, 'yenileme sonrası çevrimdışı süre tekrar işlenmemeli');
+    // O2: olay günlüğü doluyken de brifing yeni olayları bulur
+    const ev = await page.evaluate(() => { const st = G.createState(5); st.settings.autoDecide = true; G.act(st, 'enter', 'bufe'); G.act(st, 'toggle', st.branches[0].id, 'autoPrice');
+      for (let i = 0; i < 70; i++) st.log.push({ day: 0, text: 'eski', kind: 'good' }); st.log.length = 60;
+      st.nextEvent = st.day + 2; const s = G.simulateOffline(st, 3 * 3600e3); return { n: s.events.length, old: s.events.includes('eski') }; });
+    assert.ok(ev.n > 0, 'dolu günlükte yeni olay görünmeli'); assert.equal(ev.old, false);
+    // Y1: kart ödemesi o günün kârına yazılır
+    const y1 = await page.evaluate(() => { const st = G.createState(9); G.act(st, 'enter', 'bufe'); G.simDay(st); G.spawnCard(st, 'antitrust', ['bufe']);
+      const card = G.CARDS.find(c => c.id === st.pending.id); const i = card.opts.findIndex(o => o.fx && o.fx.cash < 0);
+      const c0 = st.cash; G.act(st, 'decide', i); const paid = c0 - st.cash; const r = G.simDay(st); return { paid, x: r.xtra, h: st.hist[st.hist.length - 1].x }; });
+    assert.ok(y1.paid > 0, 'kart nakit ödemesi'); assert.ok(Math.abs(y1.x + y1.paid) < 1, 'kart ödemesi gün kârına gider olarak yazılmalı: ' + JSON.stringify(y1)); assert.equal(y1.h, y1.x);
+    // Y2: kredi faizi peşin borç değil, ödendikçe gider; erken kapatma anapara + %1
+    const y2 = await page.evaluate(() => { const st = G.createState(11); st.cash = 50e6; st.rankIdx = 3; G.act(st, 'enter', 'bufe');
+      const cv0 = G.companyValue(st); G.act(st, 'loan', 10e6, 1); const cv1 = G.companyValue(st); const l = st.loans[0];
+      let int = 0; for (let i = 0; i < 10; i++) int += G.simDay(st).loanInt;
+      const prin = l.p, c0 = st.cash; const ok = G.act(st, 'repay', l.id); return { dcv: cv1 - cv0, int, daily: l.daily, prin, pay: c0 - st.cash, ok, left: st.loans.length }; });
+    assert.ok(Math.abs(y2.dcv) < 1, 'kredi çekmek şirket değerini düşürmemeli: ' + y2.dcv);
+    assert.ok(y2.int > 0 && y2.int < y2.daily * 10, 'taksitin yalnız faiz kısmı gider');
+    assert.equal(y2.ok, true); assert.equal(y2.left, 0); assert.ok(Math.abs(y2.pay - Math.round(y2.prin * 1.01)) <= 1, 'erken kapatma = anapara + %1');
+    // eski kayıt: v13 kredisi anapara ve oranla taşınır, şirket değeri peşin faizi artık saymaz
+    const mg = await page.evaluate(() => { const st = G.createState(12); const o = JSON.parse(JSON.stringify(st)); o.v = 13; delete o.xtra;
+      o.loans = [{ id: 1, amount: 1e6, left: 1.1e6, daily: 1.1e6 / 100, days: 100, missed: 0, day: 0 }]; const m = G.migrate(o);
+      return { v: m.v, r: m.loans[0].r, p: m.loans[0].p, x: m.xtra && m.xtra.sum }; });
+    assert.equal(mg.v, 14); assert.ok(Math.abs(mg.r - 0.1) < 1e-9); assert.ok(Math.abs(mg.p - 1e6) < 1); assert.equal(mg.x, 0);
+    // O1: rehber düğmesi hata vermez
+    await fresh();
+    await page.evaluate(() => { G.newGame(3); G.setSpeed(0); });
+    await page.click('[data-tab="settings"]'); await page.click('[data-a="tutToggle"]');
+    assert.equal(await page.locator('.toast', { hasText: 'Bilinmeyen' }).count(), 0, 'rehber düğmesi bilinmeyen eylem uyarısı vermemeli');
   });
 
   await test('10x hız: geç oyunda (40+ şube, C-Level, emirler) gün hesabı hızlı', async () => {
