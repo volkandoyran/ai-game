@@ -382,20 +382,43 @@ const SECTORS = [
   { id: 'tekno',    name: 'Teknoloji',  icon: '💻', unit: 'abonelik',     color: '#4dd0e1', C: 120e6, P: 500,   U: 60,    E: 1.3 },
   { id: 'enerji',   name: 'Enerji',     icon: '⚡', unit: 'MWh',          color: '#fff176', C: 300e6, P: 4000,  U: 2200,  E: 1.7 },
 ];
-// Türetilmiş değerler: her sektör aynı formülle ölçeklenir, farkı fiyat/maliyet oranı ve talep esnekliği yaratır.
+// v8: sektör ekonomik profilleri. Her sektör aynı iskelet formülle ölçeklenir ama hacim, personel yoğunluğu, kira,
+// büyüme, risk, bozulma ve açılış rampası sektöre özeldir; böylece her sektörde aynı strateji işlemez.
+//  gm: brüt kâr hacmi · wc: personel maliyeti · rr: kira · G: seviye başına büyüme üssü · vol: günlük talep oynaklığı
+//  spoil: günlük stok bozulması (taze ürün) · ramp: yeni şubenin tam talebe ulaşma süresi (gün)
+const SECTOR_PROFILE = {
+  bufe:     { gm: 1.25, wc: 0.7, rr: 0.8, G: 0.8,  vol: 0.04, spoil: 0.02,  ramp: 3,  tag: 'Hızlı nakit · düşük risk · sınırlı büyüme' },
+  kafe:     { gm: 1.3,  wc: 1.1, rr: 1.2, G: 0.95, vol: 0.08, spoil: 0.03,  ramp: 7,  tag: 'Sadık müşteri · personel yoğun · taze ürün' },
+  market:   { gm: 0.8,  wc: 0.9, rr: 1.0, G: 1.0,  vol: 0.03, spoil: 0.015, ramp: 10, tag: 'İnce marj · yüksek hacim · çok istikrarlı' },
+  restoran: { gm: 1.35, wc: 1.4, rr: 1.2, G: 1.0,  vol: 0.1,  spoil: 0.04,  ramp: 10, tag: 'Yüksek marj · kalabalık kadro · çabuk bozulan stok' },
+  butik:    { gm: 1.05, wc: 0.8, rr: 1.5, G: 1.05, vol: 0.15, spoil: 0,     ramp: 14, tag: 'Moda riski · pahalı cadde kirası · stok bozulmaz' },
+  galeri:   { gm: 0.42, wc: 0.7, rr: 1.0, G: 1.0,  vol: 0.25, spoil: 0,     ramp: 14, tag: 'Az ama büyük satış · çok dalgalı ciro' },
+  lojistik: { gm: 1.05, wc: 1.3, rr: 0.7, G: 1.05, vol: 0.05, spoil: 0,     ramp: 20, tag: 'Sözleşmeli istikrar · personel yoğun' },
+  tekno:    { gm: 0.95, wc: 1.2, rr: 0.5, G: 1.3,  vol: 0.12, spoil: 0,     ramp: 45, tag: 'Yavaş açılış · seviyeyle katlanan büyüme' },
+  enerji:   { gm: 0.5,  wc: 0.5, rr: 0.5, G: 1.0,  vol: 0.02, spoil: 0,     ramp: 60, tag: 'Uzun geri dönüş · neredeyse risksiz nakit' },
+};
 for (const s of SECTORS) {
-  s.D  = s.C / 25 / (s.P - s.U);   // 1. seviye şubenin taban fiyattaki günlük talebi
+  const pf = SECTOR_PROFILE[s.id];
+  Object.assign(s, { G: pf.G, vol: pf.vol, spoil: pf.spoil, ramp: pf.ramp, tag: pf.tag });
+  s.D  = s.C / 25 * pf.gm / (s.P - s.U); // 1. seviye şubenin taban fiyattaki günlük talebi
   s.K  = s.D / 2;                  // bir satış ekibinin günlük kapasitesi
-  s.Wc = s.C / 200;                // satış ekibi günlük maaşı
+  s.Wc = s.C / 200 * pf.wc;        // satış ekibi günlük maaşı
   s.Wd = s.Wc * 0.8;               // stok sorumlusu
   s.Wm = s.Wc * 1.8;               // şube müdürü
-  s.R  = s.C / 300;                // günlük kira
+  s.R  = s.C / 300 * pf.rr;        // günlük kira
   s.Wdir = s.C / 120;              // sektör direktörü
 }
+// v8: RNG akışını bozmadan deterministik günlük gürültü (tohum, gün, anahtar) → [-1, 1]
+function hashNoise(seed, day, key) {
+  let h = (seed | 0) ^ Math.imul(day | 0, 0x9E3779B1) ^ Math.imul(key | 0, 0x85EBCA77);
+  h = Math.imul(h ^ (h >>> 16), 0x7FEB352D); h = Math.imul(h ^ (h >>> 15), 0x846CA68B); h ^= h >>> 16;
+  return (h >>> 0) / 2147483647.5 - 1;
+}
+const rampMul = (st, b) => { const r = SEC[b.sec].ramp; if (!r || b.born == null) return 1; return Math.min(1, 0.5 + 0.5 * Math.max(0, st.day - b.born) / r); };
 const SEC = Object.fromEntries(SECTORS.map(s => [s.id, s]));
 
 const MAX_BRANCHES = 8, MAX_LEVEL = 5, START_CASH = 150e3, WIN_NW = 1e9, START_HEARTS = 3, DEBT_DAYS_PER_HEART = 10;
-const SAVE_VERSION = 7;
+const SAVE_VERSION = 8;
 
 // ---- kariyer merdiveni: her rütbe yeni sektörlerin ve özelliklerin kilidini açar ----
 const RANKS = [[0, 'Mahalle Esnafı'], [500e3, 'Semt Tüccarı'], [5e6, 'Zincir Patronu'], [50e6, 'Sanayici'], [1e9, 'Holding Başkanı']];
@@ -613,15 +636,16 @@ const STK = Object.fromEntries(STOCKS.map(s => [s.id, s]));
 const STOCK_FEE = 0.0025, DIV_PERIOD = 30;
 
 // ---- gayrimenkul: günlük kira getirisi, değeri yavaşça artar ----
+// v8: brüt kira getirisi (yield), günlük kiracı kaybı olasılığı (loss), yeni kiracı bulma süresi (relet, gün), bakım oranı (maint)
 const PROPS = [
-  { id: 'dukkan', icon: '🏪', name: 'Cadde Dükkanı', price: 1.2e6, yield: 0.0035, rank: 0 },
-  { id: 'plaza', icon: '🏢', name: 'Plaza Katı', price: 9e6, yield: 0.0033, rank: 1 },
-  { id: 'rezidans', icon: '🏘️', name: 'Rezidans Bloğu', price: 35e6, yield: 0.0032, rank: 2 },
-  { id: 'lojmerkez', icon: '🏭', name: 'Lojistik Merkezi', price: 90e6, yield: 0.0034, rank: 2 },
-  { id: 'avm', icon: '🏬', name: 'Alışveriş Merkezi (AVM)', price: 300e6, yield: 0.0031, rank: 3 },
+  { id: 'dukkan', icon: '🏪', name: 'Cadde Dükkanı', price: 1.2e6, yield: 0.0038, loss: 0.006, relet: 12, maint: 0.0003, rank: 0 },
+  { id: 'plaza', icon: '🏢', name: 'Plaza Katı', price: 9e6, yield: 0.0036, loss: 0.004, relet: 20, maint: 0.00025, rank: 1 },
+  { id: 'rezidans', icon: '🏘️', name: 'Rezidans Bloğu', price: 35e6, yield: 0.0033, loss: 0.002, relet: 10, maint: 0.0002, rank: 2 },
+  { id: 'lojmerkez', icon: '🏭', name: 'Lojistik Merkezi', price: 90e6, yield: 0.0037, loss: 0.003, relet: 30, maint: 0.0002, rank: 2 },
+  { id: 'avm', icon: '🏬', name: 'Alışveriş Merkezi (AVM)', price: 300e6, yield: 0.0036, loss: 0.0025, relet: 25, maint: 0.0004, rank: 3 },
 ];
 const PROP = Object.fromEntries(PROPS.map(p => [p.id, p]));
-const PROP_MAX = 5, PROP_APPREC = 0.0003, PROP_SELL = 0.92;
+const PROP_MAX = 5, PROP_APPREC = 0.0003, PROP_SELL = 0.92, PROP_TAX = 0.00008; // emlak vergisi ≈ yıllık %3
 
 // ---- Başkanlık Koleksiyonu: lüks varlıklar (kalıcı itibar, unvan, prestij çarpanı) ----
 const LUX = [
@@ -900,7 +924,7 @@ function migrate(s) {
   if (!s.negoMem || typeof s.negoMem !== 'object') s.negoMem = {};
   if (!Array.isArray(s.negoWalks)) s.negoWalks = [];
   if (s.nego) { if (!SELLERS[s.nego.seller]) s.nego.seller = 'dengeli'; if (typeof s.nego.pm !== 'number') s.nego.pm = 1; }
-  s.props = s.props.filter(x => PROP[x.type]); s.lux = s.lux.filter(x => LUXM[x.id]);
+  s.props = s.props.filter(x => PROP[x.type]); for (const x of s.props) { if (!REG[x.reg]) x.reg = 'mahalle'; if (!(x.vacant >= 0)) x.vacant = 0; } // v8 s.lux = s.lux.filter(x => LUXM[x.id]);
   for (const id in s.port) if (!STK[id]) delete s.port[id];
   refreshSynergy(s, true);
   s.v = SAVE_VERSION;
@@ -932,12 +956,40 @@ const megaDemand = (st, sec) => (megaDone(st, 'teknokent') ? (sec === 'tekno' ? 
 const maxCashiers = (b) => 2 + 2 * b.lvl;
 const rentOf = (st, b) => SEC[b.sec].R * (1 + 0.4 * (b.lvl - 1)) * modMul(st, b.sec, 'rent') * (megaDone(st, 'enerjiag') ? 0.92 : 1) * regOf(b).cm * ((regRule(b.reg) && regRule(b.reg).rent) || 1);
 const leaderMul = (st, b) => (st.regions.leaders && st.regions.leaders[b.reg]) ? LEADER_BONUS : 1;
-const propRent = (st, x) => x.v * PROP[x.type].yield * (megaDone(st, 'banka') ? 1.2 : 1);
+// v8: gayrimenkul. Kira bölgeye göre değişir; boş mülk kira getirmez ama bakım ve emlak vergisi sürer.
+// Durgunlukta ve ayı piyasasında kiracı kaybı artar, değer düşer; satış fiyatı piyasaya ve doluluğa bağlıdır.
+const propRegMul = (x) => { const R = REG[x.reg] || REG.mahalle; return 0.85 + 0.25 * R.cm; };
+const propRent = (st, x) => (x.vacant > 0 ? 0 : x.v * PROP[x.type].yield * propRegMul(x) * (megaDone(st, 'banka') ? 1.2 : 1)); // brüt kira
+const propCost = (st, x) => x.v * (PROP[x.type].maint + PROP_TAX);
+const propNet = (st, x) => propRent(st, x) - propCost(st, x);
+function marketHeat(st) {
+  if (!st.mkt || !st.mkt.p) return 0;
+  let s = 0, c = 0; for (const id in st.mkt.p) { s += st.mkt.p[id] / Math.max(1e-9, st.mkt.f[id]); c++; }
+  return c ? Math.max(-0.3, Math.min(0.3, s / c - 1)) : 0;
+}
+const recession = (st) => st.mods.some(m => !m.secs && m.demand && m.demand < 1);
+const propSellMul = (st, x) => Math.max(0.75, Math.min(0.95, PROP_SELL + marketHeat(st) * 0.2 - (recession(st) ? 0.05 : 0) - (x.vacant > 0 ? 0.08 : 0)));
+function propTick(st) { // günlük: kira, giderler, kiracı kaybı, değer değişimi. Net nakit akışını döndürür.
+  const heat = marketHeat(st), rec = recession(st);
+  let net = 0;
+  for (const x of st.props) {
+    const P = PROP[x.type];
+    if (x.vacant > 0) { x.vacant--; if (!x.vacant) log(st, P.icon + ' ' + P.name + ' için yeni kiracı bulundu.', 'good'); }
+    else if ((hashNoise(st.seed, st.day, 7919 + x.id) + 1) / 2 < P.loss * (rec ? 2.5 : 1) * (heat < -0.1 ? 1.5 : 1)) {
+      x.vacant = P.relet + (rec ? 10 : 0);
+      log(st, '🏚️ ' + P.icon + ' ' + P.name + ' kiracısı çıktı. ~' + x.vacant + ' gün boş kalacak; bakım ve vergi sürüyor.', 'bad');
+    }
+    net += propNet(st, x);
+    const ap = (PROP_APPREC + heat * 0.001) * (1 + 0.15 * ((REG[x.reg] || REG.mahalle).tier || 0)) - (rec ? 0.0006 : 0);
+    x.v *= 1 + ap;
+  }
+  return net;
+}
 const capacity = (b) => b.cashiers * SEC[b.sec].K * (b.capMul || 1); // capMul: sektör uzmanlaşması
 function demandAt(st, b, price) {
   const s = SEC[b.sec];
   const camp = st.sectors[b.sec].campaign > 0 ? 1.35 : 1;
-  return s.D * lvlMul(b.lvl) * b.pop * camp * modMul(st, b.sec, 'demand') * repMul(st) * (1 + 0.05 * pk(st, 'demand')) * rivalPressure(st, b.sec) * megaDemand(st, b.sec) * regOf(b).dm
+  return s.D * Math.pow(lvlMul(b.lvl), s.G) * rampMul(st, b) * b.pop * camp * modMul(st, b.sec, 'demand') * repMul(st) * (1 + 0.05 * pk(st, 'demand')) * rivalPressure(st, b.sec) * megaDemand(st, b.sec) * regOf(b).dm
     * regDemand(st, b, price) * Math.pow(refPrice(st, b.sec) / price, s.E);
 }
 // v6: bölge kuralının talebe etkisi (sektör bonusu, kalite duyarlılığı, fiyat savaşı)
@@ -1244,7 +1296,7 @@ function newBranch(st, sec, cost, reg) {
     price: basePrice(st, sec), stock: s.D * 4, invested: cost,
     autoStock: st.settings.autoStock, autoPrice: st.settings.autoPrice, autoStaff: st.settings.autoStaff,
     avgSales: s.D * 0.5, avgProfit: 0,
-    last: { demand: 0, sold: 0, rev: 0, profit: 0, stockout: false, restocked: 0 },
+    last: { demand: 0, sold: 0, rev: 0, profit: 0, stockout: false, restocked: 0 }, born: st.day,
   };
   const sp = specOf(st, sec); if (sp) b.capMul = sp.cap;
   st.branches.push(b);
@@ -1290,14 +1342,15 @@ function simDay(st) {
   for (const b of st.branches) {
     const s = SEC[b.sec];
     const u = branchUnit(st, b);
-    const d = demandAt(st, b, b.price);
+    const d = demandAt(st, b, b.price) * (1 + s.vol * hashNoise(st.seed, st.day, b.id)); // v8: sektöre özgü günlük dalgalanma
     const cap = capacity(b);
     const sold = Math.min(d, cap, b.stock);
     const rev = sold * b.price * leaderMul(st, b); // Pazar Lideri bölgelerde ciro +%15
     b.stock -= sold;
     const wages = wagesOf(st, b), rent = rentOf(st, b);
     st.cash += rev - wages - rent;
-    const profit = rev - sold * u - wages - rent;
+    const waste = b.stock * s.spoil; b.stock -= waste; // v8: taze ürün bozulur; fazla stok tutmak maliyetlidir
+    const profit = rev - sold * u - waste * u - wages - rent;
     dayProfit += profit;
     b.avgSales = b.avgSales * 0.7 + Math.min(d, cap) * 0.3;
     b.avgProfit = (b.avgProfit == null ? profit : b.avgProfit * 0.85 + profit * 0.15); // ~2 haftalık ortalama
@@ -1388,7 +1441,7 @@ function simDay(st) {
   // borsa ve gayrimenkul
   report.dividends = marketTick(st);
   let rent = 0;
-  for (const x of st.props) { const r = propRent(st, x); rent += r; x.v *= 1 + PROP_APPREC; }
+  rent = propTick(st); // v8: net kira (bakım, emlak vergisi, boş mülk dahil)
   st.cash += rent + report.dividends; dayProfit += rent + report.dividends; report.rent = rent;
 
   // mega projelerin inşaatı
@@ -1600,7 +1653,7 @@ function offlineSummary(st, ms) {
     const bp = (b.avgProfit != null ? b.avgProfit : b.last.profit) * (b.autoStock ? 1 : 0.3); // tek günlük dalgalanma yerine ortalama kâr
     n++; profit += bp; bySec[b.sec] = (bySec[b.sec] || 0) + bp;
   }
-  for (const x of st.props) rent += propRent(st, x);
+  for (const x of st.props) rent += propNet(st, x);
   profit = Math.max(0, profit) * days; rent *= days;
   for (const k in bySec) bySec[k] = Math.max(0, bySec[k]) * days;
   return { ms, days, branches: n, total: st.branches.length, profit, rent, sum: profit + rent, bySec };
@@ -1843,14 +1896,16 @@ const ACTIONS = {
     if (curRank(st) < P.rank) return P.name + ' ' + RANKS[P.rank][1] + ' rütbesinde açılır.';
     if (st.props.filter(x => x.type === type).length >= PROP_MAX) return 'Bu türden en fazla ' + PROP_MAX + ' mülk alabilirsin.';
     const c = price || propPrice(st, type); if (st.cash < c) return 'Yeterli nakit yok.';
-    st.cash -= c; st.props.push({ id: st.loanSeq++, type, v: c, paid: c, day: st.day });
-    log(st, P.icon + ' ' + P.name + ' satın alındı. Günlük kira ' + money(c * P.yield) + '.', 'deal');
+    const x = { id: st.loanSeq++, type, v: c, paid: c, day: st.day, reg: st.regions.expand || 'mahalle', vacant: 0 };
+    st.cash -= c; st.props.push(x);
+    log(st, P.icon + ' ' + P.name + ' satın alındı (' + (REG[x.reg] || REG.mahalle).name + '). Günlük net kira ' + money(propNet(st, x)) + '.', 'deal');
     return true;
   },
   sellProp(st, id) {
     const x = st.props.find(p => p.id === id); if (!x) return 'Mülk yok.';
-    st.cash += x.v * PROP_SELL; st.props = st.props.filter(p => p !== x);
-    log(st, PROP[x.type].icon + ' ' + PROP[x.type].name + ' satıldı: ' + money(x.v * PROP_SELL), '');
+    const got = x.v * propSellMul(st, x);
+    st.cash += got; st.props = st.props.filter(p => p !== x);
+    log(st, PROP[x.type].icon + ' ' + PROP[x.type].name + ' satıldı: ' + money(got), '');
     return true;
   },
   buyLux(st, id) { // Başkanlık Koleksiyonu yalnızca Kişisel Servetle alınır
@@ -1871,7 +1926,7 @@ const ACTIONS = {
     st.sectors[r.sec].entered = true;
     for (let i = 0; i < r.n; i++) {
       const b = newBranch(st, r.sec, r.price / r.n);
-      b.lvl = r.lvl; b.pop = r.pop; b.cashiers = Math.min(maxCashiers(b), 1 + r.lvl); b.stock = SEC[r.sec].D * lvlMul(r.lvl) * 4;
+      b.born = null; b.lvl = r.lvl; b.pop = r.pop; b.cashiers = Math.min(maxCashiers(b), 1 + r.lvl); b.stock = SEC[r.sec].D * lvlMul(r.lvl) * 4;
     }
     st.rivals = st.rivals.filter(x => x !== r);
     addRep(st, 3); st.stats.deals++;
@@ -2077,7 +2132,7 @@ const ACTIONS = {
     for (let i = 0; i < d.n; i++) {
       const b = newBranch(st, d.sec, d.price / d.n);
       // batık şirket: kötü yönetim, fazla kadro, dibe vurmuş fiyat ve itibar
-      b.lvl = d.lvl; b.pop = 0.45; b.cashiers = maxCashiers(b); b.price = basePrice(st, d.sec) * 0.7; b.stock = SEC[d.sec].D * 2;
+      b.born = null; b.lvl = d.lvl; b.pop = 0.45; b.cashiers = maxCashiers(b); b.price = basePrice(st, d.sec) * 0.7; b.stock = SEC[d.sec].D * 2;
       b.autoStock = b.autoPrice = b.autoStaff = false; ids.push(b.id);
     }
     if (d.debt > 0) { const days = 90, left = turnDebtTotal(st, d); st.loans.push({ id: st.loanSeq++, amount: d.debt, left, daily: left / days, days, missed: 0, day: st.day, inherited: true }); }
@@ -2739,7 +2794,7 @@ function renderSectors() {
       const can = !locked && st.cash >= s.C;
       h += `<div class="card"><div class="row">
         <div class="sec-icon" style="background:${s.color}22;${locked ? 'filter:grayscale(1);opacity:.6' : ''}">${s.icon}</div>
-        <div style="flex:1"><h3>${s.name}</h3><div class="sub">${locked ? '🔒 ' + RANK_INFO[SECTOR_RANK[s.id]].icon + ' ' + RANKS[SECTOR_RANK[s.id]][1] + ' rütbesinde açılır' : 'Şube başına ~' + qty(s.D) + ' ' + s.unit + '/gün talep · birim fiyat ' + money(s.P * st.priceMul)}</div></div>
+        <div style="flex:1"><h3>${s.name}</h3><div class="sub">${locked ? '🔒 ' + RANK_INFO[SECTOR_RANK[s.id]].icon + ' ' + RANKS[SECTOR_RANK[s.id]][1] + ' rütbesinde açılır' : 'Şube başına ~' + qty(s.D) + ' ' + s.unit + '/gün talep · birim fiyat ' + money(s.P * st.priceMul)}</div><div class="sub" style="color:var(--gold)">${esc(s.tag)}</div></div>
         <button class="btn ${can ? 'gold' : ''}" data-a="enter" data-sec="${s.id}" ${can ? '' : 'disabled'}>${locked ? '🔒' : 'Sektöre gir'}<br><span style="font-size:12px">${money(s.C)}</span></button>
       </div></div>`;
     } else {
@@ -3095,20 +3150,20 @@ function renderStocks() {
 function renderEstate() {
   const rank = curRank(st);
   let total = 0, rent = 0;
-  for (const x of st.props) { total += x.v; rent += propRent(st, x); }
+  for (const x of st.props) { total += x.v; rent += propNet(st, x); }
   const shop = PROPS.map(P => {
     const n = st.props.filter(x => x.type === P.id).length, price = propPrice(st, P.id);
     const locked = rank < P.rank;
     return `<div class="stk"><div class="row between"><span style="font-size:15px">${P.icon} <b>${esc(P.name)}</b></span><span class="sub">${n}/${PROP_MAX}</span></div>
-      <div class="sub" style="margin-top:4px">${locked ? '🔒 ' + RANKS[P.rank][1] + ' rütbesinde açılır' : 'Günlük kira ' + money(propRent(st, { v: price, type: P.id })) + ' · yıllık getiri ~%' + Math.round(propRent(st, { v: 1, type: P.id }) * 365 * 100) + ' · değeri yavaşça artar'}</div>
+      <div class="sub" style="margin-top:4px">${locked ? '🔒 ' + RANKS[P.rank][1] + ' rütbesinde açılır' : (() => { const t = { v: price, type: P.id, reg: st.regions.expand || 'mahalle', vacant: 0 }; return (REG[t.reg] || REG.mahalle).icon + ' ' + esc((REG[t.reg] || REG.mahalle).name) + ' · günlük net kira ' + money(propNet(st, t)) + ' · net yıllık ~%' + Math.round(propNet(st, t) / price * 365 * 100) + ' · kiracı kaybı riski ' + (P.loss >= 0.005 ? 'yüksek' : P.loss >= 0.003 ? 'orta' : 'düşük'); })()}</div>
       <div class="buyRow"><button class="btn ${!locked && n < PROP_MAX && st.cash >= price ? 'gold' : ''}" data-a="buyProp" data-k="${P.id}" ${locked || n >= PROP_MAX || st.cash < price ? 'disabled' : ''}>Satın al · ${money(price)}</button>
       ${negoBtn('prop', P.id, locked || n >= PROP_MAX || st.cash < price * (1 - NEGO_FLOOR_MAX))}</div></div>`;
   }).join('');
-  const owned = st.props.map(x => { const P = PROP[x.type]; return `<tr><td>${P.icon} ${esc(P.name)}</td><td>${money(x.v)}</td><td class="pos">${money(propRent(st, x))}</td><td><button class="btn small" data-a="sellProp" data-id="${x.id}">Sat</button></td></tr>`; }).join('');
+  const owned = st.props.map(x => { const P = PROP[x.type]; return `<tr><td>${P.icon} ${esc(P.name)}</td><td>${money(x.v)}</td><td class="${propNet(st, x) >= 0 ? 'pos' : 'neg'}">${money(propNet(st, x))}${x.vacant > 0 ? ' <span class="sub">(boş · ' + x.vacant + ' g)</span>' : ''}</td><td><button class="btn small" data-a="sellProp" data-id="${x.id}" title="Satış: ${money(x.v * propSellMul(st, x))}">Sat · ${money(x.v * propSellMul(st, x))}</button></td></tr>`; }).join('');
   return `<div class="card"><h3>🏢 Gayrimenkul & Kira Geliri</h3>
     <div class="kv" style="margin-top:6px"><span>Portföy değeri</span><span>${money(total)}</span></div>
     <div class="kv"><span>Günlük net kira</span><span class="pos">${money(rent)}</span></div>
-    <p class="sub" style="margin:6px 0 0">Mülkler her gün kira getirir, değerleri yavaşça artar ve net değerine eklenir. Satışta değerin %${PROP_SELL * 100}'si alınır. Kira, sen yokken de birikir.</p>
+    <p class="sub" style="margin:6px 0 0">Mülk, aldığın andaki genişleme bölgesinde olur; pahalı bölgelerde kira ve değer artışı yüksektir. Her gün bakım ve emlak vergisi ödenir. Kiracı çıkarsa mülk bir süre boş kalır. Durgunlukta kiracı kaybı artar, değer düşer. Satış fiyatı piyasaya ve doluluğa bağlıdır (%75–95). Kira, sen yokken de birikir.</p>
     ${owned ? `<table style="margin-top:6px"><tr><th>Mülk</th><th>Değer</th><th>Kira/gün</th><th></th></tr>${owned}</table>` : ''}</div>${shop}`;
 }
 
@@ -3703,7 +3758,7 @@ window.G = {
   SECTORS, SEC, EVENTS, CARDS, SYNERGIES, PERKS, RANKS, createState, simDay, act, netWorth, demandAt, managerPlan, botRun, money,
   STOCKS, PROPS, LUX, offlineSummary, applyOffline, checkOffline, PROFILES, applyProfile, skyAt, spawnPops, portfolioValue, propsValue, rebuildTicker,
   migrate, curRank, loanLimit, visionFor, companyValue, marketShare, upgradeAllPlan, staffPlan, bracketTax, periodTax, profit30, divPool,
-  REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick, triggerEvent, directorRegion, marketTick, goalsTick, regionRulesTick, GOAL_KINDS, REG_RULES, SPECS, refPrice, capacity, SELLERS, negoSeller, creditRoom, supplierLine, turnDebtTotal,
+  REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick, triggerEvent, directorRegion, marketTick, goalsTick, regionRulesTick, GOAL_KINDS, REG_RULES, SPECS, refPrice, capacity, SELLERS, negoSeller, SECTOR_PROFILE, hashNoise, rampMul, propTick, propNet, propSellMul, marketHeat, creditRoom, supplierLine, turnDebtTotal,
   crisisPolicy, policyPick, CSUITE, MEGA, megaValue, csCost, csWage, openCost, upgradeCost, loseHeart, buyPerk, spawnCard, refreshSynergy, unitCost, rentOf, wagesOf,
   newGame: (seed) => newGame(seed),
   load: () => { const s = loadSave(); if (s) startGame(s); return !!s; },
