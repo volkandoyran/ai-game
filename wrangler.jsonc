@@ -6,5 +6,7 @@
   "compatibility_date": "2025-09-01",
   "assets": {
     "directory": "./public"
-  }
+  },
+  // PR dallarının önizleme derlemesi (npx wrangler preview) bu bloğu ister; boş olabilir.
+  "previews": {}
 }
