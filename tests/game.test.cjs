@@ -374,7 +374,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { G.setSpeed(0); G.days(60); const st = G.st;
       return { pw: st.personalWealth, cs: st.cSuite, pol: st.autoPolicies.crisis, rd: st.restructuringDays, v: st.v, day: st.day, hearts: st.hearts, max: st.maxHearts, rank: st.rankIdx, syn: st.synergy, nan: /NaN|Infinity/.test(JSON.stringify(st)), branches: st.branches.length, loans: Array.isArray(st.loans), pause: st.settings.pauseOnCard }; });
-    assert.equal(r.v, 7); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
+    assert.equal(r.v, 8); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
     assert.equal(r.pw, 0); assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.equal(r.pol, 'manual'); assert.equal(r.rd, 0);
     assert.ok(r.syn.includes('sokak')); assert.ok(!r.nan); assert.ok(r.branches >= 2); assert.ok(r.loans); assert.equal(r.pause, true);
     await page.evaluate(() => localStorage.clear());
@@ -426,15 +426,15 @@ async function run() {
       const st = G.createState(4); st.cash = 3e6;
       const locked = G.act(st, 'buyProp', 'plaza');
       const ok = G.act(st, 'buyProp', 'dukkan');
-      const c0 = st.cash, v0 = st.props[0].v;
+      const c0 = st.cash, v0 = st.props[0].v, expRent = G.propNet(st, st.props[0]);
       G.simDay(st);
       const rent = st.cash - c0;
       const nwHas = G.netWorth(st) > st.cash + st.props[0].v * 0.99;
       const sell = G.act(st, 'sellProp', st.props[0].id);
-      return { locked, ok, rent, grew: st.props.length === 0, v0, nwHas, sell, cash: st.cash };
+      return { locked, ok, rent, expRent, grew: st.props.length === 0, v0, nwHas, sell, cash: st.cash };
     });
     assert.equal(typeof r.locked, 'string'); assert.equal(r.ok, true);
-    assert.ok(Math.abs(r.rent - 1.2e6 * 0.0035) < 5, 'kira ' + r.rent);
+    assert.ok(r.expRent > 0 && Math.abs(r.rent - r.expRent) < 5, 'net kira ' + r.rent + ' / ' + r.expRent);
     assert.ok(r.nwHas); assert.equal(r.sell, true);
   });
 
@@ -757,7 +757,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); const c = st.cash; G.days(5);
       return { v: st.v, c, pw: st.personalWealth, pol: st.autoPolicies.crisis, cs: st.cSuite, mp: st.megaProjects, rd: st.restructuringDays, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day }; });
-    assert.equal(r.v, 7); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
+    assert.equal(r.v, 8); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
     assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.deepEqual(r.mp, {}); assert.equal(r.rd, 0); assert.ok(!r.nan); assert.equal(r.day, 95);
     await page.click('[data-tab="holding"]');
     assert.ok(await page.isVisible('text=Yönetim Kurulu'));
@@ -961,7 +961,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); G.days(20);
       return { v: st.v, u: st.unlockedTabs, reg: st.branches.map(b => b.reg), ex: st.regions.expand, ten: Array.isArray(st.activeTenders), td: Array.isArray(st.turnaroundDeals), nego: st.nego, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day, tenders: st.activeTenders.length }; });
-    assert.equal(r.v, 7); assert.deepEqual(r.u, { finance: true, holding: true }); assert.ok(r.reg.every(x => x === 'mahalle'));
+    assert.equal(r.v, 8); assert.deepEqual(r.u, { finance: true, holding: true }); assert.ok(r.reg.every(x => x === 'mahalle'));
     assert.equal(r.ex, 'mahalle'); assert.ok(r.ten && r.td); assert.equal(r.nego, null); assert.ok(!r.nan); assert.equal(r.day, 140);
     assert.ok(r.tenders >= 3, 'eski kayıtta da ihaleler açılır');
     await page.click('[data-tab="holding"]');
@@ -1223,7 +1223,7 @@ async function run() {
     assert.equal(r.f1, r.f2, 'yeniden oturmak yeni taban üretmez');
     assert.ok(r.late > r.early, 'aciliyet: ' + r.early + ' → ' + r.late);
     assert.ok(r.pA > r.pI, 'inatçının sabrı daha hızlı biter');
-    assert.deepEqual(r.mig, [7, 'object', true, 'dengeli']);
+    assert.deepEqual(r.mig, [8, 'object', true, 'dengeli']);
   });
 
   await test('v7 finans: kişisel servet kredi limitini büyütmez; devralınan borç limite tabi ve faizli; tedarikçi vadesi kârlı şubeyi stoksuz bırakmaz', async () => {
@@ -1251,6 +1251,52 @@ async function run() {
     assert.equal(r.debt[0], 1e5); assert.ok(r.debt[1] > 1e5, 'yapılandırma faizi'); assert.equal(r.debt[2], true);
     assert.ok(r.restocked, 'eksi kasada da kârlı şube stok alır'); assert.ok(r.sold > 0 && !r.stockout);
     assert.ok(r.floorCash >= -20e3 - r.line - 5e3, 'vade tavanı aşılmaz');
+  });
+
+  await test('v8 sektör profilleri: geri dönüş, risk, bozulma ve açılış rampası sektöre göre farklı', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const pay = (sec) => { const st = G.createState(5); st.cash = 1e10; st.rankIdx = 4; st.nextCard = 1e9; G.act(st, 'enter', sec); const b = st.branches[0]; b.autoStock = b.autoPrice = b.autoStaff = true; let cum = 0; for (let d = 1; d <= 300; d++) { G.simDay(st); cum += b.last.profit; if (cum >= b.invested) return d; } return 999; };
+      const P = {}; for (const s of G.SECTORS) P[s.id] = pay(s.id);
+      const st = G.createState(6); st.cash = 1e9; st.rankIdx = 4; G.act(st, 'enter', 'tekno'); const b = st.branches[0];
+      const r0 = G.rampMul(st, b); st.day += 45; const r1 = G.rampMul(st, b);
+      // bozulma: kafede stok günden güne azalır, butikte azalmaz
+      const sp = (sec) => { const s = G.createState(7); s.cash = 1e9; s.rankIdx = 4; s.nextCard = 1e9; G.act(s, 'enter', sec); const x = s.branches[0]; x.cashiers = 0; x.stock = 1000; G.simDay(s); return x.stock; };
+      const noise = [1, 2, 3, 4].map(d => G.hashNoise(9, d, 1));
+      const old = G.migrate(JSON.parse(JSON.stringify(Object.assign(G.createState(8), { v: 7 }))));
+      return { P, r0, r1, kafe: sp('kafe'), butik: sp('butik'), noise, oldBorn: old.branches.length ? old.branches[0].born : 'none', vol: G.SECTORS.map(s => s.vol) };
+    });
+    assert.ok(r.P.bufe < r.P.market && r.P.market < r.P.tekno && r.P.tekno <= r.P.enerji + 30, 'geri dönüş sırası: ' + JSON.stringify(r.P));
+    assert.ok(r.P.bufe <= 40, 'büfe hızlı nakit: ' + r.P.bufe); assert.ok(r.P.enerji >= 80, 'enerji uzun vadeli: ' + r.P.enerji);
+    assert.ok(Math.abs(r.r0 - 0.5) < 1e-9 && r.r1 === 1, 'teknoloji açılış rampası');
+    assert.ok(r.kafe < 1000 && r.butik === 1000, 'taze ürün bozulur: ' + r.kafe + ' / ' + r.butik);
+    assert.ok(r.noise.every(n => n >= -1 && n <= 1) && new Set(r.noise).size === 4);
+    assert.ok(Math.max(...r.vol) / Math.min(...r.vol) >= 5, 'risk seviyeleri farklı');
+  });
+
+  await test('v8 gayrimenkul: bölgesel kira, bakım+vergi, kiracı kaybı, durgunlukta değer kaybı, piyasaya bağlı satış', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const st = G.createState(91); st.cash = 1e9; st.rankIdx = 4; st.mods = [];
+      G.act(st, 'buyProp', 'dukkan'); const a = st.props[0];
+      st.regions.expand = 'istanbul'; G.act(st, 'buyProp', 'dukkan'); const b = st.props[1];
+      const reg = [G.propNet(st, a), G.propNet(st, b) / b.v * a.v];
+      a.vacant = 5; const vacNet = G.propNet(st, a), vacSell = G.propSellMul(st, a); a.vacant = 0; const okSell = G.propSellMul(st, a);
+      // 2000 günde kiracı kaybı yaşanır
+      let lost = 0; const s2 = G.createState(92); s2.cash = 1e9; G.act(s2, 'buyProp', 'dukkan'); s2.mods = [];
+      for (let d = 0; d < 2000; d++) { s2.day++; const was = s2.props[0].vacant; G.propTick(s2); if (!was && s2.props[0].vacant) lost++; }
+      // durgunlukta değer düşer
+      const s3 = G.createState(93); s3.cash = 1e9; G.act(s3, 'buyProp', 'dukkan'); const v0 = s3.props[0].v;
+      s3.mods = [{ name: 'Durgunluk', secs: null, demand: 0.8, days: 30 }]; for (let d = 0; d < 30; d++) { s3.day++; G.propTick(s3); }
+      const recSell = G.propSellMul(s3, s3.props[0]);
+      const m = G.migrate(JSON.parse(JSON.stringify(Object.assign({}, st, { v: 7, props: [{ id: 1, type: 'dukkan', v: 1e6, paid: 1e6, day: 0 }] }))));
+      return { reg, vacNet, vacSell, okSell, lost, v0, v1: s3.props[0].v, recSell, mig: [m.props[0].reg, m.props[0].vacant] };
+    });
+    assert.ok(r.reg[1] > r.reg[0], 'İstanbul kirası Mahalle\'den yüksek');
+    assert.ok(r.vacNet < 0, 'boş mülk gider yazar'); assert.ok(r.vacSell < r.okSell, 'boş mülk ucuza satılır');
+    assert.ok(r.lost >= 3, 'kiracı kaybı yaşanır: ' + r.lost);
+    assert.ok(r.v1 < r.v0, 'durgunlukta değer düşer'); assert.ok(r.recSell < r.okSell);
+    assert.deepEqual(r.mig, ['mahalle', 0]);
   });
 
   await test('10x hız: geç oyunda (40+ şube, C-Level, emirler) gün hesabı hızlı', async () => {
