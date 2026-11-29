@@ -418,7 +418,7 @@ const rampMul = (st, b) => { const r = SEC[b.sec].ramp; if (!r || b.born == null
 const SEC = Object.fromEntries(SECTORS.map(s => [s.id, s]));
 
 const MAX_BRANCHES = 8, MAX_LEVEL = 5, START_CASH = 150e3, WIN_NW = 1e9, START_HEARTS = 3, DEBT_DAYS_PER_HEART = 10;
-const SAVE_VERSION = 10;
+const SAVE_VERSION = 11;
 
 // ---- kariyer merdiveni: her rütbe yeni sektörlerin ve özelliklerin kilidini açar ----
 const RANKS = [[0, 'Mahalle Esnafı'], [500e3, 'Semt Tüccarı'], [5e6, 'Zincir Patronu'], [50e6, 'Sanayici'], [1e9, 'Holding Başkanı']];
@@ -837,6 +837,7 @@ function createState(seed, meta) {
     sectors: {}, branches: [], mods: [], log: [], hist: [],
     nextEvent: 25,
     settings: { autoStock: false, autoPrice: false, autoStaff: false, pauseOnCard: true, autoDecide: false, lowStockPause: false },
+    tut: { got: {}, f: {}, off: false, done: false }, // v13: Başlangıç Rehberi
     // v2 alanları
     rep: 50, rankIdx: 0, synergy: [], pending: null, lastCard: '', nextCard: 14,
     loans: [], loanSeq: 1, taxAcc: 0, taxPaid: 0, rivals: [], nextRival: 0, calm: 0,
@@ -923,6 +924,11 @@ function migrate(s) {
   s.goals = Object.assign({ offers: [], active: null, next: (s.day || 0) + GOAL_PERIOD, seq: 1, done: 0, failed: 0 }, s.goals);
   s.goals.offers = (s.goals.offers || []).filter(g => GOALK[g.k]); if (s.goals.active && !GOALK[s.goals.active.k]) s.goals.active = null;
   s.priceWar = Object.assign({ until: 0, next: (s.day || 0) + 40 }, s.priceWar);
+  if (!s.tut || typeof s.tut !== 'object') { // v13: eski kayıtta rehber, oyuncu zaten ilerlemişse kapalı gelir
+    const vet = (s.day || 0) > 30 || (s.branches || []).length > 2 || (s.rankIdx || 0) >= 1;
+    s.tut = { got: {}, f: {}, off: vet, done: vet };
+  }
+  s.tut.got = s.tut.got || {}; s.tut.f = s.tut.f || {};
   if (!s.supplyDay || typeof s.supplyDay !== 'object') s.supplyDay = {};
   // v7: pazarlık hafızası; süren pazarlıkta karakter yoksa dengeli sayılır
   if (!s.negoMem || typeof s.negoMem !== 'object') s.negoMem = {};
@@ -1115,6 +1121,34 @@ function leaderTick(st) {
   }
   checkUnlocks(st);
 }
+// ---- v13: Başlangıç Rehberi (ilk 10 dakika ve ilk saat). Adımlar sırayla açılır; her biri kısa açıklama ve küçük ödül verir.
+// f: eylem bayrakları (act() ve arayüz işaretler). Rehber isteğe bağlıdır; Ayarlar'dan ya da kartından gizlenir.
+const TUT = [
+  { id: 'open', icon: '🍬', t: 'İlk tezgâhını aç', x: 'Büfe sektörüne gir; ilk şuben hemen açılır ve satış başlar.', ok: (st) => st.branches.length > 0, cta: { a: 'enter', sec: 'bufe', l: 'Büfe aç' }, r: 0 },
+  { id: 'look', icon: '🔎', t: 'Gelir ve giderini incele', x: 'Sektör kartına dokun. Şube kartında günlük ciro, maaş ve kira yazar; kâr = ciro − ürün maliyeti − maaş − kira.', ok: (st, f) => f.view, cta: { open: 'bufe', l: 'Büfeye git' }, r: 5e3 },
+  { id: 'stock', icon: '📦', t: 'Stok al', x: 'Stok biterse satış durur. Stok azalınca şube kartında 📦 Stok al ya da sektör sayfasında Toplu Stok Siparişi kullan.', ok: (st, f) => f.stock || st.branches.some(b => b.autoStock), r: 5e3 },
+  { id: 'price', icon: '🏷️', t: 'Fiyatı ayarla', x: 'Ucuz fiyat çok müşteri, pahalı fiyat yüksek marj getirir. Fiyat ± ile dene ya da Yardımcı modda öneriyi uygula.', ok: (st, f) => f.price || st.branches.some(b => b.autoPrice), r: 5e3 },
+  { id: 'staff', icon: '👥', t: 'Satış ekibini büyüt', x: 'Kuyruk varsa müşteri kaçar. Ekip + ile kapasiteyi artır; maaşı kârı geçmesin.', ok: (st, f) => f.staff || st.branches.some(b => b.cashiers >= 2), r: 10e3 },
+  { id: 'grow', icon: '📈', t: 'İlk büyüme kararı', x: 'İkinci şubeyi aç ya da mevcut şubeyi yükselt. Yükseltme talebi, yeni şube toplam kapasiteyi artırır.', ok: (st) => st.branches.length >= 2 || st.branches.some(b => b.lvl >= 2), r: 20e3 },
+  { id: 'auto', icon: '🤖', t: 'Otomasyonu dene (isteğe bağlı)', x: 'Sektör sayfasında Yönetim seviyesini Yarı ya da Tam otomatik yap. Yöneticiler maaş alır ama sen yokken de çalışırlar.', ok: (st, f) => f.auto || st.branches.some(b => b.autoStock || b.autoPrice || b.autoStaff), r: 10e3 },
+  { id: 'fin', icon: '🏦', t: 'Finans sekmesini aç', x: '250 Bin ₺ net değerde banka, borsa, gayrimenkul ve ihaleler açılır.', ok: (st) => st.unlockedTabs.finance, r: 25e3 },
+  { id: 'sec2', icon: '☕', t: 'İkinci sektöre gir', x: 'Kafe gibi yeni bir sektör riski dağıtır ve Holding sekmesini açar. Her sektörün karakteri farklıdır.', ok: (st) => ownedSecs(st).length >= 2, r: 40e3 },
+  { id: 'board', icon: '🎯', t: 'Yönetim Kurulu hedefi üstlen', x: 'Holding › Yönetim\'de kurulun önerdiği hedeflerden birini kabul et; başarırsan prim ve itibar kazanırsın.', ok: (st) => !!(st.goals && (st.goals.active || st.goals.done)), r: 50e3 },
+  { id: 'rank', icon: '🏪', t: 'Zincir Patronu ol', x: '5 Mn ₺ net değer: C-Level, rakip satın alma ve batık şirketler açılır. Bundan sonrası senin stratejin.', ok: (st) => curRank(st) >= 2, r: 100e3 },
+];
+const TUTM = Object.fromEntries(TUT.map(x => [x.id, x]));
+function tutStep(st) { const T = st.tut; if (!T || T.off || T.done) return null; return TUT.find(x => !(x.id in T.got)) || null; }
+function tutTick(st) { // sıradaki adımlar tamamlandıysa ödül verir (birden fazla adım aynı anda geçilebilir)
+  const T = st.tut; if (!T || T.done) return;
+  for (let i = 0; i < TUT.length; i++) {
+    const x = TUT[i]; if (x.id in T.got) continue;
+    if (!x.ok(st, T.f)) break;
+    T.got[x.id] = st.day;
+    if (!T.off && x.r) { st.cash += x.r; log(st, '🎓 Rehber: "' + x.t + '" tamamlandı, +' + money(x.r) + ' ödül.', 'good'); }
+  }
+  if (TUT.every(x => x.id in T.got)) { T.done = true; if (!T.off) log(st, '🎓 Başlangıç Rehberi bitti. Artık holding senin: Pazarlar, ihaleler, mega projeler seni bekliyor.', 'unlock'); }
+}
+const TUT_FLAG = { stock: 'stock', stockAll: 'stock', price: 'price', applyTip: 'price', staff: 'staff', setMode: 'auto', toggle: 'auto', setAll: 'auto' };
 function checkUnlocks(st) {
   const nw = netWorth(st), u = st.unlockedTabs;
   if (!u.finance && (nw >= UNLOCK_FIN_NW || st.peak >= UNLOCK_FIN_NW)) { u.finance = true; log(st, '🔓 Finans sekmesi açıldı: banka, borsa, gayrimenkul ve İhale Masası.', 'unlock'); if (typeof onUnlock === 'function') onUnlock('finance'); }
@@ -1599,6 +1633,7 @@ function simDay(st) {
     if (typeof onRankUp === 'function') onRankUp(ri);
   }
   if (!st.won && nw >= WIN_NW) { st.won = true; st.wonDay = st.day; log(st, 'Net değerin 1 milyar ₺\'yi aştı. Artık Holding Başkanısın!', 'good'); }
+  if (st.tut && !st.tut.done) tutTick(st);
   report.profit = dayProfit;
   return report;
 }
@@ -2373,7 +2408,7 @@ function act(st, name, ...args) {
   if (st.restructuringDays > 0 && FROZEN.has(name)) return '⚖️ Kayyum sürecinde yeni yatırım yapılamaz. Varlık satarak kasayı artıya çevir.';
   if (st.restructuringDays > 0 && name === 'director' && st.sectors[args[0]] && !st.sectors[args[0]].director) return '⚖️ Kayyum sürecinde direktör atanamaz.';
   const r = f(st, ...args);
-  if (r === true) checkUnlocks(st);
+  if (r === true) { checkUnlocks(st); if (st.tut && !st.tut.done) { if (TUT_FLAG[name]) st.tut.f[TUT_FLAG[name]] = true; tutTick(st); } }
   return r;
 }
 
@@ -2747,6 +2782,7 @@ function toggleSum(on) {
 // tek adımlık başlangıç hedefi ve sıradaki kilit hedefi
 function goalCard() {
   if (view) return '';
+  const tc = tutCard(); if (tc) return tc;
   if (!st.branches.length) return `<div class="card goal"><h3>🎯 İlk hedef: ilk tezgâhını aç</h3>
     <p class="sub" style="margin:4px 0 8px">${money(st.cash)} sermayen var. Büfe sektörüne gir, ilk şuben hemen açılsın ve satış başlasın.</p>
     <button class="btn gold" style="width:100%" data-a="enter" data-sec="bufe" ${st.cash >= SEC.bufe.C ? '' : 'disabled'}>🍬 Büfe aç · ${money(SEC.bufe.C)}</button></div>`;
@@ -2759,6 +2795,16 @@ function goalCard() {
     <div class="bar"><i style="width:${Math.min(100, pr * 100)}%;background:var(--gold)"></i></div></div>`;
 }
 
+// v13: Başlangıç Rehberi kartı
+function tutCard() {
+  const x = tutStep(st); if (!x || x.id === 'open') return '';
+  const i = TUT.indexOf(x), n = TUT.length, phase = i < 7 ? 'İlk adımlar' : 'İlk saat';
+  const cta = x.cta ? (x.cta.open ? `<button class="btn gold" style="width:100%;margin-top:6px" data-open="${x.cta.open}">${x.cta.l}</button>` : '') : '';
+  return `<div class="card goal" aria-live="polite"><div class="row between"><h3>🎓 ${phase} · ${i + 1}/${n}</h3><button class="btn small" data-a="tutOff" aria-label="Rehberi gizle">Gizle</button></div>
+    <div style="margin-top:4px"><b>${x.icon} ${esc(x.t)}</b>${x.r ? ` <span class="chip gold">+${money(x.r)}</span>` : ''}</div>
+    <div class="sub" style="margin:4px 0">${esc(x.x)}</div>
+    <div class="bar"><i style="width:${i / n * 100}%;background:var(--gold)"></i></div>${cta}</div>`;
+}
 // ---- çizimler ----
 let rankTier = -1;
 function renderTop() {
@@ -2976,17 +3022,17 @@ function renderSectorDetail(sid) {
       <button class="btn gold" data-a="open" data-sec="${sid}" ${full || st.cash < oc ? 'disabled' : ''}>＋ Şube aç ${R.icon} ${full ? '(bölge dolu)' : money(oc)}</button>
       <button class="btn" data-a="campaign" data-sec="${sid}" ${sc.campaign > 0 || st.cash < campaignCost(st, sid) ? 'disabled' : ''}>📣 Reklam ${sc.campaign > 0 ? '(' + sc.campaign + ' gün)' : money(campaignCost(st, sid))}</button>
     </div>
-    <div class="row wrap" style="margin-top:8px;align-items:center"><span class="sub">📍 Yeni şube bölgesi:</span>
+    ${REGIONS.filter(x => regionOpen(st, x.id) === true).length < 2 && st.regions.expand === 'mahalle' ? '' : `<div class="row wrap" style="margin-top:8px;align-items:center"><span class="sub">📍 Yeni şube bölgesi:</span>
       <select class="regSel" data-sel="region" aria-label="Genişleme bölgesi">${opts}</select>
-      <span class="sub">${inReg}/${MAX_BRANCHES} bu bölgede · talep ×${R.dm} · maliyet ×${R.cm}${st.regions.leaders[R.id] ? ' · 🏅 lider +%15' : ''}</span></div>
+      <span class="sub">${inReg}/${MAX_BRANCHES} bu bölgede · talep ×${R.dm} · maliyet ×${R.cm}${st.regions.leaders[R.id] ? ' · 🏅 lider +%15' : ''}</span></div>`}
     ${regRule(R.id) ? `<div class="sub" style="margin-top:4px">${regRule(R.id).icon} <b>${esc(regRule(R.id).name)}:</b> ${esc(regRule(R.id).txt)}</div>` : ''}
     ${st.day < st.priceWar.until && mine.some(b => regRule(b.reg) && regRule(b.reg).priceWar) ? `<div class="chip" style="margin-top:6px;border-color:var(--red)">⚔️ Kuzey Amerika'da fiyat savaşı: ${st.priceWar.until - st.day} gün</div>` : ''}${bulkRow(sid)}
     <div style="display:grid;gap:6px;margin-top:10px">
-      <button class="toggle" data-a="director" data-sec="${sid}" role="switch" aria-checked="${!!sc.director}"><span><b>🧑‍💼 Sektör direktörü (otomatik büyüme)</b><br><span class="sub">Yedek nakit bırakarak kendi başına şube açar (stokçu ve müdürüyle; bölge dolunca aynı ya da alt kademedeki açık bölgeye) ve yükseltir · ${money(directorWage(st, sid))}/gün</span></span><span class="sw ${sc.director ? 'on' : ''}"></span></button>
+      ${mine.length < 2 && !sc.director ? '<div class="sub">🧑‍💼 Sektör direktörü ikinci şubeden sonra atanabilir.</div>' : `<button class="toggle" data-a="director" data-sec="${sid}" role="switch" aria-checked="${!!sc.director}"><span><b>🧑‍💼 Sektör direktörü (otomatik büyüme)</b><br><span class="sub">Yedek nakit bırakarak kendi başına şube açar (stokçu ve müdürüyle; bölge dolunca aynı ya da alt kademedeki açık bölgeye) ve yükseltir · ${money(directorWage(st, sid))}/gün</span></span><span class="sw ${sc.director ? 'on' : ''}"></span></button>`}
       ${modeCard(sid)}
     </div>
   </div>`;
-  h += specCard(sid, mine);
+  if (mine.some(b => b.lvl >= 2) || st.sectors[sid].spec) h += specCard(sid, mine); // v13: uzmanlaşma ilk yükseltmeden sonra tanıtılır
   // v7: bölge filtresi ve görünüm anahtarı (8+ şubede kompakt varsayılan)
   const regs = REGIONS.filter(x => mine.some(b => b.reg === x.id));
   if (brFilter !== 'all' && !regs.some(x => x.id === brFilter)) brFilter = 'all';
@@ -3459,6 +3505,7 @@ function renderSettings() {
   <div class="card"><h3>Karar kartları</h3>
     <div style="display:grid;gap:6px;margin-top:6px">
       ${def('pauseOnCard', '⏸️ Kart gelince oyunu duraklat', 'Kapalıysa kart sayfanın üstünde bekler, oyun akar; 6 gün içinde seçmezsen güvenli seçenek uygulanır')}
+      <button class="toggle" data-a="tutToggle" role="switch" aria-checked="${!st.tut.off && !st.tut.done}" ${st.tut.done && !st.tut.off ? 'disabled' : ''}><span><b>🎓 Başlangıç Rehberi</b><br><span class="sub">${st.tut.done && !st.tut.off ? 'Tamamlandı.' : 'İlk adımlarda yol gösterir, her adımda küçük ödül verir'}</span></span>${sw(!st.tut.off && !st.tut.done)}</button>
       ${def('lowStockPause', '📦 Stok azalınca oyunu duraklat', 'Elle stokladığın bir şubede stok 1,5 günün altına inince oyun durur; kapalıyken yalnızca bildirim gelir')}
       ${def('autoDecide', '🤵 Danışman otomatik karar versin', 'Kartlarda her zaman güvenli seçeneği seçer. İtibarı ya da nakdi koruyan politikalar Holding › Yönetim Politikası\'nda')}
     </div></div>
@@ -3717,10 +3764,12 @@ function panelClick(e) {
   const el = e.target.closest('[data-a],[data-open],[data-tabgo]');
   if (!el || !st) return;
   if (el.dataset.tabgo && !el.dataset.a) { if (tabLock(el.dataset.tabgo)) { SFX.error(); toast(tabLockText(el.dataset.tabgo), 'bad'); return; } tab = el.dataset.tabgo; view = null; SFX.click(); renderAll(true); return; }
-  if (el.dataset.open && !el.dataset.a) { if (view !== el.dataset.open) { brFilter = 'all'; brView = null; brOpen.clear(); } view = el.dataset.open; SFX.click(); renderAll(true); window.scrollTo({ top: 0 }); return; }
+  if (el.dataset.open && !el.dataset.a) { if (st && st.tut && !st.tut.done) { st.tut.f.view = true; tutTick(st); } if (view !== el.dataset.open) { brFilter = 'all'; brView = null; brOpen.clear(); } view = el.dataset.open; SFX.click(); renderAll(true); window.scrollTo({ top: 0 }); return; }
   const a = el.dataset.a, id = el.dataset.id ? +el.dataset.id : null, d = el.dataset.d ? +el.dataset.d : 0;
   switch (a) {
     case 'back': view = null; SFX.click(); renderAll(true); return;
+    case 'tutOff': st.tut.off = true; SFX.click(); renderAll(true); save(); return;
+    case 'tutToggle': if (!st.tut.done || st.tut.off) { if (st.tut.off) { st.tut.done = false; tutTick(st); st.tut.off = false; } else st.tut.off = true; } // açarken geçilmiş adımlar ödülsüz işaretlenir SFX.click(); renderAll(true); save(); return;
     case 'enter': case 'open': case 'campaign': case 'director': doAction(a, el.dataset.sec); return;
     case 'upgrade': doAction(a, id); return;
     case 'stock': doAction(a, id, stockDaysSel); return;
@@ -3941,7 +3990,7 @@ window.G = {
   SECTORS, SEC, EVENTS, CARDS, SYNERGIES, PERKS, RANKS, createState, simDay, act, netWorth, demandAt, managerPlan, botRun, money,
   STOCKS, PROPS, LUX, offlineSummary, applyOffline, checkOffline, simulateOffline, offlineDays, PROFILES, applyProfile, skyAt, spawnPops, portfolioValue, propsValue, rebuildTicker,
   migrate, curRank, loanLimit, visionFor, companyValue, marketShare, upgradeAllPlan, staffPlan, bracketTax, periodTax, profit30, divPool,
-  REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick, triggerEvent, directorRegion, marketTick, goalsTick, regionRulesTick, GOAL_KINDS, REG_RULES, SPECS, refPrice, capacity, SELLERS, negoSeller, SECTOR_PROFILE, hashNoise, rampMul, propTick, propNet, propSellMul, marketHeat, STOCK_DAYS, stockAllPlan, DAY_SEC, MGR_TIERS, MODES, secMode, mgrHireFee, tipPlan, tenderBeat, tenderQual, tenderReady, tenderLoad, secLoad, turnCheck, creditRoom, supplierLine, turnDebtTotal,
+  REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick, triggerEvent, directorRegion, marketTick, goalsTick, regionRulesTick, GOAL_KINDS, REG_RULES, SPECS, refPrice, capacity, SELLERS, negoSeller, SECTOR_PROFILE, hashNoise, rampMul, propTick, propNet, propSellMul, marketHeat, STOCK_DAYS, stockAllPlan, DAY_SEC, MGR_TIERS, MODES, secMode, mgrHireFee, tipPlan, tenderBeat, tenderQual, tenderReady, tenderLoad, secLoad, turnCheck, TUT, tutStep, tutTick, creditRoom, supplierLine, turnDebtTotal,
   crisisPolicy, policyPick, CSUITE, MEGA, megaValue, csCost, csWage, openCost, upgradeCost, loseHeart, buyPerk, spawnCard, refreshSynergy, unitCost, rentOf, wagesOf,
   newGame: (seed) => newGame(seed),
   load: () => { const s = loadSave(); if (s) startGame(s); return !!s; },
