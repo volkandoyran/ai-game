@@ -374,7 +374,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { G.setSpeed(0); G.days(60); const st = G.st;
       return { pw: st.personalWealth, cs: st.cSuite, pol: st.autoPolicies.crisis, rd: st.restructuringDays, v: st.v, day: st.day, hearts: st.hearts, max: st.maxHearts, rank: st.rankIdx, syn: st.synergy, nan: /NaN|Infinity/.test(JSON.stringify(st)), branches: st.branches.length, loans: Array.isArray(st.loans), pause: st.settings.pauseOnCard }; });
-    assert.equal(r.v, 5); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
+    assert.equal(r.v, 6); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
     assert.equal(r.pw, 0); assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.equal(r.pol, 'manual'); assert.equal(r.rd, 0);
     assert.ok(r.syn.includes('sokak')); assert.ok(!r.nan); assert.ok(r.branches >= 2); assert.ok(r.loans); assert.equal(r.pause, true);
     await page.evaluate(() => localStorage.clear());
@@ -755,7 +755,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); const c = st.cash; G.days(5);
       return { v: st.v, c, pw: st.personalWealth, pol: st.autoPolicies.crisis, cs: st.cSuite, mp: st.megaProjects, rd: st.restructuringDays, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day }; });
-    assert.equal(r.v, 5); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
+    assert.equal(r.v, 6); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
     assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.deepEqual(r.mp, {}); assert.equal(r.rd, 0); assert.ok(!r.nan); assert.equal(r.day, 95);
     await page.click('[data-tab="holding"]');
     assert.ok(await page.isVisible('text=Yönetim Kurulu'));
@@ -959,7 +959,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); G.days(20);
       return { v: st.v, u: st.unlockedTabs, reg: st.branches.map(b => b.reg), ex: st.regions.expand, ten: Array.isArray(st.activeTenders), td: Array.isArray(st.turnaroundDeals), nego: st.nego, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day, tenders: st.activeTenders.length }; });
-    assert.equal(r.v, 5); assert.deepEqual(r.u, { finance: true, holding: true }); assert.ok(r.reg.every(x => x === 'mahalle'));
+    assert.equal(r.v, 6); assert.deepEqual(r.u, { finance: true, holding: true }); assert.ok(r.reg.every(x => x === 'mahalle'));
     assert.equal(r.ex, 'mahalle'); assert.ok(r.ten && r.td); assert.equal(r.nego, null); assert.ok(!r.nan); assert.equal(r.day, 140);
     assert.ok(r.tenders >= 3, 'eski kayıtta da ihaleler açılır');
     await page.click('[data-tab="holding"]');
@@ -1036,6 +1036,86 @@ async function run() {
     assert.ok(r.low > 20 && r.min >= 0.05, 'taban %5-%25: ' + r.low + ' / ' + r.min); assert.equal(typeof r.noCash, 'string');
     assert.ok(r.offProfit > 0, 'son gün kârı 0 olsa da ortalama kârla kazanılır');
     assert.ok(Math.abs(r.mean / r.exp - 1) < 0.2, 'ortalama ' + r.mean + ' beklenen ' + r.exp);
+  });
+
+  await test('v6 bölge kuralları: İstanbul turizmi, Ankara ihale, Japonya kalite, Orta Doğu tedarik, Avrupa denetimi, ABD fiyat savaşı', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const st = G.createState(31); st.cash = 1e9; st.nextCard = 1e9; G.act(st, 'enter', 'kafe'); G.act(st, 'enter', 'bufe');
+      const k = st.branches[0], bf = st.branches[1];
+      const d = (b, reg) => { const o = b.reg; b.reg = reg; const v = G.demandAt(st, b, b.price) / G.REGIONS.find(x => x.id === reg).dm; b.reg = o; return v; };
+      const base = d(k, 'mahalle'), ist = d(k, 'istanbul'), istB = d(bf, 'istanbul') / d(bf, 'mahalle');
+      k.pop = 1.4; const jpHi = d(k, 'japonya') / d(k, 'mahalle'); k.pop = 0.6; const jpLo = d(k, 'japonya') / d(k, 'mahalle'); k.pop = 1;
+      // Ankara: devlet ihalesi şansı
+      const t = { gov: true, sec: 'kafe', budget: 1e6 }; const p0 = G.tenderWinP(st, t, 0.2); bf.reg = 'ankara'; const p1 = G.tenderWinP(st, t, 0.2); bf.reg = 'mahalle';
+      // Orta Doğu tedarik dalgası
+      k.reg = 'ortadogu'; const seen = new Set(); for (let i = 0; i < 5; i++) { G.simDay(st); seen.add(Math.round(st.supplyDay.ortadogu * 100)); }
+      const inRange = [...seen].every(v => v >= 80 && v <= 135);
+      // Avrupa denetimi
+      k.reg = 'almanya'; k.pop = 0.6; st.day = 29; const c0 = st.cash; G.simDay(st); const fined = st.log.some(l => /Avrupa denetimi/.test(l.text));
+      // ABD fiyat savaşı
+      k.reg = 'kamerika'; k.pop = 1; st.priceWar.next = st.day + 1; G.simDay(st);
+      const war = st.priceWar.until > st.day; const pr = k.price; k.price = G.refPrice(st, 'kafe') * 1.2; const dw = G.demandAt(st, k, k.price); st.priceWar.until = 0; const dn = G.demandAt(st, k, k.price);
+      return { ist: ist / base, istB, jpHi, jpLo, p0, p1, seen: seen.size, inRange, fined, war, warRatio: dw / dn };
+    });
+    assert.ok(Math.abs(r.ist - 1.15) < 1e-9, 'İstanbul kafe ' + r.ist); assert.ok(Math.abs(r.istB - 1) < 1e-9, 'büfeye turizm bonusu yok');
+    assert.ok(r.jpHi > 1.3 && r.jpLo < 0.7, 'Japonya kalite: ' + r.jpHi + ' / ' + r.jpLo);
+    assert.ok(r.p1 > r.p0 * 1.1 || r.p1 >= 0.97, 'Ankara ihale ' + r.p0 + ' → ' + r.p1);
+    assert.ok(r.seen >= 3 && r.inRange, 'tedarik dalgası');
+    assert.ok(r.fined, 'Avrupa denetim cezası'); assert.ok(r.war); assert.ok(Math.abs(r.warRatio - 0.7) < 1e-9);
+  });
+
+  await test('v6 Yönetim Kurulu hedefleri: 3 teklif, kabul, ödül; kredi çekilirse büyüme hedefi düşer; arayüz', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const st = G.createState(32); st.cash = 5e6; st.nextCard = 1e9; st.unlockedTabs = { finance: true, holding: true }; G.act(st, 'enter', 'bufe');
+      st.goals.next = st.day; G.goalsTick(st);
+      const offers = st.goals.offers.length;
+      const o = st.goals.offers.find(x => x.k === 'branches') || st.goals.offers[0];
+      st.goals.offers = [Object.assign({}, o, { k: 'branches' })];
+      const ok = G.act(st, 'acceptGoal', st.goals.offers[0].id), twice = G.act(st, 'acceptGoal', 1);
+      const a = st.goals.active, c0 = st.cash, pw0 = st.personalWealth, rep0 = st.rep;
+      for (let i = 0; i < a.need; i++) G.act(st, 'open', 'bufe');
+      const c1 = st.cash; G.goalsTick(st);
+      const done = st.goals.done, gain = st.cash - c1, pw = st.personalWealth - pw0, dRep = st.rep - rep0;
+      // büyüme hedefi: kredi çekince başarısız
+      st.goals.offers = [{ id: 99, k: 'growth', until: st.day + 5, reward: 1 }]; G.act(st, 'acceptGoal', 99);
+      st.stats.loans++; const rep1 = st.rep; G.goalsTick(st);
+      return { offers, ok, twice, done, gain, reward: a.reward, pw, dRep, failed: st.goals.failed, failRep: st.rep - rep1, active: st.goals.active };
+    });
+    assert.equal(r.offers, 3); assert.equal(r.ok, true); assert.equal(typeof r.twice, 'string');
+    assert.equal(r.done, 1); assert.equal(r.gain, r.reward); assert.ok(r.pw > 0); assert.equal(r.dRep, 4);
+    assert.equal(r.failed, 1); assert.equal(r.failRep, -3); assert.equal(r.active, null);
+    await page.evaluate(() => { G.newGame(33); G.setSpeed(0); const st = G.st; st.cash = 5e6; st.unlockedTabs = { finance: true, holding: true }; G.act(st, 'enter', 'bufe'); st.goals.next = st.day; G.goalsTick(st); G.days(0); });
+    await page.click('[data-tab="holding"]');
+    assert.ok(await page.isVisible('text=Yönetim Kurulu Hedefleri'));
+    await page.click('[data-a="acceptGoal"] >> nth=0');
+    assert.ok(await page.evaluate(() => !!G.st.goals.active));
+  });
+
+  await test('v6 uzmanlaşma: 3. seviyede açılır; Butik fiyat, Zincir kapasite/maliyet; değişim bedelli', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const st = G.createState(34); st.cash = 1e8; G.act(st, 'enter', 'kafe'); const b = st.branches[0];
+      const early = G.act(st, 'setSpec', 'kafe', 'premium');
+      G.act(st, 'upgrade', b.id); G.act(st, 'upgrade', b.id);
+      const p = b.price * 1.25, d0 = G.demandAt(st, b, p), cap0 = G.capacity(b), u0 = G.unitCost(st, 'kafe');
+      const ok = G.act(st, 'setSpec', 'kafe', 'premium'); const dP = G.demandAt(st, b, p), capP = G.capacity(b);
+      const c0 = st.cash; const sw = G.act(st, 'setSpec', 'kafe', 'chain'); const paid = c0 - st.cash;
+      const capC = G.capacity(b), uC = G.unitCost(st, 'kafe');
+      G.act(st, 'open', 'kafe'); const nb = st.branches[st.branches.length - 1];
+      const m = G.migrate(JSON.parse(JSON.stringify(st)));
+      return { early, ok, dRatio: dP / d0, capP: capP / cap0, sw, paid, capC: capC / cap0, uC: uC / u0, newCap: G.capacity(nb) / (nb.cashiers * G.SEC.kafe.K), migCap: m.branches[0].capMul, spec: m.sectors.kafe.spec };
+    });
+    assert.equal(typeof r.early, 'string', '3. seviyeden önce seçilemez'); assert.equal(r.ok, true);
+    assert.ok(Math.abs(r.dRatio - Math.pow(1.3, 1.4)) < 0.01, 'Butik talep oranı ' + r.dRatio); assert.ok(Math.abs(r.capP - 0.8) < 1e-9);
+    assert.equal(r.sw, true); assert.ok(r.paid > 0, 'değişim bedelli');
+    assert.ok(Math.abs(r.capC - 1.35) < 1e-9); assert.ok(Math.abs(r.uC - 0.88) < 1e-9); assert.ok(Math.abs(r.newCap - 1.35) < 1e-9, 'yeni şube stratejiyi alır');
+    assert.equal(r.migCap, 1.35); assert.equal(r.spec, 'chain');
+    await page.evaluate(() => { G.newGame(35); G.setSpeed(0); const st = G.st; st.cash = 5e7; G.act(st, 'enter', 'kafe'); const b = st.branches[0]; G.act(st, 'upgrade', b.id); G.act(st, 'upgrade', b.id); G.days(0); });
+    await page.click('[data-open="kafe"]');
+    await page.click('[data-a="setSpec"][data-k="chain"]');
+    assert.equal(await page.evaluate(() => G.st.sectors.kafe.spec), 'chain');
   });
 
   await test('10x hız: geç oyunda (40+ şube, C-Level, emirler) gün hesabı hızlı', async () => {
