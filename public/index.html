@@ -403,8 +403,8 @@ for (const s of SECTORS) {
   s.D  = s.C / 25 * pf.gm / (s.P - s.U); // 1. seviye şubenin taban fiyattaki günlük talebi
   s.K  = s.D / 2;                  // bir satış ekibinin günlük kapasitesi
   s.Wc = s.C / 200 * pf.wc;        // satış ekibi günlük maaşı
-  s.Wd = s.Wc * 0.8;               // stok sorumlusu
-  s.Wm = s.Wc * 1.8;               // şube müdürü
+  s.Wd = s.Wc * 0.5;               // stok sorumlusu (v10: 0,8 → 0,5; otomasyon gerçek avantaj sağlasın)
+  s.Wm = s.Wc * 1.0;               // şube müdürü (v10: 1,8 → 1,0)
   s.R  = s.C / 300 * pf.rr;        // günlük kira
   s.Wdir = s.C / 120;              // sektör direktörü
 }
@@ -418,7 +418,7 @@ const rampMul = (st, b) => { const r = SEC[b.sec].ramp; if (!r || b.born == null
 const SEC = Object.fromEntries(SECTORS.map(s => [s.id, s]));
 
 const MAX_BRANCHES = 8, MAX_LEVEL = 5, START_CASH = 150e3, WIN_NW = 1e9, START_HEARTS = 3, DEBT_DAYS_PER_HEART = 10;
-const SAVE_VERSION = 8;
+const SAVE_VERSION = 9;
 
 // ---- kariyer merdiveni: her rütbe yeni sektörlerin ve özelliklerin kilidini açar ----
 const RANKS = [[0, 'Mahalle Esnafı'], [500e3, 'Semt Tüccarı'], [5e6, 'Zincir Patronu'], [50e6, 'Sanayici'], [1e9, 'Holding Başkanı']];
@@ -863,7 +863,7 @@ function defPolicies() { return { crisis: 'manual', orders: {} }; }
 // Eski (v1/v2/v3) kayıtları güvenle güncel sürüme taşır: eksik alanlar varsayılanla doldurulur, mevcut ilerleme korunur.
 function migrate(s) {
   if (!s.sectors || typeof s.sectors !== 'object') s.sectors = {};
-  for (const sec of SECTORS) { s.sectors[sec.id] = Object.assign({ entered: false, director: false, campaign: 0, spec: null }, s.sectors[sec.id]); if (!SPECS[s.sectors[sec.id].spec]) s.sectors[sec.id].spec = null; }
+  for (const sec of SECTORS) { s.sectors[sec.id] = Object.assign({ entered: false, director: false, campaign: 0, spec: null, mgr: 1, mode: null }, s.sectors[sec.id]); if (!MGR_TIERS[s.sectors[sec.id].mgr]) s.sectors[sec.id].mgr = 1; if (!MODE[s.sectors[sec.id].mode]) s.sectors[sec.id].mode = null; if (!SPECS[s.sectors[sec.id].spec]) s.sectors[sec.id].spec = null; }
   // bozuk ya da eksik şube kayıtları: geçersiz sektör atılır, eksik alanlar güvenli varsayılanla dolar
   s.branches = (Array.isArray(s.branches) ? s.branches : []).filter(b => b && SEC[b.sec]).map(b => {
     const S = SEC[b.sec], x = Object.assign({ lvl: 1, pop: 1, cashiers: 1, price: S.P, stock: 0, invested: S.C, autoStock: false, autoPrice: false, autoStaff: false, avgSales: S.D * 0.5 }, b);
@@ -940,6 +940,30 @@ function modMul(st, sec, field) {
 const repTarget = (st) => Math.min(90, 50 + 0.5 * luxSum(st, 'rep') + (megaDone(st, 'medya') ? 10 : 0));
 const repMul = (st) => 0.85 + 0.3 * (st.rep == null ? 50 : st.rep) / 100;
 const mgrMul = (st) => 1 - 0.1 * pk(st, 'mgr');
+// v10: müdür kademesi (sektör bazında). wage: maaş çarpanı · speed: fiyatı hedefe yaklaştırma hızı · err: fiyat isabetsizliği
+// · eff: işletme verimi (fire, kuyruk, hizmet) sayesinde talep çarpanı. Eski kayıtlar Deneyimli kademeyle başlar.
+const MGR_TIERS = [
+  { id: 0, icon: '🎓', name: 'Stajyer', wage: 0.6, speed: 0.2, err: 0.08, eff: 0.97, txt: 'Ucuz; fiyatı yavaş ve kabaca ayarlar, hizmet zayıf. Küçük şubelere uygun.' },
+  { id: 1, icon: '👔', name: 'Deneyimli', wage: 1, speed: 0.35, err: 0, eff: 1.05, txt: 'Dengeli maaş, isabetli fiyat, talebi %5 artıran düzenli işletme.' },
+  { id: 2, icon: '🏆', name: 'Uzman', wage: 1.6, speed: 0.55, err: 0, eff: 1.12, txt: 'Pahalı; hızlı tepki, talebi %12 artırır. Büyük, yükseltilmiş şubelerde kendini öder.' },
+];
+const mgrTier = (st, sec) => MGR_TIERS[(st.sectors[sec] && st.sectors[sec].mgr) != null ? st.sectors[sec].mgr : 1] || MGR_TIERS[1];
+const hasMgr = (b) => b.autoPrice || b.autoStaff;
+// v10: yönetim seviyeleri; yalnızca şube anahtarlarını topluca ayarlar (kayıt uyumlu)
+const MODES = [
+  { id: 'manual', icon: '✋', name: 'Manuel', txt: 'Fiyat, ekip ve stok tamamen sende. Yönetici maaşı yok.', set: [false, false, false] },
+  { id: 'assist', icon: '💡', name: 'Yardımcı', txt: 'Her şeyi sen yönetirsin; şube kartında ücretsiz fiyat/ekip önerisi çıkar, tek dokunuşla uygularsın.', set: [false, false, false] },
+  { id: 'semi', icon: '⚙️', name: 'Yarı otomatik', txt: 'Stok sorumlusu stoğu, müdür fiyatı yönetir; ekip ve yatırım sende.', set: [true, true, false] },
+  { id: 'full', icon: '🤖', name: 'Tam otomatik', txt: 'Stok, fiyat ve ekip yöneticilerde. Büyümeyi de devretmek için direktör ata.', set: [true, true, true] },
+];
+const MODE = Object.fromEntries(MODES.map(m => [m.id, m]));
+function secMode(st, sec) { // kayıtlı mod yoksa şube anahtarlarından çıkarılır
+  const sc = st.sectors[sec]; if (sc && MODE[sc.mode]) return sc.mode;
+  const mine = st.branches.filter(b => b.sec === sec); if (!mine.length) return 'manual';
+  if (mine.every(b => b.autoStock && b.autoPrice && b.autoStaff)) return 'full';
+  if (mine.every(b => b.autoStock && b.autoPrice && !b.autoStaff)) return 'semi';
+  return mine.some(b => b.autoStock || b.autoPrice || b.autoStaff) ? 'custom' : 'manual';
+}
 const rivalPressure = (st, sec) => { let m = 1; if (st.rivals) for (const r of st.rivals) if (r.sec === sec) m *= 0.96; return m; };
 const lvlMul = (lvl) => 1 + 0.6 * (lvl - 1);
 const basePrice = (st, sec) => SEC[sec].P * st.priceMul;
@@ -989,7 +1013,7 @@ const capacity = (b) => b.cashiers * SEC[b.sec].K * (b.capMul || 1); // capMul: 
 function demandAt(st, b, price) {
   const s = SEC[b.sec];
   const camp = st.sectors[b.sec].campaign > 0 ? 1.35 : 1;
-  return s.D * Math.pow(lvlMul(b.lvl), s.G) * rampMul(st, b) * b.pop * camp * modMul(st, b.sec, 'demand') * repMul(st) * (1 + 0.05 * pk(st, 'demand')) * rivalPressure(st, b.sec) * megaDemand(st, b.sec) * regOf(b).dm
+  return s.D * Math.pow(lvlMul(b.lvl), s.G) * rampMul(st, b) * (hasMgr(b) ? mgrTier(st, b.sec).eff : 1) * b.pop * camp * modMul(st, b.sec, 'demand') * repMul(st) * (1 + 0.05 * pk(st, 'demand')) * rivalPressure(st, b.sec) * megaDemand(st, b.sec) * regOf(b).dm
     * regDemand(st, b, price) * Math.pow(refPrice(st, b.sec) / price, s.E);
 }
 // v6: bölge kuralının talebe etkisi (sektör bonusu, kalite duyarlılığı, fiyat savaşı)
@@ -1004,7 +1028,7 @@ function regDemand(st, b, price) {
 const wageMulOf = (st, sec) => st.wageMul * modMul(st, sec, 'wage');
 function wagesOf(st, b) {
   const s = SEC[b.sec];
-  return wageMulOf(st, b.sec) * (b.cashiers * s.Wc + mgrMul(st) * ((b.autoStock ? s.Wd : 0) + ((b.autoPrice || b.autoStaff) ? s.Wm : 0)));
+  return wageMulOf(st, b.sec) * (b.cashiers * s.Wc + mgrMul(st) * ((b.autoStock ? s.Wd : 0) + (hasMgr(b) ? s.Wm * mgrTier(st, b.sec).wage : 0)));
 }
 const directorWage = (st, sec) => SEC[sec].Wdir * wageMulOf(st, sec) * mgrMul(st);
 const regOf = (b) => REG[b.reg] || REGIONS[0];
@@ -1299,6 +1323,7 @@ function newBranch(st, sec, cost, reg) {
     last: { demand: 0, sold: 0, rev: 0, profit: 0, stockout: false, restocked: 0 }, born: st.day,
   };
   const sp = specOf(st, sec); if (sp) b.capMul = sp.cap;
+  const M = MODE[st.sectors[sec] && st.sectors[sec].mode]; if (M) [b.autoStock, b.autoPrice, b.autoStaff] = M.set; // v10: sektör seviyesine uyar
   st.branches.push(b);
   st.cash -= cost;
   return b;
@@ -1326,6 +1351,8 @@ function buyStockQty(st, b, qty, minCash) {
 }
 
 // Müdürün fiyat ve kadro kararı: talep modeline göre en kârlı (fiyat, ekip) çiftini arar.
+// v10: Yardımcı mod için tam arama (şubede müdür olmasa da fiyat ve ekibi birlikte önerir)
+function tipPlan(st, b) { const pl = managerPlan(st, Object.assign({}, b, { autoPrice: true, autoStaff: true })); return { p: pl.p, n: Math.max(1, Math.min(maxCashiers(b), pl.n)), v: pl.v }; }
 function managerPlan(st, b) {
   const s = SEC[b.sec], P0 = refPrice(st, b.sec), u = branchUnit(st, b), wc = s.Wc * wageMulOf(st, b.sec), lm = leaderMul(st, b);
   let best = { p: b.price, n: b.cashiers, v: -Infinity };
@@ -1393,7 +1420,8 @@ function simDay(st) {
     // müdür: fiyatı yavaşça hedefe çeker, ekibi birer birer ayarlar
     if (b.autoPrice || b.autoStaff) {
       const plan = managerPlan(st, b);
-      if (b.autoPrice) b.price += (plan.p - b.price) * 0.35;
+      const T = mgrTier(st, b.sec);
+      if (b.autoPrice) b.price += (plan.p * (1 + T.err * hashNoise(st.seed, st.day, 31 + b.id)) - b.price) * T.speed; // v10: müdür kademesi
       if (b.autoStaff && plan.n !== b.cashiers) b.cashiers += plan.n > b.cashiers ? 1 : -1;
     }
   }
@@ -1848,6 +1876,25 @@ const ACTIONS = {
     if (key === 'autoStaff' && b[key] && b.cashiers < 1) b.cashiers = 1;
     return true;
   },
+  setMode(st, sec, mode) { // v10: sektörün yönetim seviyesi
+    const M = MODE[mode]; if (!M || !SEC[sec]) return 'Geçersiz seviye.';
+    st.sectors[sec].mode = mode;
+    for (const b of st.branches) if (b.sec === sec) { [b.autoStock, b.autoPrice, b.autoStaff] = M.set; if (b.autoStaff && b.cashiers < 1) b.cashiers = 1; }
+    return true;
+  },
+  setMgrTier(st, sec, t) {
+    if (!SEC[sec] || !MGR_TIERS[t]) return 'Geçersiz kademe.';
+    if (st.sectors[sec].mgr === t) return true;
+    const fee = mgrHireFee(st, sec, t); if (st.cash < fee) return 'İşe alım bedeli için nakit yok (' + money(fee) + ').';
+    st.cash -= fee; st.sectors[sec].mgr = t;
+    log(st, MGR_TIERS[t].icon + ' ' + SEC[sec].name + ' müdürleri artık ' + MGR_TIERS[t].name + ' kademesinde' + (fee ? ' (işe alım ' + money(fee) + ')' : '') + '.', '');
+    return true;
+  },
+  applyTip(st, id) { // v10: Yardımcı mod önerisi
+    const b = st.branches.find(x => x.id === id); if (!b) return 'Şube yok.';
+    const plan = tipPlan(st, b); b.price = plan.p; b.cashiers = plan.n;
+    return true;
+  },
   setAll(st, key, on, sec) { // tüm şubelerde (ya da bir sektörde) bir otomasyonu aç/kapat
     if (!['autoStock', 'autoPrice', 'autoStaff'].includes(key)) return 'Geçersiz ayar.';
     for (const b of st.branches) if (!sec || b.sec === sec) { b[key] = !!on; if (key === 'autoStaff' && on && b.cashiers < 1) b.cashiers = 1; }
@@ -2251,6 +2298,8 @@ function turnTick(st) {
 }
 // v7: devralınan borç 90 günlük yapılandırılmış krediye döner; yapılandırma faizi 90 günlük kredinin yarısıdır
 const turnDebtTotal = (st, d) => Math.round(d.debt * (1 + loanRate(st, 1) * 0.5));
+// v10: daha üst kademeye geçişte, şube başına 10 günlük yeni müdür maaşı kadar işe alım bedeli; alta inmek bedelsiz
+const mgrHireFee = (st, sec, t) => { const cur = mgrTier(st, sec); if (t <= cur.id) return 0; const n = st.branches.filter(b => b.sec === sec && hasMgr(b)).length; return Math.round(n * 10 * SEC[sec].Wm * MGR_TIERS[t].wage * wageMulOf(st, sec) / 1000) * 1000; };
 const specSwitchCost = (st, sec) => { let v = 0; for (const b of st.branches) if (b.sec === sec) v += b.invested; return Math.round(v * SPEC_SWITCH / 1000) * 1000; };
 const csTransferCost = (st, id) => { let c = 0; for (let i = csl(st, id); i < CS_TRANSFER_LVL; i++) c += csCost(i); return c * CS_TRANSFER_MUL; };
 const divPool = (st) => Math.max(0, Math.min(st.cash, profit30(st) - st.board.divRecent));
@@ -2781,10 +2830,11 @@ function branchCard(b, compact) {
       <button class="btn small" data-a="staff" data-id="${b.id}" data-d="1" ${b.autoStaff ? 'disabled' : ''}>Ekip + <span class="sub">${money(s.Wc * wm)}/gün</span></button>
       <button class="btn small gold" data-a="upgrade" data-id="${b.id}" ${b.lvl >= MAX_LEVEL || st.cash < upgradeCost(st, b) ? 'disabled' : ''}>⬆ Yükselt ${b.lvl >= MAX_LEVEL ? '' : money(upgradeCost(st, b))}</button>
     </div>
+    ${secMode(st, b.sec) === 'assist' && !b.autoPrice && !b.autoStaff ? (() => { const pl = tipPlan(st, b), n = pl.n, same = Math.abs(pl.p - b.price) / b.price < 0.02 && n === b.cashiers; return `<div class="row between" style="margin-top:8px"><span class="sub">💡 Öneri: fiyat ${money(pl.p)} · ekip ${n}${same ? ' (zaten uygulanmış)' : ''}</span><button class="btn small" data-a="applyTip" data-id="${b.id}" ${same ? 'disabled' : ''}>Uygula</button></div>`; })() : ''}
     <div style="display:grid;gap:6px;margin-top:10px">
       ${tg('autoStock', '📦 Otomatik stok', 'Stok sorumlusu stoğu yeniler', s.Wd)}
-      ${tg('autoPrice', '🏷️ Otomatik fiyat', 'Müdür en kârlı fiyatı bulur', s.Wm)}
-      ${tg('autoStaff', '👥 Otomatik kadro', 'Müdür satış ekibini ayarlar (müdür maaşı bir kez ödenir)', s.Wm)}
+      ${tg('autoPrice', '🏷️ Otomatik fiyat', mgrTier(st, b.sec).icon + ' ' + mgrTier(st, b.sec).name + ' müdür fiyatı ayarlar', s.Wm * mgrTier(st, b.sec).wage)}
+      ${tg('autoStaff', '👥 Otomatik kadro', 'Müdür satış ekibini ayarlar (müdür maaşı bir kez ödenir)', s.Wm * mgrTier(st, b.sec).wage)}
     </div>
     <div class="row between" style="margin-top:8px"><span class="sub">Gider: maaş ${money(wagesOf(st, b))} + kira ${money(rentOf(st, b))} /gün</span>
       <button class="btn small red" data-a="sell" data-id="${b.id}">Sat (${money(b.invested * 0.5)})</button></div>
@@ -2869,11 +2919,7 @@ function renderSectorDetail(sid) {
     ${st.day < st.priceWar.until && mine.some(b => regRule(b.reg) && regRule(b.reg).priceWar) ? `<div class="chip" style="margin-top:6px;border-color:var(--red)">⚔️ Kuzey Amerika'da fiyat savaşı: ${st.priceWar.until - st.day} gün</div>` : ''}${bulkRow(sid)}
     <div style="display:grid;gap:6px;margin-top:10px">
       <button class="toggle" data-a="director" data-sec="${sid}" role="switch" aria-checked="${!!sc.director}"><span><b>🧑‍💼 Sektör direktörü (otomatik büyüme)</b><br><span class="sub">Yedek nakit bırakarak kendi başına şube açar (stokçu ve müdürüyle; bölge dolunca aynı ya da alt kademedeki açık bölgeye) ve yükseltir · ${money(directorWage(st, sid))}/gün</span></span><span class="sw ${sc.director ? 'on' : ''}"></span></button>
-      <div class="row wrap">
-        <span class="sub" style="flex-basis:100%">Bu sektördeki tüm şubeler:</span>
-        <button class="btn small" data-a="setAllSec" data-sec="${sid}" data-on="1">Hepsini otomatiğe al</button>
-        <button class="btn small" data-a="setAllSec" data-sec="${sid}" data-on="0">Hepsini elle yönet</button>
-      </div>
+      ${modeCard(sid)}
     </div>
   </div>`;
   h += specCard(sid, mine);
@@ -2892,6 +2938,15 @@ function renderSectorDetail(sid) {
   h += `<div class="branch-list ${compact ? 'compact' : ''}">`;
   for (const b of list) h += compact && !brOpen.has(b.id) ? branchRow(b) : branchCard(b, compact);
   return h + '</div>';
+}
+// v10: yönetim seviyesi ve müdür kademesi seçimi
+function modeCard(sid) {
+  const cur = secMode(st, sid), T = mgrTier(st, sid), M = MODE[cur];
+  const modes = MODES.map(m => `<button class="${m.id === cur ? 'on' : ''}" data-a="setMode" data-sec="${sid}" data-k="${m.id}" role="radio" aria-checked="${m.id === cur}">${m.icon} ${m.name}</button>`).join('');
+  const tiers = MGR_TIERS.map(t => { const fee = mgrHireFee(st, sid, t.id); return `<button class="${t.id === T.id ? 'on' : ''}" data-a="setMgr" data-sec="${sid}" data-k="${t.id}" role="radio" aria-checked="${t.id === T.id}" ${t.id !== T.id && st.cash < fee ? 'disabled' : ''}>${t.icon} ${t.name}<br><span class="sub">maaş ×${t.wage}${fee ? ' · ' + money(fee) : ''}</span></button>`; }).join('');
+  return `<div><span class="sub">Yönetim seviyesi</span><div class="seg" role="radiogroup" aria-label="Yönetim seviyesi" style="margin-top:4px">${modes}</div>
+    <div class="sub" style="margin-top:4px">${M ? esc(M.txt) : 'Özel: şubelerde farklı anahtarlar açık.'}</div></div>
+    <div><span class="sub">Müdür kademesi · ${esc(T.txt)}</span><div class="seg" role="radiogroup" aria-label="Müdür kademesi" style="margin-top:4px">${tiers}</div></div>`;
 }
 let brFilter = 'all', brView = null, stockDaysSel = 5; const brOpen = new Set();
 // v9: toplu stok siparişi çubuğu (yalnızca elle stoklanan şube varsa)
@@ -3639,6 +3694,9 @@ function panelClick(e) {
     case 'repay': case 'buyRival': doAction(a, id); return;
     case 'perk': { const r = buyPerk(meta, el.dataset.k); if (r === true) { saveMeta(); SFX.coin(); } else { SFX.error(); toast(r, 'bad'); } renderAll(true); return; }
     case 'prestige': openPrestige(); return;
+    case 'setMode': doAction('setMode', el.dataset.sec, el.dataset.k); return;
+    case 'setMgr': doAction('setMgrTier', el.dataset.sec, +el.dataset.k); return;
+    case 'applyTip': doAction('applyTip', id); return;
     case 'setAllSec':
       for (const k of ['autoStock', 'autoPrice', 'autoStaff']) act(st, 'setAll', k, el.dataset.on === '1', el.dataset.sec);
       if (el.dataset.on === '1') SFX.hire(); else SFX.click();
@@ -3810,7 +3868,7 @@ window.G = {
   SECTORS, SEC, EVENTS, CARDS, SYNERGIES, PERKS, RANKS, createState, simDay, act, netWorth, demandAt, managerPlan, botRun, money,
   STOCKS, PROPS, LUX, offlineSummary, applyOffline, checkOffline, PROFILES, applyProfile, skyAt, spawnPops, portfolioValue, propsValue, rebuildTicker,
   migrate, curRank, loanLimit, visionFor, companyValue, marketShare, upgradeAllPlan, staffPlan, bracketTax, periodTax, profit30, divPool,
-  REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick, triggerEvent, directorRegion, marketTick, goalsTick, regionRulesTick, GOAL_KINDS, REG_RULES, SPECS, refPrice, capacity, SELLERS, negoSeller, SECTOR_PROFILE, hashNoise, rampMul, propTick, propNet, propSellMul, marketHeat, STOCK_DAYS, stockAllPlan, DAY_SEC, creditRoom, supplierLine, turnDebtTotal,
+  REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick, triggerEvent, directorRegion, marketTick, goalsTick, regionRulesTick, GOAL_KINDS, REG_RULES, SPECS, refPrice, capacity, SELLERS, negoSeller, SECTOR_PROFILE, hashNoise, rampMul, propTick, propNet, propSellMul, marketHeat, STOCK_DAYS, stockAllPlan, DAY_SEC, MGR_TIERS, MODES, secMode, mgrHireFee, tipPlan, creditRoom, supplierLine, turnDebtTotal,
   crisisPolicy, policyPick, CSUITE, MEGA, megaValue, csCost, csWage, openCost, upgradeCost, loseHeart, buyPerk, spawnCard, refreshSynergy, unitCost, rentOf, wagesOf,
   newGame: (seed) => newGame(seed),
   load: () => { const s = loadSave(); if (s) startGame(s); return !!s; },
