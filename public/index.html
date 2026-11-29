@@ -187,6 +187,26 @@
     #toasts{bottom:calc(80px + env(safe-area-inset-bottom))}
     #city{height:120px}
   }
+  /* v4: kasa etiketi, toplu işlemler, yönetim kurulu, kayyum */
+  .cashLbl{font-size:10px;letter-spacing:.6px;text-transform:uppercase;color:var(--dim);line-height:1}
+  #walletPill{cursor:pointer;color:#c5e1a5}
+  .bulk{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+  .bulk .btn{width:100%;line-height:1.25}
+  .btn .sub{font-weight:500}
+  .btn.gold .sub{color:#4a3d00}
+  .ordRow{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:5px}
+  .ordRow .btn{width:100%;padding:6px 4px}
+  .ordRow .btn.on{border-color:var(--gold);color:var(--gold)}
+  .cs{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--line)}
+  .cs:last-child{border-bottom:0}
+  .cs .ci{font-size:26px;width:34px;text-align:center}
+  .cs .cb{flex:1;min-width:0}
+  .cs .row .btn{flex:1 1 auto}
+  .restr{border-color:rgba(239,83,80,.7);background:linear-gradient(160deg,#3a1518,#1d2945);box-shadow:0 0 18px rgba(239,83,80,.25)}
+  .restr h3{color:#ff8a80}
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+  .split > div{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+  .split b{display:block;font-size:17px}
   @media (prefers-reduced-motion: reduce){*{animation-duration:.01ms!important;transition:none!important}}
 </style>
 </head>
@@ -195,7 +215,8 @@
   <div id="top">
     <div class="row between">
       <div>
-        <div class="cash" id="cash">₺0</div>
+        <div class="cashLbl">🏢 Şirket Kasası</div>
+        <div class="cash" id="cash" title="Şirket Kasası: şube, maaş, borsa ve mülk harcamaları buradan yapılır">₺0</div>
         <div class="sub" id="nw">Net değer ₺0</div>
       </div>
       <div class="row">
@@ -212,6 +233,7 @@
       <span class="pill" id="day">Gün 0</span>
       <span class="pill" id="rank">Esnaf</span>
       <span class="pill" id="daily">Günlük kâr ₺0</span>
+      <span class="pill" id="walletPill" title="Kişisel Servet: Başkan maaşı ve temettüden gelir; Başkanlık Koleksiyonu yalnızca bununla alınır">👛 ₺0</span>
       <span class="pill" id="repPill" title="Holding itibarı: tüm şubelerin müşteri akışını etkiler">⭐ 50</span>
       <span class="pill" title="Güven: borç, ödenmeyen kredi taksiti ve riskli kararlar kalp götürür"><span class="hearts" id="hearts">❤❤❤</span></span>
       <span class="pill titlechip hidden" id="titlePill"></span>
@@ -291,19 +313,19 @@ for (const s of SECTORS) {
 const SEC = Object.fromEntries(SECTORS.map(s => [s.id, s]));
 
 const MAX_BRANCHES = 8, MAX_LEVEL = 5, START_CASH = 150e3, WIN_NW = 1e9, START_HEARTS = 3, DEBT_DAYS_PER_HEART = 10;
-const SAVE_VERSION = 3;
+const SAVE_VERSION = 4;
 
 // ---- kariyer merdiveni: her rütbe yeni sektörlerin ve özelliklerin kilidini açar ----
 const RANKS = [[0, 'Mahalle Esnafı'], [500e3, 'Semt Tüccarı'], [5e6, 'Zincir Patronu'], [50e6, 'Sanayici'], [1e9, 'Holding Başkanı']];
 const RANK_INFO = [
   { icon: '🧺', unlock: 'Büfe, Kafe ve Market' },
   { icon: '🏬', unlock: 'Restoran ve Butik sektörleri · Banka & Kredi' },
-  { icon: '🔗', unlock: 'Oto Galeri ve Lojistik sektörleri · Rakip Satın Alma' },
-  { icon: '🏭', unlock: 'Teknoloji ve Enerji sektörleri · 1,5 kat kredi limiti' },
+  { icon: '🔗', unlock: 'Oto Galeri ve Lojistik sektörleri · Rakip Satın Alma · Merkez Ofis (C-Level)' },
+  { icon: '🏭', unlock: 'Teknoloji ve Enerji sektörleri · 1,5 kat kredi limiti · Mega Projeler' },
   { icon: '👑', unlock: 'Global Holding Kur (Prestij)' },
 ];
 const SECTOR_RANK = { bufe: 0, kafe: 0, market: 0, restoran: 1, butik: 1, galeri: 2, lojistik: 2, tekno: 3, enerji: 3 };
-const BANK_RANK = 1, MA_RANK = 2;
+const BANK_RANK = 1, MA_RANK = 2, CSUITE_RANK = 2, MEGA_RANK = 3;
 
 // ---- pasif haber olayları (karar istemez) ----
 const EVENTS = [
@@ -408,6 +430,15 @@ const CARDS = [
       { label: 'Transfer et', desc: 'Üç günlük ciro · tüm şubelerin itibarı artar', fx: { cash: -3, pop: 0.15, rep: 3 } },
       { label: 'Teşekkür et, reddet', desc: 'Hiçbir şey değişmez', fx: {} },
     ] },
+  // yalnızca pazar payı %80'i aşınca simDay tarafından açılır (rastgele havuza girmez)
+  { id: 'antitrust', icon: '⚖️', title: 'Rekabet Kurumu soruşturması', when: () => false,
+    text: p => 'Rekabet Kurumu, ' + secNames(p.secs) + ' pazarındaki %80\'i aşan payın nedeniyle hakim durumun kötüye kullanılması soruşturması açtı.', def: 1,
+    opts: [
+      { label: 'Uzlaş: bir şubeyi devret', desc: 'En düşük seviyeli şuben yarı fiyatına satılır · İtibar +3', fx: { divest: 1, rep: 3 } },
+      { label: 'İdari para cezasını öde', desc: 'Üç günlük ciro · İtibar −3', fx: { cash: -3, rep: -3 } },
+      { label: 'Mahkemede sonuna kadar savaş', desc: '%50 ihtimalle kaybedersin: ❤ −1, ağır ceza, 2 şube devri, İtibar −12', risky: true,
+        risk: { p: 0.5, bad: { cash: -6, rep: -12, hearts: -1, divest: 2 }, badText: 'Mahkeme Rekabet Kurumunu haklı buldu!', good: { rep: 3 }, goodText: 'Mahkeme soruşturmayı düşürdü.' } },
+    ] },
 ];
 const CARD = Object.fromEntries(CARDS.map(c => [c.id, c]));
 
@@ -441,7 +472,7 @@ function refreshSynergy(st, quiet) {
 
 // ---- finans ----
 const LOAN_TERMS = [{ days: 30, rate: 0.06 }, { days: 90, rate: 0.15 }, { days: 180, rate: 0.28 }];
-const TAX_RATE = 0.2, TAX_PERIOD = 30, LOAN_MISS_DAYS = 5, CALM_DAYS_PER_HEART = 90;
+const TAX_PERIOD = 30, LOAN_MISS_DAYS = 5, CALM_DAYS_PER_HEART = 90;
 const RIVAL_PREFIX = ['Yıldız', 'Anadolu', 'Kuzey', 'Mavi', 'Altın', 'Doğa', 'Merkez', 'Yeni Nesil', 'Boğaz', 'Ege'];
 const RIVAL_SUFFIX = ['Ltd.', 'A.Ş.', 'Grubu', 'Ticaret'];
 
@@ -526,6 +557,56 @@ const luxSum = (st, f) => { let v = 0; for (const x of st.lux || []) v += LUXM[x
 // ---- çevrimdışı kazanç: gerçek zaman oyun günü değildir; 1 saat = 10 otomatik günün kârı ----
 const OFFLINE_MIN_MS = 5 * 60e3, OFFLINE_MAX_MS = 8 * 3600e3, OFFLINE_DAYS_PER_HOUR = 10;
 
+// ---- v4: kademeli kurumlar vergisi (dönem kârına göre dilimler) ----
+const TAX_BRACKETS = [[1e6, 0.15], [10e6, 0.2], [100e6, 0.25], [Infinity, 0.3]];
+function bracketTax(profit) {
+  let tax = 0, lo = 0;
+  for (const [hi, r] of TAX_BRACKETS) { if (profit <= lo) break; tax += (Math.min(profit, hi) - lo) * r; lo = hi; }
+  return tax;
+}
+
+// ---- v4: Merkez Ofis, C-Level yöneticiler (seviye 0 = koltuk boş) ----
+const CSUITE = [
+  { id: 'cfo', icon: '💼', name: 'CFO', title: 'Finans Direktörü', desc: l => 'Kredi faizi −%' + 8 * l + ' · vergi −%' + 4 * l + ' · hisse temettüsü +%' + 10 * l },
+  { id: 'cmo', icon: '📣', name: 'CMO', title: 'Pazarlama Direktörü', desc: l => 'Tüm talep +%' + 4 * l + ' · itibar kayıpları −%' + 10 * l },
+  { id: 'coo', icon: '⚙️', name: 'COO', title: 'Operasyon Direktörü', desc: l => 'Şube açma ve yükseltme maliyeti −%' + 5 * l + ' · tedarik krizi hasarı −%' + 10 * l },
+];
+const CSU = Object.fromEntries(CSUITE.map(c => [c.id, c]));
+const CS_MAX = 5;
+const csCost = (l) => 1.5e6 * Math.pow(3, l);             // l → l+1 seviyesine çıkış bedeli
+const csWage = (l) => { let w = 0; for (let i = 0; i < l; i++) w += csCost(i) / 150; return w; }; // günlük toplam maaş
+const CS_TRANSFER_LVL = 3, CS_TRANSFER_MUL = 1.25;
+const csl = (st, id) => (st.cSuite && st.cSuite[id]) || 0;
+
+// ---- v4: Yönetim Kurulu, Başkan maaşı ve temettü ----
+const SALARY_TIERS = [0, 0.05, 0.1, 0.2];                 // son 30 günlük kârın oranı (aylık maaş)
+const DIV_WITHHOLD = 0.1;                                  // temettü stopajı
+const DIV_SAFE = 0.5, DIV_GREEDY = 0.7;                    // 30 günlük kârın bu oranından fazlası itibarı/büyümeyi bozar
+
+// ---- v4: pazar payı ve Rekabet Kurumu ----
+const MARKET_BASE = 6;                                     // her sektörde rakiplerin şube eşdeğeri (seviye ağırlıklı)
+const ANTITRUST_SHARE = 0.8, ANTITRUST_COOLDOWN = 60;
+
+// ---- v4: Mega Projeler (inşa süresi, bitince değer çarpanı ve kalıcı etki) ----
+const MEGA = [
+  { id: 'teknokent', icon: '🏙️', name: 'Holding Teknokenti', price: 100e6, days: 30, val: 1.4, desc: 'Tüm sektörlerde talep +%6, Teknoloji talebi +%15' },
+  { id: 'enerjiag', icon: '🌞', name: 'Yenilenebilir Enerji Ağı', price: 250e6, days: 45, val: 1.4, desc: 'Tüm şubelerde kira ve ürün maliyeti −%8' },
+  { id: 'medya', icon: '📡', name: 'Global Medya Grubu', price: 500e6, days: 50, val: 1.5, desc: 'İtibar tabanı +10, kart ve kriz itibar kayıpları −%25' },
+  { id: 'banka', icon: '🏦', name: 'Kendi Yatırım Bankanı Kur', price: 1e9, days: 60, val: 1.6, desc: 'Kredi faizi −%40, kredi limiti 2 kat, mülk kiraları +%20' },
+];
+const MEGAM = Object.fromEntries(MEGA.map(m => [m.id, m]));
+const megaDone = (st, id) => !!(st.megaProjects && st.megaProjects[id] && st.megaProjects[id].left <= 0);
+
+// ---- v4: kayyum / yeniden yapılandırma ----
+const RESTRUCT_DAYS = 30, RESTRUCT_OK_DAYS = 5;
+const POLICIES = [
+  { id: 'manual', icon: '🧠', name: 'Manuel karar ver', desc: 'Her kartta kararı sen verirsin' },
+  { id: 'safe', icon: '🤵', name: 'Danışman', desc: 'Her zaman güvenli seçenek' },
+  { id: 'rep', icon: '⭐', name: 'İtibarı koru', desc: 'Gerekirse ceza öder, itibarı en yüksek seçeneği seçer' },
+  { id: 'cash', icon: '💰', name: 'Nakdi koru', desc: 'En az nakit harcayan seçeneği seçer (riskli olanlar hariç)' },
+];
+const TP_STEPS = [0, 0.1, 0.25, 0.5], SL_STEPS = [0, 0.1, 0.2, 0.3];
+
 // ============================ RASTGELELİK ============================
 function rnd(st) { // mulberry32, durumu kayda yazılabilsin diye st.r içinde
   st.r = (st.r + 0x6D2B79F5) | 0;
@@ -552,6 +633,9 @@ function createState(seed, meta) {
     perks, gen: ((meta && meta.prestiges) || 0) + 1, stats: { cards: 0, deals: 0, loans: 0 },
     // v3 alanları: borsa, gayrimenkul, koleksiyon, haber bandı, çevrimdışı kazanç
     mkt: null, port: {}, props: [], lux: [], news: [], upcoming: null, lastSeen: 0,
+    // v4 alanları: kişisel servet, yönetim kurulu, C-Level, otomasyon politikaları, mega projeler, kayyum
+    personalWealth: 0, board: defBoard(), cSuite: { cfo: 0, cmo: 0, coo: 0 }, autoPolicies: defPolicies(),
+    megaProjects: {}, restructuringDays: 0, restrOk: 0, restrDay: 0, nextAudit: 0,
   };
   st.settings.offline = true;
   for (const s of SECTORS) st.sectors[s.id] = { entered: false, director: false, campaign: 0 };
@@ -559,7 +643,10 @@ function createState(seed, meta) {
   return st;
 }
 
-// Eski (v1/v2) kayıtları güvenle güncel sürüme taşır: eksik alanlar varsayılanla doldurulur, mevcut ilerleme korunur.
+function defBoard() { return { salary: 0, tier: 0, salaryPaid: 0, divPaid: 0, divRecent: 0 }; }
+function defPolicies() { return { crisis: 'manual', orders: {} }; }
+
+// Eski (v1/v2/v3) kayıtları güvenle güncel sürüme taşır: eksik alanlar varsayılanla doldurulur, mevcut ilerleme korunur.
 function migrate(s) {
   for (const sec of SECTORS) if (!s.sectors[sec.id]) s.sectors[sec.id] = { entered: false, director: false, campaign: 0 };
   s.settings = Object.assign({ autoStock: false, autoPrice: false, autoStaff: false, pauseOnCard: true, autoDecide: false, offline: true }, s.settings || {});
@@ -568,6 +655,10 @@ function migrate(s) {
     rep: 50, synergy: [], pending: null, lastCard: '', nextCard: (s.day || 0) + 10,
     loans: [], loanSeq: 1, taxAcc: 0, taxPaid: 0, rivals: [], nextRival: 0, calm: 0, perks: {}, gen: 1,
     stats: { cards: 0, deals: 0, loans: 0 }, wonDay: s.won ? s.day : 0, mods: [], log: [], hist: [],
+    // v4: eski tek kasa doğrudan Şirket Kasası olur; kişisel servet sıfırdan başlar
+    personalWealth: 0, board: defBoard(), cSuite: { cfo: 0, cmo: 0, coo: 0 },
+    autoPolicies: { crisis: s.settings.autoDecide ? 'safe' : 'manual', orders: {} },
+    megaProjects: {}, restructuringDays: 0, restrOk: 0, restrDay: 0, nextAudit: 0,
   };
   for (const k in def) if (s[k] === undefined || s[k] === null && k !== 'pending') s[k] = def[k];
   if (typeof s.maxHearts !== 'number') s.maxHearts = START_HEARTS;
@@ -575,6 +666,13 @@ function migrate(s) {
   if (s.pending && !CARD[s.pending.id]) s.pending = null;
   if (!s.mkt || !s.mkt.p) initMarket(s);
   for (const x of STOCKS) if (!(x.id in s.mkt.p)) { s.mkt.p[x.id] = s.mkt.f[x.id] = x.p * (s.priceMul || 1); s.mkt.h[x.id] = [s.mkt.p[x.id]]; }
+  if (typeof s.personalWealth !== 'number' || !isFinite(s.personalWealth)) s.personalWealth = 0;
+  s.board = Object.assign(defBoard(), s.board);
+  for (const c of CSUITE) s.cSuite[c.id] = Math.max(0, Math.min(CS_MAX, s.cSuite[c.id] | 0));
+  s.autoPolicies = Object.assign(defPolicies(), s.autoPolicies);
+  if (!POLICIES.some(x => x.id === s.autoPolicies.crisis)) s.autoPolicies.crisis = 'manual';
+  for (const id in s.megaProjects) if (!MEGAM[id]) delete s.megaProjects[id];
+  if (s.over) s.restructuringDays = 0;
   s.props = s.props.filter(x => PROP[x.type]); s.lux = s.lux.filter(x => LUXM[x.id]);
   for (const id in s.port) if (!STK[id]) delete s.port[id];
   refreshSynergy(s, true);
@@ -588,20 +686,27 @@ function modMul(st, sec, field) {
   if (st.synergy) for (const id of st.synergy) for (const f of SYN[id].fx) if (f[field] && (!f.secs || f.secs.includes(sec))) m *= f[field];
   return m;
 }
-const repTarget = (st) => Math.min(85, 50 + 0.5 * luxSum(st, 'rep'));
+const repTarget = (st) => Math.min(90, 50 + 0.5 * luxSum(st, 'rep') + (megaDone(st, 'medya') ? 10 : 0));
 const repMul = (st) => 0.85 + 0.3 * (st.rep == null ? 50 : st.rep) / 100;
 const mgrMul = (st) => 1 - 0.1 * pk(st, 'mgr');
 const rivalPressure = (st, sec) => { let m = 1; if (st.rivals) for (const r of st.rivals) if (r.sec === sec) m *= 0.96; return m; };
 const lvlMul = (lvl) => 1 + 0.6 * (lvl - 1);
 const basePrice = (st, sec) => SEC[sec].P * st.priceMul;
-const unitCost = (st, sec) => SEC[sec].U * st.priceMul * modMul(st, sec, 'unit') * (1 - 0.04 * pk(st, 'supply'));
+// COO tedarik krizlerinin (maliyet artışı) hasarını seviye başına %10 azaltır; enerji ağı maliyeti düşürür
+function unitCost(st, sec) {
+  let um = modMul(st, sec, 'unit');
+  if (um > 1) um = 1 + (um - 1) * (1 - 0.1 * csl(st, 'coo'));
+  return SEC[sec].U * st.priceMul * um * (1 - 0.04 * pk(st, 'supply')) * (megaDone(st, 'enerjiag') ? 0.92 : 1);
+}
+const megaDemand = (st, sec) => (megaDone(st, 'teknokent') ? (sec === 'tekno' ? 1.06 * 1.15 : 1.06) : 1) * (1 + 0.04 * csl(st, 'cmo'));
 const maxCashiers = (b) => 2 + 2 * b.lvl;
-const rentOf = (st, b) => SEC[b.sec].R * (1 + 0.4 * (b.lvl - 1)) * modMul(st, b.sec, 'rent');
+const rentOf = (st, b) => SEC[b.sec].R * (1 + 0.4 * (b.lvl - 1)) * modMul(st, b.sec, 'rent') * (megaDone(st, 'enerjiag') ? 0.92 : 1);
+const propRent = (st, x) => x.v * PROP[x.type].yield * (megaDone(st, 'banka') ? 1.2 : 1);
 const capacity = (b) => b.cashiers * SEC[b.sec].K;
 function demandAt(st, b, price) {
   const s = SEC[b.sec];
   const camp = st.sectors[b.sec].campaign > 0 ? 1.35 : 1;
-  return s.D * lvlMul(b.lvl) * b.pop * camp * modMul(st, b.sec, 'demand') * repMul(st) * (1 + 0.05 * pk(st, 'demand')) * rivalPressure(st, b.sec)
+  return s.D * lvlMul(b.lvl) * b.pop * camp * modMul(st, b.sec, 'demand') * repMul(st) * (1 + 0.05 * pk(st, 'demand')) * rivalPressure(st, b.sec) * megaDemand(st, b.sec)
     * Math.pow(basePrice(st, b.sec) / price, s.E);
 }
 const wageMulOf = (st, sec) => st.wageMul * modMul(st, sec, 'wage');
@@ -610,18 +715,27 @@ function wagesOf(st, b) {
   return wageMulOf(st, b.sec) * (b.cashiers * s.Wc + mgrMul(st) * ((b.autoStock ? s.Wd : 0) + ((b.autoPrice || b.autoStaff) ? s.Wm : 0)));
 }
 const directorWage = (st, sec) => SEC[sec].Wdir * wageMulOf(st, sec) * mgrMul(st);
-const openCost = (st, sec) => SEC[sec].C * (1 + 0.2 * st.branches.filter(b => b.sec === sec).length);
-const upgradeCost = (b) => SEC[b.sec].C * 0.6 * b.lvl;
+const openCost = (st, sec) => SEC[sec].C * (1 + 0.2 * st.branches.filter(b => b.sec === sec).length) * cooMul(st);
+const cooMul = (st) => 1 - 0.05 * csl(st, 'coo');
+const upgradeCost = (st, b) => SEC[b.sec].C * 0.6 * b.lvl * cooMul(st);
 const campaignCost = (st, sec) => SEC[sec].C * 0.1 * Math.max(1, st.branches.filter(b => b.sec === sec).length);
 const loanDebt = (st) => { let d = 0; for (const l of st.loans || []) d += l.left; return d; };
 
 const portfolioValue = (st) => { let v = 0; if (st.mkt) for (const id in st.port || {}) v += st.port[id].q * st.mkt.p[id]; return v; };
 const propsValue = (st) => { let v = 0; for (const x of st.props || []) v += x.v; return v; };
-function netWorth(st) {
+// Mega projeler: inşaatta harcanan tutarın %80'i, bitince maliyet × değer çarpanı şirket değerine sayılır
+function megaValue(st) {
+  let v = 0;
+  for (const id in st.megaProjects || {}) { const M = MEGAM[id], p = st.megaProjects[id]; const base = p.paid || M.price; v += p.left > 0 ? base * 0.8 : base * M.val; }
+  return v;
+}
+// Şirket değeri (kasa + varlıklar − borç); net değer = şirket değeri + Başkanın kişisel serveti ve koleksiyonu
+function companyValue(st) {
   let v = st.cash;
   for (const b of st.branches) v += b.invested * 0.7 + b.stock * unitCost(st, b.sec);
-  return v + portfolioValue(st) + propsValue(st) + luxSum(st, 'price') * LUX_NW - loanDebt(st);
+  return v + portfolioValue(st) + propsValue(st) + megaValue(st) - loanDebt(st);
 }
+function netWorth(st) { return companyValue(st) + (st.personalWealth || 0) + luxSum(st, 'price') * LUX_NW; }
 function rankIdxOf(nw) { let r = 0; RANKS.forEach(([t], i) => { if (nw >= t) r = i; }); return r; }
 const curRank = (st) => Math.max(st.rankIdx || 0, rankIdxOf(netWorth(st)));
 function rankOf(nw) { return RANKS[rankIdxOf(nw)][1]; }
@@ -632,14 +746,91 @@ function log(st, text, kind) {
   if (st.log.length > 60) st.log.length = 60;
   if (typeof onLog === 'function') onLog(text, kind);
 }
-function addRep(st, d) { st.rep = Math.max(0, Math.min(100, (st.rep == null ? 50 : st.rep) + d)); }
+// CMO ve medya grubu itibar kayıplarını yumuşatır
+function addRep(st, d) {
+  if (d < 0) d *= (1 - 0.1 * csl(st, 'cmo')) * (megaDone(st, 'medya') ? 0.75 : 1);
+  st.rep = Math.max(0, Math.min(100, (st.rep == null ? 50 : st.rep) + d));
+}
 function loseHeart(st, why) {
   if (st.over) return;
+  if (st.restructuringDays > 0) { log(st, why + ' (Kayyum süreci zaten sürüyor.)', 'bad'); return; }
   st.hearts--; st.calm = 0;
   if (typeof onHeart === 'function') onHeart();
-  if (st.hearts <= 0) { st.over = true; log(st, why + ' Güvenin tamamen tükendi. Holding iflas etti!', 'bad'); }
+  if (st.hearts <= 0) { st.hearts = 0; startRestructuring(st, why); }
   else log(st, why + ' ❤ Kalan güven: ' + st.hearts, 'bad');
 }
+// Kalpler bitince oyun hemen bitmez: 30 günlük kayyum / yeniden yapılandırma süreci başlar.
+function startRestructuring(st, why) {
+  st.restructuringDays = RESTRUCT_DAYS; st.restrOk = 0; st.restrDay = st.day; // süre ertesi günden sayılır
+  log(st, why + ' Güvenin tükendi! ⚖️ Mahkeme ' + RESTRUCT_DAYS + ' günlük kayyum süreci başlattı: varlık ve zarar eden şube satarak kasayı artıya çevir, ' + RESTRUCT_OK_DAYS + ' gün üst üste kârda kal.', 'bad');
+  pushNews(st, '⚖️ Holding için kayyum atandı, alacaklılar masada');
+  if (typeof onRestructure === 'function') onRestructure();
+}
+const profit30 = (st) => { let p = 0; const h = st.hist; for (let i = Math.max(0, h.length - 30); i < h.length; i++) p += h[i].profit; return p; };
+const csWages = (st) => { let w = 0; for (const c of CSUITE) w += csWage(csl(st, c.id)); return w; };
+// Sektör pazar payı: seviye ağırlıklı şube gücünün, piyasadaki rakip gücüne oranı
+function marketShare(st, sec) {
+  let w = 0, r = MARKET_BASE;
+  for (const b of st.branches) if (b.sec === sec) w += lvlMul(b.lvl);
+  for (const x of st.rivals || []) if (x.sec === sec) r += x.n * lvlMul(x.lvl);
+  return w / (w + r);
+}
+// Toplu işlemler için plan: maliyet ve eklenecek günlük maaş (arayüz ve eylem aynı hesabı kullanır)
+function upgradeAllPlan(st, sec) {
+  let cost = 0, n = 0;
+  for (const b of st.branches) if (b.sec === sec && b.lvl < MAX_LEVEL) { cost += upgradeCost(st, b); n++; }
+  return { cost, n };
+}
+const STAFF_FEE_DAYS = 3; // işe alım bedeli: yeni kadronun 3 günlük maaşı
+function staffPlan(st, sec) {
+  const s = SEC[sec], wm = wageMulOf(st, sec) * mgrMul(st);
+  let wage = 0, stock = 0, mgr = 0;
+  const mine = st.branches.filter(b => b.sec === sec);
+  for (const b of mine) {
+    if (!b.autoStock) { wage += s.Wd * wm; stock++; }
+    if (!(b.autoPrice && b.autoStaff)) { if (!(b.autoPrice || b.autoStaff)) wage += s.Wm * wm; mgr++; }
+  }
+  const dir = mine.length >= 2 && !st.sectors[sec].director;
+  if (dir) wage += directorWage(st, sec);
+  return { wage, fee: wage * STAFF_FEE_DAYS, stock, mgr, dir, n: stock + mgr + (dir ? 1 : 0) };
+}
+// Kriz politikası: kartı kim karara bağlar
+function crisisPolicy(st) {
+  const p = st.autoPolicies && st.autoPolicies.crisis;
+  if (p && p !== 'manual') return p;
+  return st.settings.autoDecide ? 'safe' : 'manual';
+}
+// Seçeneğin beklenen nakit ve itibar etkisi (günlük ciro birimiyle); kalıcı maaş ve talep kaybı da nakit sayılır
+function expectFx(st, o, p) {
+  const one = (fx) => {
+    if (!fx) return { cash: 0, rep: 0, hearts: 0 };
+    let cash = fx.cash || 0;
+    if (fx.wage) cash -= 30 * (fx.wage - 1) * 20;
+    if (fx.mod && fx.mod.demand) cash += (fx.mod.demand - 1) * fx.mod.days * 0.5;
+    if (fx.mod && fx.mod.unit) cash -= (fx.mod.unit - 1) * fx.mod.days * 0.3;
+    if (fx.divest) cash -= fx.divest * 2;
+    return { cash, rep: fx.rep || 0, hearts: fx.hearts || 0 };
+  };
+  const a = one(o.fx);
+  if (o.risk) {
+    const q = typeof o.risk.p === 'function' ? o.risk.p(st, p) : o.risk.p, b = one(o.risk.bad), g = one(o.risk.good);
+    a.cash += q * b.cash + (1 - q) * g.cash; a.rep += q * b.rep + (1 - q) * g.rep; a.hearts += q * b.hearts;
+  }
+  return a;
+}
+function policyPick(st, c, p, pol) {
+  if (pol === 'safe') return c.def;
+  let best = c.def, bk = null;
+  c.opts.forEach((o, i) => {
+    if (o.risky) return;
+    const e = expectFx(st, o, p);
+    if (e.hearts < 0) return;
+    const k = pol === 'rep' ? [Math.round(e.rep * 10), e.cash] : [Math.round(e.cash * 100), e.rep];
+    if (!bk || k[0] > bk[0] || (k[0] === bk[0] && k[1] > bk[1])) { bk = k; best = i; }
+  });
+  return best;
+}
+const POLICY_WHO = { safe: 'danışman güvenli seçeneği seçti', rep: 'politika: itibarı koru', cash: 'politika: nakdi koru' };
 
 function newBranch(st, sec, cost) {
   const s = SEC[sec];
@@ -733,6 +924,17 @@ function simDay(st) {
     directorAct(st, s.id);
   }
 
+  // Merkez Ofis: C-Level maaşları
+  const csw = csWages(st);
+  if (csw) { st.cash -= csw; dayProfit -= csw; }
+  // Başkan maaşı: Şirket Kasasından kişisel servete (gider yazılır, vergiden düşer); kayyumda ödenmez
+  const bd = st.board;
+  if (bd.salary > 0 && !st.restructuringDays) {
+    const due = bd.salary / 30;
+    if (st.cash >= due) { st.cash -= due; st.personalWealth += due; dayProfit -= due; bd.salaryPaid += due; }
+  }
+  bd.divRecent *= 1 - 1 / 30;
+
   // kampanya ve olay süreleri
   for (const s of SECTORS) if (st.sectors[s.id].campaign > 0) st.sectors[s.id].campaign--;
   st.mods = st.mods.filter(m => --m.days > 0);
@@ -765,9 +967,9 @@ function simDay(st) {
   st.taxAcc += dayProfit;
   if (st.day % TAX_PERIOD === 0) {
     if (st.taxAcc > 0) {
-      const tax = st.taxAcc * TAX_RATE;
+      const tax = periodTax(st, st.taxAcc);
       st.cash -= tax; dayProfit -= tax; st.taxPaid += tax; report.tax = tax;
-      log(st, '🧾 Kurumlar vergisi ödendi: ' + money(tax) + ' (dönem kârının %' + TAX_RATE * 100 + '\'si).', '');
+      log(st, '🧾 Kurumlar vergisi ödendi: ' + money(tax) + ' (kademeli, efektif %' + (tax / st.taxAcc * 100).toFixed(1) + ').', '');
       st.taxAcc = 0;
     } else st.taxAcc = Math.max(st.taxAcc, -1e12);
   }
@@ -775,15 +977,36 @@ function simDay(st) {
   // borsa ve gayrimenkul
   report.dividends = marketTick(st);
   let rent = 0;
-  for (const x of st.props) { const r = x.v * PROP[x.type].yield; rent += r; x.v *= 1 + PROP_APPREC; }
+  for (const x of st.props) { const r = propRent(st, x); rent += r; x.v *= 1 + PROP_APPREC; }
   st.cash += rent + report.dividends; dayProfit += rent + report.dividends; report.rent = rent;
+
+  // mega projelerin inşaatı
+  for (const id in st.megaProjects) {
+    const mp = st.megaProjects[id];
+    if (mp.left > 0 && --mp.left === 0) {
+      const M = MEGAM[id]; addRep(st, 4);
+      log(st, M.icon + ' ' + M.name + ' tamamlandı! ' + M.desc + '. Şirket değerine ' + money(M.price * M.val) + ' olarak yansıdı.', 'lux');
+      pushNews(st, M.icon + ' ' + M.name + ' törenle açıldı');
+    }
+  }
 
   // holding itibarı yavaşça hedefe (50 + koleksiyon bonusu) döner; dibe vurursa güven kaybı
   st.rep += (repTarget(st) - st.rep) * 0.01;
   if (st.rep <= 0.5) { loseHeart(st, '📉 Holding itibarı çöktü, yatırımcılar güvenini kaybetti.'); st.rep = 25; }
 
   // sakin günler güveni geri getirir: 90 gün borçsuz ve taksitler aksamadan geçerse bir kalp geri gelir
-  if (st.cash >= 0 && !st.loans.some(l => l.missed > 0) && st.hearts < st.maxHearts) {
+  // kayyum: kasa artıda, gün kârlı ve taksitler ödeniyorsa sayaç ilerler; süre biterse iflas
+  if (st.restructuringDays > 0) {
+    if (st.day <= (st.restrDay || 0)) { /* süreç bugün başladı; sayım ertesi gün */ }
+    else if ((st.cash >= 0 && dayProfit >= 0 && !st.loans.some(l => l.missed > 0) ? ++st.restrOk : (st.restrOk = 0)) >= RESTRUCT_OK_DAYS) {
+      st.restructuringDays = 0; st.restrOk = 0; st.hearts = 1; st.calm = 0; st.debtDays = 0;
+      log(st, '🕊️ Yeniden yapılandırma başarılı! Alacaklılar planı onayladı, holding 1 ❤ ile kurtuldu.', 'good');
+      pushNews(st, '🕊️ Holding kayyumdan çıktı, hisseler toparlanıyor');
+    } else if (--st.restructuringDays <= 0) {
+      st.restructuringDays = 0; st.over = true;
+      log(st, '⚖️ ' + RESTRUCT_DAYS + ' günlük kayyum süresi doldu, kasa toparlanamadı. Holding iflas etti!', 'bad');
+    }
+  } else if (st.cash >= 0 && !st.loans.some(l => l.missed > 0) && st.hearts < st.maxHearts) {
     if (++st.calm >= CALM_DAYS_PER_HEART) { st.calm = 0; st.hearts++; log(st, '💚 Uzun süre sorunsuz yönettin, güven yenilendi! ❤ ' + st.hearts, 'good'); }
   } else if (st.hearts >= st.maxHearts) st.calm = 0;
 
@@ -804,6 +1027,12 @@ function simDay(st) {
     spawnCard(st);
     st.nextCard = st.day + 16 + Math.floor(rnd(st) * 16);
   }
+  // Rekabet Kurumu: pazar payı %80'i aşan sektörde ara sıra soruşturma kartı
+  if (!st.pending && st.day >= (st.nextAudit || 0) && st.day > 30 && !st.over) {
+    let hot = null, hs = ANTITRUST_SHARE;
+    for (const s of SECTORS) if (st.sectors[s.id].entered) { const sh = marketShare(st, s.id); if (sh > hs) { hs = sh; hot = s.id; } }
+    if (hot && rnd(st) < 0.04) { spawnCard(st, 'antitrust', [hot]); st.nextAudit = st.day + ANTITRUST_COOLDOWN; }
+  }
   // rakip işletmeler (satın alma pazarı)
   rivalTick(st);
 
@@ -823,6 +1052,7 @@ function simDay(st) {
 }
 
 function directorAct(st, sec) {
+  if (st.restructuringDays > 0) return; // kayyum sürecinde yeni yatırım yok
   const s = SEC[sec];
   const mine = st.branches.filter(b => b.sec === sec);
   // yedek: tüm holdingin 15 günlük sabit gideri + kredi taksitleri
@@ -836,8 +1066,8 @@ function directorAct(st, sec) {
     return;
   }
   const low = mine.filter(b => b.lvl < MAX_LEVEL).sort((a, b) => a.lvl - b.lvl)[0];
-  if (low && st.cash - upgradeCost(low) > reserve * 1.5) {
-    st.cash -= upgradeCost(low); low.invested += upgradeCost(low); low.lvl++;
+  if (low && st.cash - upgradeCost(st, low) > reserve * 1.5) {
+    st.cash -= upgradeCost(st, low); low.invested += upgradeCost(st, low); low.lvl++;
     log(st, s.icon + ' ' + s.name + ' direktörü #' + low.id + ' şubesini ' + low.lvl + '. seviyeye yükseltti.', 'good');
   }
 }
@@ -910,10 +1140,19 @@ function marketTick(st) {
     pushNews(st, '📈 Analistler ' + x.name + ' (' + x.id + ') hisselerinde ' + (said > 0 ? 'sert yükseliş' : 'sert düşüş') + ' bekliyor');
     m.nextRumor = st.day + 15 + Math.floor(rnd(st) * 15);
   }
+  // otomatik emirler: hedef kâr / zarar durdur (maliyete göre, komisyon sonrası)
+  const ord = st.autoPolicies && st.autoPolicies.orders;
+  if (ord) for (const id of Object.keys(st.port)) {
+    const o = ord[id], h = st.port[id];
+    if (!o || !(o.tp || o.sl) || !h.cost) continue;
+    const r = h.q * m.p[id] * (1 - STOCK_FEE) / h.cost - 1;
+    const hit = o.tp && r >= o.tp ? '🎯 Hedef kâr' : o.sl && r <= -o.sl ? '🛑 Zarar durdur' : '';
+    if (hit) { const get = h.q * m.p[id] * (1 - STOCK_FEE); ACTIONS.stockSell(st, id, 1); log(st, hit + ' emri çalıştı: ' + id + ' satıldı (' + money(get) + ', ' + pct(r) + ').', r >= 0 ? 'good' : 'bad'); }
+  }
   // temettü
   let div = 0;
   if (st.day % DIV_PERIOD === 15) {
-    for (const id in st.port) div += st.port[id].q * m.p[id] * STK[id].div;
+    for (const id in st.port) div += st.port[id].q * m.p[id] * STK[id].div * (1 + 0.1 * csl(st, 'cfo'));
     if (div > 0) log(st, '💸 Hisse temettüsü hesabına yattı: ' + money(div), 'good');
   }
   return div;
@@ -929,7 +1168,7 @@ function offlineSummary(st, ms) {
     if (!managed) continue;
     n++; profit += b.last.profit * (b.autoStock ? 1 : 0.3);
   }
-  for (const x of st.props) rent += x.v * PROP[x.type].yield;
+  for (const x of st.props) rent += propRent(st, x);
   profit = Math.max(0, profit) * days; rent *= days;
   return { ms, days, branches: n, total: st.branches.length, profit, rent, sum: profit + rent };
 }
@@ -939,15 +1178,16 @@ function applyOffline(st, sum) {
 }
 
 // ---- karar kartı akışı ----
-function spawnCard(st) {
-  const pool = CARDS.filter(c => c.id !== st.lastCard && c.when(st));
+function spawnCard(st, forced, fsecs) {
+  const pool = forced ? [CARD[forced]] : CARDS.filter(c => c.id !== st.lastCard && c.when(st));
   if (!pool.length) return;
-  const c = pool[Math.floor(rnd(st) * pool.length)];
+  const c = pool.length === 1 ? pool[0] : pool[Math.floor(rnd(st) * pool.length)];
   let rev = 0; for (const b of st.branches) rev += b.last.rev;
-  const secs = (c.secs ? c.secs(st) : ownedSecs(st)).filter(Boolean);
+  const secs = (fsecs || (c.secs ? c.secs(st) : ownedSecs(st))).filter(Boolean);
   st.pending = { id: c.id, day: st.day, deadline: st.day + 6, secs, scale: Math.max(10e3, rev) };
   st.lastCard = c.id;
-  if (st.settings.autoDecide) resolveCard(st, c.def, 'danışman güvenli seçeneği seçti');
+  const pol = crisisPolicy(st);
+  if (pol !== 'manual') resolveCard(st, policyPick(st, c, st.pending, pol), POLICY_WHO[pol]);
   else if (typeof onCard === 'function') onCard();
 }
 function applyFx(st, fx, p, title) {
@@ -959,6 +1199,11 @@ function applyFx(st, fx, p, title) {
   if (fx.wage) st.wageMul *= fx.wage;
   if (fx.campaign) for (const sec of p.secs) if (st.sectors[sec] && st.sectors[sec].campaign <= 0) st.sectors[sec].campaign = 10;
   if (fx.pop) for (const b of st.branches) b.pop = Math.min(1.5, b.pop + fx.pop);
+  if (fx.divest) for (let i = 0; i < fx.divest; i++) { // en düşük seviyeli şubeyi devret (son şube kalır)
+    const mine = st.branches.filter(b => p.secs.includes(b.sec)).sort((a, b) => a.lvl - b.lvl);
+    if (mine.length <= 1) break;
+    ACTIONS.sell(st, mine[0].id);
+  }
   if (fx.hearts) for (let i = 0; i < -fx.hearts; i++) loseHeart(st, '💥 ' + title + ' kararı pahalıya patladı.');
 }
 function resolveCard(st, idx, who) {
@@ -1006,11 +1251,12 @@ function rivalTick(st) {
 function loanLimit(st) {
   if (!bankOpen(st)) return 0;
   const nw = Math.max(0, netWorth(st));
-  const lim = Math.max(250e3, nw * 0.6) * (curRank(st) >= 3 ? 1.5 : 1);
+  const lim = Math.max(250e3, nw * 0.6) * (curRank(st) >= 3 ? 1.5 : 1) * (megaDone(st, 'banka') ? 2 : 1);
   return Math.max(0, lim - loanDebt(st));
 }
 const propPrice = (st, type) => PROP[type].price * st.priceMul * (1 + 0.1 * st.props.filter(x => x.type === type).length);
-const loanRate = (st, t) => LOAN_TERMS[t].rate * (1 + (50 - st.rep) / 100) * (1 - 0.2 * pk(st, 'bank'));
+const periodTax = (st, profit) => bracketTax(profit) * (1 - 0.04 * csl(st, 'cfo'));
+const loanRate = (st, t) => LOAN_TERMS[t].rate * (1 + (50 - st.rep) / 100) * (1 - 0.2 * pk(st, 'bank')) * (1 - 0.08 * csl(st, 'cfo')) * (megaDone(st, 'banka') ? 0.6 : 1);
 
 // Oyuncu eylemleri. Her biri başarılıysa true, değilse hata metni döndürür.
 const ACTIONS = {
@@ -1038,7 +1284,7 @@ const ACTIONS = {
   upgrade(st, id) {
     const b = st.branches.find(x => x.id === id); if (!b) return 'Şube yok.';
     if (b.lvl >= MAX_LEVEL) return 'Şube en üst seviyede.';
-    const c = upgradeCost(b); if (st.cash < c) return 'Yeterli nakit yok.';
+    const c = upgradeCost(st, b); if (st.cash < c) return 'Yeterli nakit yok.';
     st.cash -= c; b.invested += c; b.lvl++;
     return true;
   },
@@ -1078,6 +1324,7 @@ const ACTIONS = {
   setDefault(st, key, on) {
     if (!(key in st.settings)) return 'Geçersiz ayar.';
     st.settings[key] = !!on;
+    if (key === 'autoDecide') st.autoPolicies.crisis = on ? 'safe' : 'manual';
     return true;
   },
   director(st, sec) {
@@ -1160,11 +1407,11 @@ const ACTIONS = {
     log(st, PROP[x.type].icon + ' ' + PROP[x.type].name + ' satıldı: ' + money(x.v * PROP_SELL), '');
     return true;
   },
-  buyLux(st, id) {
+  buyLux(st, id) { // Başkanlık Koleksiyonu yalnızca Kişisel Servetle alınır
     const L = LUXM[id]; if (!L) return 'Bilinmeyen varlık.';
     if (st.lux.some(x => x.id === id)) return 'Bu varlık zaten koleksiyonunda.';
-    if (st.cash < L.price) return 'Yeterli nakit yok.';
-    st.cash -= L.price; st.lux.push({ id, day: st.day }); addRep(st, L.rep);
+    if (st.personalWealth < L.price) return 'Kişisel servetin yetmiyor. Koleksiyon şirket kasasıyla alınamaz; Yönetim Kurulundan maaş ya da temettü al.';
+    st.personalWealth -= L.price; st.lux.push({ id, day: st.day }); addRep(st, L.rep);
     log(st, L.icon + ' ' + L.name + ' koleksiyonuna katıldı! Yeni unvan: ' + L.title + ' (⭐ +' + L.rep + ')', 'lux');
     return true;
   },
@@ -1185,10 +1432,116 @@ const ACTIONS = {
     refreshSynergy(st);
     return true;
   },
+  // ---- v4: toplu işlemler ----
+  upgradeAll(st, sec) {
+    if (!st.sectors[sec] || !st.sectors[sec].entered) return 'Önce sektöre gir.';
+    const pl = upgradeAllPlan(st, sec);
+    if (!pl.n) return 'Yükseltilecek şube yok, hepsi en üst seviyede.';
+    if (st.cash < pl.cost) return 'Toplu yükseltme için ' + money(pl.cost) + ' gerekir.';
+    for (const b of st.branches) if (b.sec === sec && b.lvl < MAX_LEVEL) { const c = upgradeCost(st, b); st.cash -= c; b.invested += c; b.lvl++; }
+    log(st, SEC[sec].icon + ' ' + pl.n + ' ' + SEC[sec].name + ' şubesi tek seferde yükseltildi (' + money(pl.cost) + ').', 'good');
+    return true;
+  },
+  fillStaff(st, sec) {
+    if (!st.sectors[sec] || !st.sectors[sec].entered) return 'Önce sektöre gir.';
+    const pl = staffPlan(st, sec);
+    if (!pl.n) return 'Bu sektörde eksik kadro yok.';
+    if (st.cash < pl.fee) return 'İşe alım bedeli için ' + money(pl.fee) + ' gerekir.';
+    st.cash -= pl.fee;
+    for (const b of st.branches) if (b.sec === sec) { b.autoStock = b.autoPrice = b.autoStaff = true; if (b.cashiers < 1) b.cashiers = 1; }
+    if (pl.dir) st.sectors[sec].director = true;
+    log(st, SEC[sec].icon + ' ' + SEC[sec].name + ': ' + [pl.stock && pl.stock + ' stok sorumlusu', pl.mgr && pl.mgr + ' müdür', pl.dir && '1 sektör direktörü'].filter(Boolean).join(', ') + ' işe alındı (+' + money(pl.wage) + '/gün).', 'good');
+    return true;
+  },
+  setOrder(st, id, kind, val) {
+    if (!STK[id] || !['tp', 'sl'].includes(kind)) return 'Geçersiz emir.';
+    const steps = kind === 'tp' ? TP_STEPS : SL_STEPS;
+    if (!steps.includes(val)) return 'Geçersiz oran.';
+    const o = st.autoPolicies.orders[id] || (st.autoPolicies.orders[id] = { tp: 0, sl: 0 });
+    o[kind] = val;
+    if (!o.tp && !o.sl) delete st.autoPolicies.orders[id];
+    return true;
+  },
+  setPolicy(st, id) {
+    if (!POLICIES.some(x => x.id === id)) return 'Geçersiz politika.';
+    st.autoPolicies.crisis = id; st.settings.autoDecide = id === 'safe';
+    return true;
+  },
+  // ---- v4: Yönetim Kurulu ----
+  setSalary(st, tier) {
+    if (!(tier >= 0 && tier < SALARY_TIERS.length)) return 'Geçersiz maaş.';
+    if (tier > 0 && st.restructuringDays > 0) return '⚖️ Kayyum sürecinde Başkan maaşı bağlanamaz.';
+    st.board.tier = tier;
+    st.board.salary = tier ? Math.max(30e3, SALARY_TIERS[tier] * Math.max(0, profit30(st))) : 0;
+    log(st, tier ? '👔 Aylık Başkan maaşı ' + money(st.board.salary) + ' olarak bağlandı.' : '👔 Başkan maaşı kesildi.', '');
+    return true;
+  },
+  dividend(st, frac) {
+    const pool = divPool(st);
+    const amt = Math.floor(pool * Math.max(0, Math.min(1, frac)));
+    if (amt < 1000) return 'Dağıtılabilir kâr yok. Temettü son 30 günün kârından dağıtılır.';
+    const p30 = Math.max(1, profit30(st));
+    st.cash -= amt; st.personalWealth += amt * (1 - DIV_WITHHOLD);
+    st.board.divRecent += amt; st.board.divPaid += amt;
+    const ratio = st.board.divRecent / p30;
+    let warn = '';
+    if (ratio > DIV_SAFE) { addRep(st, -Math.min(12, (ratio - DIV_SAFE) * 24)); warn = ' Yatırımcılar şirketin kanını çektiğini düşünüyor (⭐ düştü).'; }
+    if (ratio > DIV_GREEDY && !st.mods.some(m => m.name === 'Yatırımcı kaygısı')) { st.mods.push({ name: 'Yatırımcı kaygısı', secs: null, demand: 0.9, days: 20 }); warn += ' Büyüme yavaşladı: talep −%10 (20 gün).'; }
+    log(st, '💸 ' + money(amt) + ' temettü dağıtıldı, %' + DIV_WITHHOLD * 100 + ' stopaj sonrası ' + money(amt * (1 - DIV_WITHHOLD)) + ' kişisel servetine geçti.' + warn, warn ? 'bad' : 'good');
+    return true;
+  },
+  inject(st, frac) { // sermaye artırımı: kişisel servetten şirket kasasına
+    const amt = Math.floor(st.personalWealth * Math.max(0, Math.min(1, frac)));
+    if (amt < 1000) return 'Aktaracak kişisel servet yok.';
+    st.personalWealth -= amt; st.cash += amt;
+    log(st, '🏦 Sermaye artırımı: kişisel servetinden ' + money(amt) + ' şirket kasasına aktarıldı.', 'good');
+    return true;
+  },
+  // ---- v4: Merkez Ofis (C-Level) ----
+  hireC(st, id) {
+    const C = CSU[id]; if (!C) return 'Bilinmeyen koltuk.';
+    if (curRank(st) < CSUITE_RANK) return 'Merkez Ofis ' + RANKS[CSUITE_RANK][1] + ' rütbesinde açılır.';
+    const l = csl(st, id); if (l >= CS_MAX) return C.name + ' en üst seviyede.';
+    const c = csCost(l); if (st.cash < c) return 'Yeterli nakit yok.';
+    st.cash -= c; st.cSuite[id] = l + 1;
+    log(st, C.icon + ' ' + C.name + ' ' + (l ? (l + 1) + '. seviyeye terfi etti.' : 'koltuğuna atama yapıldı.') + ' ' + C.desc(l + 1) + '.', 'good');
+    return true;
+  },
+  transferC(st, id) {
+    const C = CSU[id]; if (!C) return 'Bilinmeyen koltuk.';
+    if (curRank(st) < CSUITE_RANK) return 'Merkez Ofis ' + RANKS[CSUITE_RANK][1] + ' rütbesinde açılır.';
+    if (csl(st, id) >= CS_TRANSFER_LVL) return 'Koltukta zaten deneyimli biri var.';
+    const c = csTransferCost(st, id); if (st.cash < c) return 'Transfer bedeli için ' + money(c) + ' gerekir.';
+    st.cash -= c; st.cSuite[id] = CS_TRANSFER_LVL; addRep(st, 2);
+    log(st, '🔁 Rakip holdingden yıldız ' + C.title + ' transfer edildi (' + CS_TRANSFER_LVL + '. seviye).', 'deal');
+    return true;
+  },
+  fireC(st, id) {
+    const C = CSU[id]; if (!C || !csl(st, id)) return 'Koltuk zaten boş.';
+    st.cSuite[id] = 0;
+    log(st, C.icon + ' ' + C.name + ' görevden alındı.', '');
+    return true;
+  },
+  // ---- v4: Mega Projeler ----
+  buildMega(st, id) {
+    const M = MEGAM[id]; if (!M) return 'Bilinmeyen proje.';
+    if (curRank(st) < MEGA_RANK) return 'Mega Projeler ' + RANKS[MEGA_RANK][1] + ' rütbesinde açılır.';
+    if (st.megaProjects[id]) return 'Bu proje zaten başladı.';
+    const c = M.price * st.priceMul; if (st.cash < c) return 'Yeterli nakit yok.';
+    st.cash -= c; st.megaProjects[id] = { left: M.days, day: st.day, paid: c };
+    log(st, M.icon + ' ' + M.name + ' inşaatı başladı (' + M.days + ' gün).', 'deal');
+    return true;
+  },
 };
+const csTransferCost = (st, id) => { let c = 0; for (let i = csl(st, id); i < CS_TRANSFER_LVL; i++) c += csCost(i); return c * CS_TRANSFER_MUL; };
+const divPool = (st) => Math.max(0, Math.min(st.cash, profit30(st) - st.board.divRecent));
+// Kayyum sürecinde büyüme ve yatırım eylemleri kapalıdır; satış, fiyat/kadro ve sermaye koyma serbesttir.
+const FROZEN = new Set(['enter', 'open', 'upgrade', 'upgradeAll', 'fillStaff', 'campaign', 'loan', 'stockBuy', 'buyProp', 'buyLux', 'buyRival', 'dividend', 'hireC', 'transferC', 'buildMega']);
 function act(st, name, ...args) {
   if (st.over) return 'Oyun bitti.';
   const f = ACTIONS[name]; if (!f) return 'Bilinmeyen eylem.';
+  if (st.restructuringDays > 0 && FROZEN.has(name)) return '⚖️ Kayyum sürecinde yeni yatırım yapılamaz. Varlık satarak kasayı artıya çevir.';
+  if (st.restructuringDays > 0 && name === 'director' && st.sectors[args[0]] && !st.sectors[args[0]].director) return '⚖️ Kayyum sürecinde direktör atanamaz.';
   return f(st, ...args);
 }
 
@@ -1321,6 +1674,7 @@ function onHeart() {
   SFX.heart(); setTimeout(() => SFX.alert(), 250);
 }
 function onRankUp(ri) { showRankUp(ri); }
+function onRestructure() { if (!botRunning) setTimeout(() => SFX.alert(), 500); }
 function onCard() { if (!botRunning) SFX.card(); dirty = true; }
 
 function toast(text, kind) {
@@ -1436,7 +1790,9 @@ function doAction(name, ...args) {
     else if (name === 'stockBuy' || name === 'stockSell' || name === 'sellProp') SFX.coin();
     else if (name === 'buyProp') SFX.build();
     else if (name === 'buyLux') { /* kutlama onLog'da */ }
-    else if (['upgrade', 'stock', 'campaign', 'loan', 'repay'].includes(name)) SFX.coin();
+    else if (['upgrade', 'stock', 'campaign', 'loan', 'repay', 'dividend', 'inject'].includes(name)) SFX.coin();
+    else if (name === 'upgradeAll' || name === 'buildMega') { SFX.build(); SFX.levelup(); }
+    else if (name === 'fillStaff' || name === 'hireC' || name === 'transferC') SFX.hire();
     else if (name === 'toggle') { const b = st.branches.find(x => x.id === args[0]); if (b && b[args[1]]) { SFX.hire(); flashToggles.add(args[0] + ':' + args[1]); } else SFX.click(); }
     else if (name === 'director') { if (st.sectors[args[0]].director) SFX.hire(); else SFX.click(); }
     else if (name === 'decide') SFX.click();
@@ -1489,13 +1845,14 @@ function renderTop() {
   $('daily').innerHTML = 'Dün <span class="' + (p >= 0 ? 'pos' : 'neg') + '">' + money(p) + '</span>';
   const rep = Math.round(st.rep);
   $('repPill').innerHTML = '⭐ <span class="' + (rep >= 50 ? 'pos' : rep < 30 ? 'neg' : '') + '">' + rep + '</span>';
-  $('hearts').textContent = '❤'.repeat(Math.max(0, st.hearts)) + '♡'.repeat(Math.max(0, st.maxHearts - st.hearts));
+  $('hearts').textContent = st.restructuringDays > 0 ? '⚖️ ' + st.restructuringDays + ' gün' : '❤'.repeat(Math.max(0, st.hearts)) + '♡'.repeat(Math.max(0, st.maxHearts - st.hearts));
+  $('walletPill').textContent = '👛 ' + money(st.personalWealth);
   const lt = st.lux.length ? LUXM[st.lux[st.lux.length - 1].id] : null;
   $('titlePill').classList.toggle('hidden', !lt);
   if (lt) $('titlePill').textContent = lt.icon + ' ' + lt.title;
   for (const b of document.querySelectorAll('#speed button')) b.classList.toggle('on', +b.dataset.speed === speed);
   $('mute').textContent = muted ? '🔇' : '🔊';
-  const dots = { finance: (curRank(st) >= MA_RANK && st.rivals.length > 0) || st.loans.some(l => l.missed > 0), holding: st.won };
+  const dots = { finance: (curRank(st) >= MA_RANK && st.rivals.length > 0) || st.loans.some(l => l.missed > 0), holding: st.won || st.restructuringDays > 0 };
   for (const b of document.querySelectorAll('#tabs button')) {
     b.classList.toggle('on', b.dataset.tab === tab);
     const want = !!dots[b.dataset.tab], has = !!b.querySelector('.dot');
@@ -1504,6 +1861,7 @@ function renderTop() {
 }
 
 function tipText() {
+  if (st.restructuringDays > 0) return '';
   if (!st.branches.length) return st.cash >= SEC.bufe.C ? '💡 Başlamak için <b>Büfe</b> sektörüne gir.' : '';
   if (st.cash < 0) return '⚠️ Borçtasın! 10 gün üst üste borçta kalırsan güven (❤) gider. Gerekirse şube sat.';
   if (st.loans.some(l => l.missed > 0)) return '🏦 Kredi taksidi ödenemiyor! ' + LOAN_MISS_DAYS + ' gün üst üste ödenmezse ❤ gider. Nakit yarat ya da krediyi kapat.';
@@ -1566,7 +1924,7 @@ function branchCard(b) {
       <button class="btn small" data-a="price" data-id="${b.id}" data-d="1" ${b.autoPrice ? 'disabled' : ''}>Fiyat +</button>
       <button class="btn small" data-a="staff" data-id="${b.id}" data-d="-1" ${b.autoStaff ? 'disabled' : ''}>Ekip −</button>
       <button class="btn small" data-a="staff" data-id="${b.id}" data-d="1" ${b.autoStaff ? 'disabled' : ''}>Ekip + <span class="sub">${money(s.Wc * wm)}/gün</span></button>
-      <button class="btn small gold" data-a="upgrade" data-id="${b.id}" ${b.lvl >= MAX_LEVEL || st.cash < upgradeCost(b) ? 'disabled' : ''}>⬆ Yükselt ${b.lvl >= MAX_LEVEL ? '' : money(upgradeCost(b))}</button>
+      <button class="btn small gold" data-a="upgrade" data-id="${b.id}" ${b.lvl >= MAX_LEVEL || st.cash < upgradeCost(st, b) ? 'disabled' : ''}>⬆ Yükselt ${b.lvl >= MAX_LEVEL ? '' : money(upgradeCost(st, b))}</button>
     </div>
     <div style="display:grid;gap:6px;margin-top:10px">
       ${tg('autoStock', '📦 Otomatik stok', 'Stok sorumlusu stoğu yeniler', s.Wd)}
@@ -1585,6 +1943,21 @@ function sectorSummary(sid) {
   return { mine, rev, profit };
 }
 const synChips = (sid) => st.synergy.filter(id => SYN[id].fx.some(f => !f.secs || f.secs.includes(sid))).map(id => `<span class="chip">${SYN[id].icon} ${esc(SYN[id].name)}</span>`).join('');
+
+// pazar payı çipi: %80 üstü Rekabet Kurumu riski
+function shareChip(sid) {
+  const sh = marketShare(st, sid);
+  return `<span class="chip ${sh > ANTITRUST_SHARE ? 'gold' : ''}" title="Seviye ağırlıklı pazar payı. %${ANTITRUST_SHARE * 100} üstü Rekabet Kurumu soruşturması riski taşır.">📊 Pazar payı %${Math.round(sh * 100)}${sh > ANTITRUST_SHARE ? ' ⚖️' : ''}</span>`;
+}
+// toplu işlem butonları: toplam maliyet net görünür, bakiye yetmezse pasif
+function bulkRow(sid) {
+  const up = upgradeAllPlan(st, sid), sp = staffPlan(st, sid), fz = st.restructuringDays > 0;
+  const okUp = up.n && st.cash >= up.cost && !fz, okSt = sp.n && st.cash >= sp.fee && !fz;
+  const parts = [sp.stock && sp.stock + ' stokçu', sp.mgr && sp.mgr + ' müdür', sp.dir && 'direktör'].filter(Boolean).join(', ');
+  return `<div class="bulk">
+    <button class="btn small ${okUp ? 'gold' : ''}" data-a="upgradeAll" data-sec="${sid}" ${okUp ? '' : 'disabled'}>⬆ Tüm Şubeleri +1 Yükselt<br><span class="sub">${up.n ? up.n + ' şube · ' + money(up.cost) : 'hepsi en üst seviyede'}</span></button>
+    <button class="btn small ${okSt ? 'green' : ''}" data-a="fillStaff" data-sec="${sid}" ${okSt ? '' : 'disabled'}>🧑‍💼 Eksik Kadroları Doldur<br><span class="sub">${sp.n ? parts + ' · ' + money(sp.fee) + ' + ' + money(sp.wage) + '/gün' : 'kadro tam'}</span></button></div>`;
+}
 
 function renderSectors() {
   if (view) return renderSectorDetail(view);
@@ -1609,9 +1982,9 @@ function renderSectors() {
         <div class="sec-icon" style="background:${s.color}33">${s.icon}</div>
         <div style="flex:1"><h3>${s.name} <span class="sub">${mine.length} şube</span></h3>
           <div class="sub">${sc.director ? '🧑‍💼 Direktör aktif · ' : ''}${autos}/${mine.length} şube tam otomatik${sc.campaign > 0 ? ' · 📣 kampanya ' + sc.campaign + ' gün' : ''}${rivals ? ' · ⚔️ ' + rivals + ' rakip' : ''}${mine.some(b => b.last.stockout) ? ' · <span class="warn">stok bitti!</span>' : ''}</div>
-          <div>${synChips(s.id)}</div></div>
+          <div>${synChips(s.id)}${shareChip(s.id)}</div></div>
         <div style="text-align:right"><div class="${profit >= 0 ? 'pos' : 'neg'}" style="font-weight:800">${money(profit)}</div><div class="sub">günlük kâr ›</div></div>
-      </div></div>`;
+      </div>${bulkRow(s.id)}</div>`;
     }
   }
   return h;
@@ -1627,11 +2000,11 @@ function renderSectorDetail(sid) {
   <div class="card"><div class="row">
     <div class="sec-icon" style="background:${s.color}33">${s.icon}</div>
     <div style="flex:1"><h3>${s.name}</h3><div class="sub">${mine.length}/${MAX_BRANCHES} şube · ciro ${money(rev)} · kâr <span class="${profit >= 0 ? 'pos' : 'neg'}">${money(profit)}</span> /gün</div>
-      <div>${synChips(sid)}${rivals ? `<span class="chip gold">⚔️ ${rivals} satılık rakip talebi %${Math.round((1 - rivalPressure(st, sid)) * 100)} düşürüyor</span>` : ''}</div></div></div>
+      <div>${synChips(sid)}${shareChip(sid)}${rivals ? `<span class="chip gold">⚔️ ${rivals} satılık rakip talebi %${Math.round((1 - rivalPressure(st, sid)) * 100)} düşürüyor</span>` : ''}</div></div></div>
     <div class="row wrap" style="margin-top:10px">
       <button class="btn gold" data-a="open" data-sec="${sid}" ${mine.length >= MAX_BRANCHES || st.cash < oc ? 'disabled' : ''}>＋ Şube aç ${mine.length >= MAX_BRANCHES ? '(dolu)' : money(oc)}</button>
       <button class="btn" data-a="campaign" data-sec="${sid}" ${sc.campaign > 0 || st.cash < campaignCost(st, sid) ? 'disabled' : ''}>📣 Reklam ${sc.campaign > 0 ? '(' + sc.campaign + ' gün)' : money(campaignCost(st, sid))}</button>
-    </div>
+    </div>${bulkRow(sid)}
     <div style="display:grid;gap:6px;margin-top:10px">
       <button class="toggle" data-a="director" data-sec="${sid}"><span><b>🧑‍💼 Sektör direktörü (otomatik büyüme)</b><br><span class="sub">Yedek nakit bırakarak kendi başına şube açar ve yükseltir · ${money(directorWage(st, sid))}/gün</span></span><span class="sw ${sc.director ? 'on' : ''}"></span></button>
       <div class="row wrap">
@@ -1672,24 +2045,91 @@ function renderHolding() {
     <div class="ladder">${ladder}</div>
     ${next ? `<div class="kv" style="margin-top:10px"><span>Sonraki rütbe: ${esc(next[1])}</span><span>${money(nw)} / ${money(next[0])}</span></div><div class="bar"><i style="width:${prog}%;background:var(--gold)"></i></div>` : '<p class="sub">Zirvedesin. Global Holding kurarak yeniden yüksel!</p>'}
     <div style="margin-top:8px">${unlocks}</div></div>
+  ${renderBoard()}${renderPolicy()}${renderCSuite()}
   <div class="card"><h3>⭐ İtibar ve Güven</h3>
     <div class="kv" style="margin-top:6px"><span>Holding itibarı</span><span>${Math.round(rep)}/100 · müşteri akışı ×${repMul(st).toFixed(2)}</span></div>
     <div class="bar"><i style="width:${rep}%;background:${repColor}"></i></div>
     <div class="kv" style="margin-top:8px"><span>Güven</span><span class="hearts">${'❤'.repeat(Math.max(0, st.hearts))}${'♡'.repeat(Math.max(0, st.maxHearts - st.hearts))}</span></div>
-    <p class="sub" style="margin:6px 0 0">Riskli kararlar, 10 gün eksi bakiye, ${LOAN_MISS_DAYS} gün ödenmeyen kredi taksiti ve çöken itibar kalp götürür. ${st.hearts < st.maxHearts ? 'Sorunsuz geçen her ' + CALM_DAYS_PER_HEART + ' gün bir kalbi geri getirir (' + st.calm + '/' + CALM_DAYS_PER_HEART + ').' : 'Tüm kalpler yerinde.'} İtibar, kredi faizini de etkiler.</p></div>
+    <p class="sub" style="margin:6px 0 0">Riskli kararlar, 10 gün eksi bakiye, ${LOAN_MISS_DAYS} gün ödenmeyen kredi taksiti ve çöken itibar kalp götürür. Kalpler biterse ${RESTRUCT_DAYS} günlük kayyum süreci başlar. ${st.hearts < st.maxHearts ? 'Sorunsuz geçen her ' + CALM_DAYS_PER_HEART + ' gün bir kalbi geri getirir (' + st.calm + '/' + CALM_DAYS_PER_HEART + ').' : 'Tüm kalpler yerinde.'} İtibar, kredi faizini de etkiler.</p></div>
+  ${renderMega()}
   <div class="card"><h3>🔗 Holding Sinerji Ağacı</h3><p class="sub" style="margin:4px 0 0">Doğru sektör kombinasyonları kalıcı pasif bonus verir.</p><div class="syn">${syn}</div></div>
   <div class="card"><h3>👑 Başkanlık Koleksiyonu</h3>
-    <p class="sub" style="margin:4px 0 0">Statü varlıkları kalıcı ⭐ itibar, unvan ve Global Holding kurarken ek Kurucu Vizyonu kazandırır. Değerlerinin %${LUX_NW * 100}'i net değere sayılır. Koleksiyon itibar tabanı: ${Math.round(repTarget(st))}.</p>
+    <p class="sub" style="margin:4px 0 0">Statü varlıkları kalıcı ⭐ itibar, unvan ve Global Holding kurarken ek Kurucu Vizyonu kazandırır. Değerlerinin %${LUX_NW * 100}'i net değere sayılır. Koleksiyon itibar tabanı: ${Math.round(repTarget(st))}.<br><b style="color:#c5e1a5">Yalnızca 👛 Kişisel Servet ile alınır</b> (şu an ${money(st.personalWealth)}). Şirket kasası koleksiyona harcanamaz.</p>
     <div class="lux">${LUX.map(L => { const on = st.lux.some(x => x.id === L.id);
       return `<div class="badge ${on ? 'on' : ''}"><div class="row between"><span class="bi">${L.icon}</span><span class="sub">${on ? '<b style="color:var(--gold)">SENİN</b>' : money(L.price)}</span></div>
         <b>${esc(L.name)}</b><div class="sub">🏷️ ${esc(L.title)} · ⭐ +${L.rep} · 🔮 +%${Math.round(L.vision * 100)}</div>
-        ${on ? '' : `<button class="btn small ${st.cash >= L.price ? 'gold' : ''}" data-a="buyLux" data-k="${L.id}" ${st.cash >= L.price ? '' : 'disabled'}>Satın al</button>`}</div>`; }).join('')}</div></div>
+        ${on ? '' : `<button class="btn small ${st.personalWealth >= L.price ? 'gold' : ''}" data-a="buyLux" data-k="${L.id}" ${st.personalWealth >= L.price && !st.restructuringDays ? '' : 'disabled'}>👛 Satın al</button>`}</div>`; }).join('')}</div></div>
   <div class="card"><h3>🔮 Kurucu Vizyonu</h3>
     <p class="sub" style="margin:4px 0 6px">Kuruluş #${st.gen} · Harcanabilir vizyon: <b style="color:var(--gold)">${meta.vision} 🔮</b> · Toplam kazanılan: ${meta.total}. Burada aldığın perkler bir sonraki Global Holding kuruluşunda etkin olur.</p>
     ${perks}
     <div style="margin-top:10px">${st.won
       ? `<button class="btn gold" data-a="prestige" style="width:100%">🌍 Global Holding Kur (+${visionFor(st)} 🔮)</button>`
       : `<div class="lock">🔒 1 milyar ₺ net değere ulaşınca Global Holding kurup Kurucu Vizyonu kazanabilirsin.</div>`}</div></div>`;
+}
+
+// ---- v4: Yönetim Kurulu (Şirket Kasası / Kişisel Servet, maaş, temettü, sermaye) ----
+function renderBoard() {
+  const bd = st.board, p30 = profit30(st), pool = divPool(st), fz = st.restructuringDays > 0;
+  const ratio = p30 > 0 ? bd.divRecent / p30 : 0;
+  const tierName = ['Yok', 'Mütevazı', 'Cömert', 'Kraliyet'];
+  const tiers = SALARY_TIERS.map((f, i) => {
+    const amt = i ? Math.max(30e3, f * Math.max(0, p30)) : 0;
+    return `<button class="${bd.tier === i ? 'on' : ''}" data-a="salary" data-t="${i}" ${i && fz ? 'disabled' : ''}>${tierName[i]}<br><span class="sub">${i ? money(amt) + '/ay' : '₺0'}</span></button>`;
+  }).join('');
+  const divs = [[0.25, '%25'], [0.5, '%50'], [1, 'Tümü']].map(([f, l]) => { const a = Math.floor(pool * f); return `<button class="btn small ${a >= 1000 && !fz ? 'gold' : ''}" data-a="dividend" data-f="${f}" ${a >= 1000 && !fz ? '' : 'disabled'}>💸 ${l}<br><span class="sub">${money(a)}</span></button>`; }).join('');
+  const inj = [[0.5, '%50'], [1, 'Tümü']].map(([f, l]) => { const a = Math.floor(st.personalWealth * f); return `<button class="btn small" data-a="inject" data-f="${f}" ${a >= 1000 ? '' : 'disabled'}>🏦 ${l} şirkete<br><span class="sub">${money(a)}</span></button>`; }).join('');
+  const rc = ratio > DIV_GREEDY ? 'var(--red)' : ratio > DIV_SAFE ? 'var(--gold)' : 'var(--green)';
+  return `<div class="card"><h3>🏛️ Yönetim Kurulu</h3>
+    <div class="split"><div><span class="sub">🏢 Şirket Kasası</span><b class="${st.cash < 0 ? 'neg' : ''}" style="color:${st.cash < 0 ? '' : 'var(--gold)'}">${money(st.cash)}</b></div>
+      <div><span class="sub">👛 Kişisel Servet</span><b style="color:#c5e1a5">${money(st.personalWealth)}</b></div></div>
+    <div class="kv" style="margin-top:8px"><span>Son 30 gün şirket kârı</span><span class="${p30 >= 0 ? 'pos' : 'neg'}">${money(p30)}</span></div>
+    <div class="kv"><span>Dağıtılabilir kâr</span><span>${money(pool)}</span></div>
+    <div class="sub" style="margin-top:8px">👔 Aylık Başkan maaşı <span class="sub">(şu an ${money(bd.salary)}/ay · toplam ${money(bd.salaryPaid)})</span></div>
+    <div class="seg">${tiers}</div>
+    <div class="sub">💸 Temettü dağıt <span class="sub">(%${DIV_WITHHOLD * 100} stopaj · toplam ${money(bd.divPaid)})</span></div>
+    <div class="bulk" style="grid-template-columns:repeat(3,1fr)">${divs}</div>
+    <div class="kv" style="margin-top:8px"><span>30 günlük dağıtım oranı</span><span style="color:${rc}">%${Math.round(ratio * 100)}</span></div>
+    <div class="bar"><i style="width:${Math.min(100, ratio * 100)}%;background:${rc}"></i></div>
+    <p class="sub" style="margin:6px 0 0">Kârın %${DIV_SAFE * 100}'sine kadarı güvenli. Üstü ⭐ itibarı düşürür, %${DIV_GREEDY * 100}'i aşarsa büyüme 20 gün yavaşlar. Maaş her gün kasadan ödenir ve gider yazılır.</p>
+    <div class="sub" style="margin-top:8px">🏦 Sermaye artırımı (kişisel servetten şirkete)</div>
+    <div class="bulk">${inj}</div></div>`;
+}
+function renderPolicy() {
+  const cur = crisisPolicy(st), P = POLICIES.find(x => x.id === cur);
+  return `<div class="card"><h3>📜 Yönetim Politikası</h3>
+    <p class="sub" style="margin:4px 0 0">Karar kartları ve krizler 10x hızda seni durdurmadan bu politikayla çözülür. Otomasyon isteğe bağlıdır; "Manuel" seçersen her kartta sen karar verirsin.</p>
+    <div class="seg">${POLICIES.map(x => `<button class="${cur === x.id ? 'on' : ''}" data-a="policy" data-k="${x.id}">${x.icon} ${esc(x.name)}</button>`).join('')}</div>
+    <div class="sub">${P.icon} ${esc(P.desc)}. Riskli (🎲) seçenekleri otomatik politika asla seçmez.</div></div>`;
+}
+function renderCSuite() {
+  if (curRank(st) < CSUITE_RANK) return `<div class="card"><h3>🏢 Merkez Ofis · C-Level</h3><div class="lock" style="margin-top:6px">🔒 CFO, CMO ve COO koltukları ${RANK_INFO[CSUITE_RANK].icon} ${RANKS[CSUITE_RANK][1]} rütbesinde açılır (${money(RANKS[CSUITE_RANK][0])} net değer).</div></div>`;
+  const fz = st.restructuringDays > 0;
+  const rows = CSUITE.map(C => {
+    const l = csl(st, C.id), c = l < CS_MAX ? csCost(l) : 0, tc = csTransferCost(st, C.id);
+    return `<div class="cs"><span class="ci">${C.icon}</span><div class="cb"><b>${C.name}</b> <span class="sub">${esc(C.title)}</span> <span class="pips">${'●'.repeat(l)}${'○'.repeat(CS_MAX - l)}</span>
+      <div class="sub">${l ? esc(C.desc(l)) + ' · maaş ' + money(csWage(l)) + '/gün' : 'Koltuk boş · 1. seviye: ' + esc(C.desc(1))}</div>
+      <div class="row wrap" style="margin-top:6px">
+        ${l < CS_MAX ? `<button class="btn small ${st.cash >= c && !fz ? 'gold' : ''}" data-a="hireC" data-k="${C.id}" ${st.cash >= c && !fz ? '' : 'disabled'}>${l ? '⬆ Seviye atlat' : '➕ İşe al'} ${money(c)}</button>` : '<span class="chip gold">En üst seviye</span>'}
+        ${l < CS_TRANSFER_LVL ? `<button class="btn small" data-a="transferC" data-k="${C.id}" ${st.cash >= tc && !fz ? '' : 'disabled'}>🔁 Yıldız transferi (Sv ${CS_TRANSFER_LVL}) ${money(tc)}</button>` : ''}
+        ${l ? `<button class="btn small red" data-a="fireC" data-k="${C.id}">Görevden al</button>` : ''}</div></div></div>`;
+  }).join('');
+  return `<div class="card"><h3>🏢 Merkez Ofis · C-Level</h3>
+    <p class="sub" style="margin:4px 0 0">Şube müdürlerinin üstünde, tüm holdingi etkileyen stratejik koltuklar. Toplam C-Level maaşı: ${money(csWages(st))}/gün.</p>${rows}</div>`;
+}
+function renderMega() {
+  if (curRank(st) < MEGA_RANK) return `<div class="card"><h3>🏗️ Mega Projeler</h3><div class="lock" style="margin-top:6px">🔒 ${RANK_INFO[MEGA_RANK].icon} ${RANKS[MEGA_RANK][1]} rütbesinde açılır. 100 Milyon ₺ ile 1 Milyar ₺ arası dev yatırımlar şirket değerini katlar.</div></div>`;
+  const fz = st.restructuringDays > 0;
+  const rows = MEGA.map(M => {
+    const pr = st.megaProjects[M.id], price = M.price * st.priceMul;
+    let right;
+    if (!pr) right = `<button class="btn ${st.cash >= price && !fz ? 'gold' : ''}" style="width:100%;margin-top:6px" data-a="buildMega" data-k="${M.id}" ${st.cash >= price && !fz ? '' : 'disabled'}>🏗️ İnşaata başla · ${money(price)}</button>`;
+    else if (pr.left > 0) right = `<div class="kv" style="margin-top:6px"><span>İnşaat sürüyor</span><span>${pr.left} gün kaldı</span></div><div class="bar"><i style="width:${(1 - pr.left / M.days) * 100}%;background:var(--blue)"></i></div>`;
+    else right = `<div class="sub pos" style="margin-top:4px">✅ Tamamlandı · şirket değerinde ${money((pr.paid || M.price) * M.val)}</div>`;
+    return `<div class="stk"><div class="row between"><span style="font-size:15px">${M.icon} <b>${esc(M.name)}</b></span><span class="sub">${M.days} gün · değer ×${M.val}</span></div>
+      <div class="sub" style="margin-top:4px">${esc(M.desc)}</div>${right}</div>`;
+  }).join('');
+  return `<div class="card"><h3>🏗️ Mega Projeler</h3>
+    <p class="sub" style="margin:4px 0 0">Biriken nakdi değere çevir: inşaat süresince harcamanın %80'i, bitince ${MEGA.map(m => '×' + m.val).filter((v, i, a) => a.indexOf(v) === i).join('/')} katı şirket değerine sayılır ve kalıcı bonus verir.</p>${rows}</div>`;
 }
 
 // ---- Finans sekmesi: Banka · Borsa · Gayrimenkul alt sekmeleri ----
@@ -1706,6 +2146,7 @@ function spark(h) {
   const up = h[h.length - 1] >= h[0];
   return `<svg class="spark" viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="${up ? '#66bb6a' : '#ef5350'}" stroke-width="1.6" vector-effect="non-scaling-stroke" points="${pts}"/></svg>`;
 }
+const nextStep = (arr, v) => arr[(arr.indexOf(v) + 1) % arr.length];
 function renderStocks() {
   const m = st.mkt;
   let val = 0, cost = 0;
@@ -1716,7 +2157,7 @@ function renderStocks() {
   const rows = STOCKS.map(x => {
     const h = m.h[x.id], p = m.p[x.id], prev = h.length > 1 ? h[h.length - 2] : p, ch = p / prev - 1;
     const ch30 = h.length > 1 ? p / h[Math.max(0, h.length - 31)] - 1 : 0;
-    const own = st.port[x.id];
+    const own = st.port[x.id], o = st.autoPolicies.orders[x.id] || { tp: 0, sl: 0 };
     const ownTxt = own ? `Elinde ${qty(own.q)} adet · ${money(own.q * p)} · <span class="${own.q * p >= own.cost ? 'pos' : 'neg'}">${pct(own.q * p / own.cost - 1)}</span>` : 'Elinde yok';
     const buys = [0.1, 0.25, 0.5].map(f => `<button class="btn small" data-a="sbuy" data-id="${x.id}" data-f="${f}" ${st.cash < 1000 ? 'disabled' : ''} title="Nakdinin %${f * 100}'i ile al">Al %${f * 100}</button>`).join('');
     return `<div class="stk"><div class="row between"><span>${x.icon} <b>${x.id}</b> <span class="sub">${esc(x.name)}</span></span>
@@ -1726,26 +2167,29 @@ function renderStocks() {
       <div class="sub" style="margin-top:2px">${ownTxt}</div>
       <div class="tradeRow">${buys}
         <button class="btn small" data-a="ssell" data-id="${x.id}" data-f="0.5" ${own ? '' : 'disabled'} title="Yarısını sat">Sat ½</button>
-        <button class="btn small red" data-a="ssell" data-id="${x.id}" data-f="1" ${own ? '' : 'disabled'} title="Hepsini sat">Sat tümü</button></div></div>`;
+        <button class="btn small red" data-a="ssell" data-id="${x.id}" data-f="1" ${own ? '' : 'disabled'} title="Hepsini sat">Sat tümü</button></div>
+      <div class="ordRow">
+        <button class="btn small ${o.tp ? 'on' : ''}" data-a="order" data-id="${x.id}" data-k="tp" data-v="${nextStep(TP_STEPS, o.tp)}" title="Kâr bu orana ulaşınca hepsini otomatik sat">🎯 Hedef kâr: ${o.tp ? '+%' + o.tp * 100 : 'kapalı'}</button>
+        <button class="btn small ${o.sl ? 'on' : ''}" data-a="order" data-id="${x.id}" data-k="sl" data-v="${nextStep(SL_STEPS, o.sl)}" title="Zarar bu orana inince hepsini otomatik sat">🛑 Zarar durdur: ${o.sl ? '−%' + o.sl * 100 : 'kapalı'}</button></div></div>`;
   }).join('');
   return `<div class="card"><h3>📈 Borsa</h3>
     <div class="kv" style="margin-top:6px"><span>Portföy değeri</span><span>${money(val)}</span></div>
     <div class="kv"><span>Kâr / zarar</span><span class="${pl >= 0 ? 'pos' : 'neg'}">${money(pl)}${cost ? ' (' + pct(pl / cost) + ')' : ''}</span></div>
     <div class="kv"><span>Sonraki temettü</span><span>Gün ${nextDiv}</span></div>
-    <p class="sub" style="margin:6px 0 0">Fiyatlar her gün dalgalanır; piyasa olayları ilgili hisseleri etkiler. Haber bandındaki analist ipuçlarını takip et (her zaman doğru çıkmazlar). Alım-satım komisyonu %${STOCK_FEE * 100}. "Al" butonları nakdinin yüzdesiyle alır.</p></div>${rows}`;
+    <p class="sub" style="margin:6px 0 0">Fiyatlar her gün dalgalanır; piyasa olayları ilgili hisseleri etkiler. Haber bandındaki analist ipuçlarını takip et (her zaman doğru çıkmazlar). Alım-satım komisyonu %${STOCK_FEE * 100}. "Al" butonları Şirket Kasasının yüzdesiyle alır. 🎯/🛑 otomatik emirler 10x hızda da her gün kontrol edilir ve hissenin tamamını satar; emir sonraki alımlarda da geçerli kalır.</p></div>${rows}`;
 }
 function renderEstate() {
   const rank = curRank(st);
   let total = 0, rent = 0;
-  for (const x of st.props) { total += x.v; rent += x.v * PROP[x.type].yield; }
+  for (const x of st.props) { total += x.v; rent += propRent(st, x); }
   const shop = PROPS.map(P => {
     const n = st.props.filter(x => x.type === P.id).length, price = propPrice(st, P.id);
     const locked = rank < P.rank;
     return `<div class="stk"><div class="row between"><span style="font-size:15px">${P.icon} <b>${esc(P.name)}</b></span><span class="sub">${n}/${PROP_MAX}</span></div>
-      <div class="sub" style="margin-top:4px">${locked ? '🔒 ' + RANKS[P.rank][1] + ' rütbesinde açılır' : 'Günlük kira ' + money(price * P.yield) + ' · yıllık getiri ~%' + Math.round(P.yield * 365 * 100) + ' · değeri yavaşça artar'}</div>
+      <div class="sub" style="margin-top:4px">${locked ? '🔒 ' + RANKS[P.rank][1] + ' rütbesinde açılır' : 'Günlük kira ' + money(propRent(st, { v: price, type: P.id })) + ' · yıllık getiri ~%' + Math.round(propRent(st, { v: 1, type: P.id }) * 365 * 100) + ' · değeri yavaşça artar'}</div>
       <button class="btn ${!locked && n < PROP_MAX && st.cash >= price ? 'gold' : ''}" style="width:100%;margin-top:6px" data-a="buyProp" data-k="${P.id}" ${locked || n >= PROP_MAX || st.cash < price ? 'disabled' : ''}>Satın al · ${money(price)}</button></div>`;
   }).join('');
-  const owned = st.props.map(x => { const P = PROP[x.type]; return `<tr><td>${P.icon} ${esc(P.name)}</td><td>${money(x.v)}</td><td class="pos">${money(x.v * P.yield)}</td><td><button class="btn small" data-a="sellProp" data-id="${x.id}">Sat</button></td></tr>`; }).join('');
+  const owned = st.props.map(x => { const P = PROP[x.type]; return `<tr><td>${P.icon} ${esc(P.name)}</td><td>${money(x.v)}</td><td class="pos">${money(propRent(st, x))}</td><td><button class="btn small" data-a="sellProp" data-id="${x.id}">Sat</button></td></tr>`; }).join('');
   return `<div class="card"><h3>🏢 Gayrimenkul & Kira Geliri</h3>
     <div class="kv" style="margin-top:6px"><span>Portföy değeri</span><span>${money(total)}</span></div>
     <div class="kv"><span>Günlük net kira</span><span class="pos">${money(rent)}</span></div>
@@ -1786,10 +2230,12 @@ function renderBank() {
   }).join('');
   return `<div class="card"><h3>🏦 Banka & Kredi</h3><div style="margin-top:8px">${bank}</div></div>
   <div class="card"><h3>🧾 Vergi</h3>
-    <div class="kv" style="margin-top:6px"><span>Kurumlar vergisi</span><span>Dönem kârının %${TAX_RATE * 100}'si, ${TAX_PERIOD} günde bir</span></div>
+    <div class="kv" style="margin-top:6px"><span>Kurumlar vergisi</span><span>Kademeli dilim, ${TAX_PERIOD} günde bir</span></div>
+    <div class="kv"><span>Dilimler (dönem kârı)</span><span style="text-align:right">${TAX_BRACKETS.map(([hi, r], i) => (i ? money(TAX_BRACKETS[i - 1][0]) : '₺0') + (isFinite(hi) ? '–' + money(hi) : '+') + ' %' + r * 100).join(' · ')}</span></div>
+    ${csl(st, 'cfo') ? `<div class="kv"><span>💼 CFO vergi optimizasyonu</span><span class="pos">−%${4 * csl(st, 'cfo')}</span></div>` : ''}
     <div class="kv"><span>Sonraki ödeme</span><span>Gün ${nextTax}</span></div>
     <div class="kv"><span>Bu dönemin kârı</span><span class="${st.taxAcc >= 0 ? 'pos' : 'neg'}">${money(st.taxAcc)}</span></div>
-    <div class="kv"><span>Tahmini vergi</span><span>${money(Math.max(0, st.taxAcc) * TAX_RATE)}</span></div>
+    <div class="kv"><span>Tahmini vergi</span><span>${money(periodTax(st, Math.max(0, st.taxAcc)))}</span></div>
     <div class="kv"><span>Bugüne kadar ödenen</span><span>${money(st.taxPaid)}</span></div>
     <p class="sub" style="margin:6px 0 0">Zarar eden dönemlerde vergi çıkmaz; zarar sonraki döneme devreder.</p></div>
   <div class="card"><h3>🤝 Satın Alma (M&A)</h3>
@@ -1832,7 +2278,7 @@ function renderSettings() {
   <div class="card"><h3>Karar kartları</h3>
     <div style="display:grid;gap:6px;margin-top:6px">
       ${def('pauseOnCard', '⏸️ Kart gelince oyunu duraklat', 'Kapalıysa kart sayfanın üstünde bekler, oyun akar; 6 gün içinde seçmezsen güvenli seçenek uygulanır')}
-      ${def('autoDecide', '🤵 Danışman otomatik karar versin', 'Kartlarda her zaman güvenli seçeneği seçer (riskli fırsatları da kaçırır)')}
+      ${def('autoDecide', '🤵 Danışman otomatik karar versin', 'Kartlarda her zaman güvenli seçeneği seçer. İtibarı ya da nakdi koruyan politikalar Holding › Yönetim Politikası\'nda')}
     </div></div>
   <div class="card"><h3>Çevrimdışı kazanç</h3>
     <div style="display:grid;gap:6px;margin-top:6px">
@@ -1851,6 +2297,13 @@ function renderPanel() {
   const tip = tipText();
   $('tip').innerHTML = tip; $('tip').classList.toggle('hidden', !tip);
   let h = '';
+  if (st.restructuringDays > 0) h += `<div class="card restr"><h3>⚖️ Kayyum / Yeniden Yapılandırma</h3>
+    <div class="kv" style="margin-top:6px"><span>Kalan süre</span><span class="warn">${st.restructuringDays} gün</span></div>
+    <div class="bar"><i style="width:${st.restructuringDays / RESTRUCT_DAYS * 100}%;background:var(--red)"></i></div>
+    <div class="kv" style="margin-top:6px"><span>🏢 Şirket Kasası</span><span class="${st.cash >= 0 ? 'pos' : 'neg'}">${money(st.cash)}</span></div>
+    <div class="kv"><span>Kurtuluş sayacı (kasa ≥ 0 ve kârlı gün)</span><span>${st.restrOk}/${RESTRUCT_OK_DAYS}</span></div>
+    <p class="sub" style="margin:6px 0">Yeni yatırımlar donduruldu. Gayrimenkul, hisse ya da zarar eden şubeleri sat; 👛 kişisel servetinden sermaye koyabilirsin. ${RESTRUCT_OK_DAYS} gün üst üste artıda ve kârda kalırsan holding 1 ❤ ile kurtulur. Süre dolarsa iflas.</p>
+    <div class="row wrap"><button class="btn small" data-tabgo="finance">🏦 Varlıkları sat</button><button class="btn small" data-tabgo="holding">🏛️ Sermaye koy</button></div></div>`;
   if (st.pending && !st.settings.pauseOnCard) h += `<div class="card decision">${cardHTML(false)}</div>`;
   h += tab === 'sectors' ? renderSectors() : tab === 'holding' ? renderHolding() : tab === 'finance' ? renderFinance() : tab === 'report' ? renderReport() : renderSettings();
   $('panel').innerHTML = h;
@@ -1877,7 +2330,7 @@ function showEnd(won) {
   $('endTitle').textContent = won ? 'HOLDİNG BAŞKANI' : 'İFLAS';
   $('endText').textContent = won
     ? st.day + '. günde net değerin 1 milyar ₺\'yi aştı. ' + st.branches.length + ' şube, ' + SECTORS.filter(s => st.sectors[s.id].entered).length + ' sektör. Tebrikler, Başkan! Şimdi Global Holding kurup ' + visionFor(st) + ' Kurucu Vizyonu kazanabilir ya da büyümeye devam edebilirsin.'
-    : 'Güvenini tamamen kaybettin. ' + st.day + ' gün dayandın, en yüksek net değerin ' + money(st.peak) + ' oldu.';
+    : RESTRUCT_DAYS + ' günlük kayyum süresinde kasa toparlanamadı, holding iflas etti. ' + st.day + ' gün dayandın, en yüksek net değerin ' + money(st.peak) + ' oldu.';
   $('btnEndA').classList.toggle('hidden', !won);
   $('btnPrestige').classList.toggle('hidden', !won);
   if (won) $('btnPrestige').textContent = '🌍 Global Holding Kur (+' + visionFor(st) + ' 🔮)';
@@ -2073,6 +2526,16 @@ function panelClick(e) {
     case 'buyProp': doAction('buyProp', el.dataset.k); return;
     case 'sellProp': doAction('sellProp', id); return;
     case 'buyLux': doAction('buyLux', el.dataset.k); return;
+    case 'upgradeAll': case 'fillStaff': doAction(a, el.dataset.sec); return;
+    case 'order': doAction('setOrder', el.dataset.id, el.dataset.k, +el.dataset.v); return;
+    case 'policy': doAction('setPolicy', el.dataset.k); return;
+    case 'salary': doAction('setSalary', +el.dataset.t); return;
+    case 'dividend': case 'inject': doAction(a, +el.dataset.f); return;
+    case 'hireC': case 'transferC': case 'buildMega': doAction(a, el.dataset.k); return;
+    case 'fireC': {
+      if (el.dataset.confirm !== '1') { el.dataset.confirm = '1'; el.textContent = 'Emin misin?'; holdUntil = performance.now() + 3000; return; }
+      doAction('fireC', el.dataset.k); return;
+    }
     case 'loan': doAction('loan', +el.dataset.amt, loanTerm); return;
     case 'repay': case 'buyRival': doAction(a, id); return;
     case 'perk': { const r = buyPerk(meta, el.dataset.k); if (r === true) { saveMeta(); SFX.coin(); } else { SFX.error(); toast(r, 'bad'); } renderAll(true); return; }
@@ -2103,6 +2566,7 @@ $('tabs').addEventListener('click', (e) => {
   SFX.click(); renderAll(true);
   if (window.scrollY > 200) window.scrollTo({ top: 0 });
 });
+$('walletPill').addEventListener('click', () => { if (!st) return; tab = 'holding'; view = null; SFX.click(); renderAll(true); });
 $('speed').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   speed = +b.dataset.speed; audio(); SFX.click(); renderTop();
@@ -2215,7 +2679,8 @@ window.G = {
   get meta() { return meta; },
   SECTORS, SEC, EVENTS, CARDS, SYNERGIES, PERKS, RANKS, createState, simDay, act, netWorth, demandAt, managerPlan, botRun, money,
   STOCKS, PROPS, LUX, offlineSummary, applyOffline, checkOffline, portfolioValue, propsValue, rebuildTicker,
-  migrate, curRank, loanLimit, visionFor, buyPerk, spawnCard, refreshSynergy, unitCost, rentOf, wagesOf,
+  migrate, curRank, loanLimit, visionFor, companyValue, marketShare, upgradeAllPlan, staffPlan, bracketTax, periodTax, profit30, divPool,
+  crisisPolicy, policyPick, CSUITE, MEGA, megaValue, csCost, csWage, openCost, upgradeCost, loseHeart, buyPerk, spawnCard, refreshSynergy, unitCost, rentOf, wagesOf,
   newGame: (seed) => newGame(seed),
   load: () => { const s = loadSave(); if (s) startGame(s); return !!s; },
   save, saveMeta, openPrestige,
