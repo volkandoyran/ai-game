@@ -2,6 +2,8 @@
 // Çalıştırma: node tests/game.test.cjs   (playwright ve Chromium kurulu olmalı)
 // Ekran görüntüleri: SHOT_DIR ortam değişkeni verilirse oraya yazılır.
 const path = require('node:path');
+const fs = require('node:fs');
+const http = require('node:http');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 
@@ -363,9 +365,196 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { G.setSpeed(0); G.days(60); const st = G.st;
       return { v: st.v, day: st.day, hearts: st.hearts, max: st.maxHearts, rank: st.rankIdx, syn: st.synergy, nan: /NaN|Infinity/.test(JSON.stringify(st)), branches: st.branches.length, loans: Array.isArray(st.loans), pause: st.settings.pauseOnCard }; });
-    assert.equal(r.v, 2); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
+    assert.equal(r.v, 3); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
     assert.ok(r.syn.includes('sokak')); assert.ok(!r.nan); assert.ok(r.branches >= 2); assert.ok(r.loans); assert.equal(r.pause, true);
     await page.evaluate(() => localStorage.clear());
+  });
+
+  await test('borsa: alım-satım, dalgalanma, temettü, net değere ekleme; olaylar hisseyi etkiler', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const st = G.createState(21); st.cash = 1e6;
+      const p0 = st.mkt.p.TKNO;
+      const ok = G.act(st, 'stockBuy', 'TKNO', 500e3);
+      const nw0 = G.netWorth(st);
+      const held = st.port.TKNO.q;
+      for (let i = 0; i < 40; i++) G.simDay(st);
+      const moved = st.mkt.p.TKNO !== p0;
+      const hist = st.mkt.h.TKNO.length;
+      const divLog = st.log.some(l => l.text.includes('temettü'));
+      const pv = G.portfolioValue(st);
+      const sell = G.act(st, 'stockSell', 'TKNO', 1);
+      // olay etkisi: soğuk kış (enerji talebi +%50) aktifken ENRJ ortalamada yükselmeli
+      let up = 0, n = 0;
+      for (let seed = 1; seed <= 30; seed++) {
+        const a = G.createState(seed), b = G.createState(seed);
+        a.mods.push({ name: 'Soğuk kış', secs: ['enerji'], demand: 1.5, days: 20 });
+        for (let i = 0; i < 20; i++) { G.simDay(a); G.simDay(b); }
+        up += a.mkt.p.ENRJ / b.mkt.p.ENRJ; n++;
+      }
+      const news = st.news.length;
+      return { ok, nwDrop: 1e6 - nw0, held, moved, hist, divLog, pv, sell, port: Object.keys(st.port).length, eventEffect: up / n, news,
+        nan: /NaN|Infinity/.test(JSON.stringify(st.mkt)) };
+    });
+    assert.equal(r.ok, true); assert.ok(r.held > 0);
+    assert.ok(r.nwDrop > 0 && r.nwDrop < 2000, 'yalnızca komisyon kadar düşmeli: ' + r.nwDrop);
+    assert.ok(r.moved); assert.equal(r.hist, 41); assert.ok(r.divLog, 'temettü ödenmeli'); assert.ok(r.pv > 0);
+    assert.equal(r.sell, true); assert.equal(r.port, 0);
+    assert.ok(r.eventEffect > 1.05, 'soğuk kış enerji hissesini yükseltmeli: ×' + r.eventEffect);
+    assert.ok(r.news > 0, 'haber bandına haber düşmeli'); assert.ok(!r.nan);
+    await page.goto(FILE + '?fresh&mute&nocards&seed=42&auto');
+    await page.evaluate(() => { G.setSpeed(0); G.st.cash = 2e6; G.days(3); });
+    await page.click('[data-tab="finance"]'); await page.click('[data-a="fintab"][data-t="stocks"]');
+    assert.equal(await page.locator('.stk').count(), 8);
+    await page.click('[data-a="sbuy"][data-id="GIDA"][data-f="0.1"]');
+    assert.ok(await page.evaluate(() => G.st.port.GIDA && G.st.port.GIDA.q > 0));
+  });
+
+  await test('gayrimenkul: rütbe kilidi, günlük kira, değer artışı, satış', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const st = G.createState(4); st.cash = 3e6;
+      const locked = G.act(st, 'buyProp', 'plaza');
+      const ok = G.act(st, 'buyProp', 'dukkan');
+      const c0 = st.cash, v0 = st.props[0].v;
+      G.simDay(st);
+      const rent = st.cash - c0;
+      const nwHas = G.netWorth(st) > st.cash + st.props[0].v * 0.99;
+      const sell = G.act(st, 'sellProp', st.props[0].id);
+      return { locked, ok, rent, grew: st.props.length === 0, v0, nwHas, sell, cash: st.cash };
+    });
+    assert.equal(typeof r.locked, 'string'); assert.equal(r.ok, true);
+    assert.ok(Math.abs(r.rent - 1.2e6 * 0.0035) < 5, 'kira ' + r.rent);
+    assert.ok(r.nwHas); assert.equal(r.sell, true);
+  });
+
+  await test('Başkanlık Koleksiyonu: itibar, unvan rozeti ve prestij çarpanı', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      const st = G.st; G.setSpeed(0); st.cash = 60e6;
+      const rep0 = st.rep;
+      const ok = G.act(st, 'buyLux', 'yali');
+      const twice = G.act(st, 'buyLux', 'yali');
+      const v = G.createState(1); v.won = true; v.wonDay = 600; v.peak = 1e9; const base = G.visionFor(v);
+      v.lux = [{ id: 'kulup' }]; const boosted = G.visionFor(v);
+      return { ok, twice, dRep: st.rep - rep0, base, boosted };
+    });
+    assert.equal(r.ok, true); assert.equal(typeof r.twice, 'string'); assert.equal(r.dRep, 8);
+    assert.ok(r.boosted > r.base, r.base + ' → ' + r.boosted);
+    await page.evaluate(() => G.days(0));
+    assert.ok(await page.isVisible('#titlePill'));
+    assert.match(await page.textContent('#titlePill'), /Boğaz Beyi/);
+    await page.click('[data-tab="holding"]');
+    assert.equal(await page.locator('.lux .badge.on').count(), 1);
+  });
+
+  await test('haber bandı akar, hisse ve haber içerir, oyun duraklayınca durur', async () => {
+    await fresh('&auto');
+    await page.evaluate(() => { G.setSpeed(1); G.days(20); G.rebuildTicker(); });
+    const txt = await page.textContent('#tickTrack');
+    assert.ok(txt.includes('TKNO') && txt.includes('ENRJ'), 'hisse fiyatları bantta olmalı');
+    assert.ok(!(await page.evaluate(() => document.getElementById('tickTrack').classList.contains('paused'))));
+    await page.evaluate(() => G.setSpeed(0)); await page.waitForTimeout(100);
+    assert.ok(await page.evaluate(() => document.getElementById('tickTrack').classList.contains('paused')));
+    const anim = await page.evaluate(() => getComputedStyle(document.getElementById('tickTrack')).animationName);
+    assert.equal(anim, 'tick');
+  });
+
+  await test('çevrimdışı kazanç: 2 saat sonra dönünce özet çıkar, yalnızca otomatik şubeler sayılır', async () => {
+    await page.goto(FILE + '?mute&nocards&seed=8');
+    await page.evaluate(() => localStorage.clear());
+    await page.goto(FILE + '?mute&nocards&seed=8&auto');
+    const exp = await page.evaluate(() => {
+      const st = G.st; G.setSpeed(0); st.cash = 3e6;
+      G.act(st, 'enter', 'bufe'); G.act(st, 'open', 'bufe'); G.act(st, 'buyProp', 'dukkan');
+      const a = st.branches[0]; ['autoStock', 'autoPrice', 'autoStaff'].forEach(k => G.act(st, 'toggle', a.id, k));
+      G.act(st, 'staff', st.branches[1].id, 1);
+      G.days(15); G.save();
+      return { sum: G.offlineSummary(st, 2 * 3600e3), cash: st.cash };
+    });
+    // başlık ekranındaki sayfada (oyun yüklü değil, kayıt üzerine yazılmaz) son görülme zamanını 2 saat geriye al
+    const back = async (ms) => { await page.goto(FILE + '?mute&nocards&seed=8');
+      await page.evaluate((ms) => { const raw = JSON.parse(localStorage.getItem('holding-save-v1')); raw.lastSeen = Date.now() - ms; localStorage.setItem('holding-save-v1', JSON.stringify(raw)); }, ms); };
+    await back(2 * 3600e3);
+    assert.equal(exp.sum.branches, 1, 'yalnızca müdürlü şube çalışmalı');
+    assert.ok(exp.sum.rent > 0 && exp.sum.sum > 0);
+    await page.reload(); await page.click('#btnContinue');
+    assert.ok(await page.isVisible('#offlineModal'), 'özet penceresi çıkmalı');
+    if (SHOT_DIR) await page.screenshot({ path: path.join(SHOT_DIR, 'offline.png') });
+    const d0 = await page.evaluate(() => G.st.day);
+    await page.evaluate(() => G.setSpeed(10)); await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => G.st.day), d0, 'özet açıkken oyun ilerlememeli');
+    await page.click('#btnClaim');
+    assert.ok(await page.isHidden('#offlineModal'));
+    const gained = await page.evaluate((c) => G.st.cash - c, exp.cash);
+    assert.ok(Math.abs(gained - exp.sum.sum) / exp.sum.sum < 0.02, 'kasaya aktarılan ' + gained + ' / ' + exp.sum.sum);
+    // ayar kapalıysa ya da 5 dakikadan kısa ise pencere çıkmaz
+    await page.evaluate(() => { G.setSpeed(0); G.act(G.st, 'setDefault', 'offline', false); G.save(); });
+    await back(3600e3);
+    await page.reload(); await page.click('#btnContinue');
+    assert.ok(await page.isHidden('#offlineModal'), 'ayar kapalıyken çıkmamalı');
+    await page.evaluate(() => { G.act(G.st, 'setDefault', 'offline', true); G.save(); });
+    await back(2 * 60e3);
+    await page.reload(); await page.click('#btnContinue');
+    assert.ok(await page.isHidden('#offlineModal'), '5 dakikadan kısa yoklukta çıkmamalı');
+    await page.evaluate(() => localStorage.clear());
+  });
+
+  await test('PWA: manifest ve ikonlar geçerli, service worker kurulur, oyun çevrimdışı açılır', async () => {
+    const pub = path.resolve(__dirname, '..', 'public');
+    const man = JSON.parse(fs.readFileSync(path.join(pub, 'manifest.json'), 'utf8'));
+    assert.equal(man.display, 'standalone');
+    for (const ic of man.icons) {
+      const buf = fs.readFileSync(path.join(pub, ic.src));
+      const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20);
+      assert.equal(w + 'x' + h, ic.sizes, ic.src + ' boyutu');
+    }
+    const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/manifest+json', '.png': 'image/png' };
+    const server = http.createServer((req, res) => {
+      let f = decodeURIComponent(req.url.split('?')[0]); if (f === '/') f = '/index.html';
+      const fp = path.join(pub, f);
+      if (!fp.startsWith(pub) || !fs.existsSync(fp)) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { 'content-type': types[path.extname(fp)] || 'application/octet-stream' }); res.end(fs.readFileSync(fp));
+    });
+    await new Promise(r => server.listen(0, '127.0.0.1', r));
+    const url = 'http://127.0.0.1:' + server.address().port + '/';
+    const c = await browser.newContext();
+    try {
+      const p = await c.newPage();
+      await p.goto(url + '?mute');
+      await p.evaluate(() => navigator.serviceWorker.ready);
+      await p.reload(); await p.evaluate(() => navigator.serviceWorker.ready);
+      await c.setOffline(true);
+      await p.reload();
+      assert.ok(await p.evaluate(() => !!window.G && !!document.getElementById('btnNew')), 'çevrimdışı açılmalı');
+      const link = await p.evaluate(() => document.querySelector('link[rel=manifest]').href);
+      assert.ok(link.endsWith('manifest.json'));
+    } finally { await c.close(); server.close(); }
+  });
+
+  await test('telefon: sekmeler altta, dokunma alanları en az 44px', async () => {
+    const m = await browser.newContext({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
+    const p = await m.newPage();
+    p.on('pageerror', (e) => errors.push(e.message));
+    await p.goto(FILE + '?fresh&mute&nocards&seed=3&auto');
+    const r = await p.evaluate(() => {
+      const tabs = document.getElementById('tabs').getBoundingClientRect();
+      const sizes = [...document.querySelectorAll('#tabs button, #speed button, #mute')].map(b => { const q = b.getBoundingClientRect(); return Math.min(q.width, q.height); });
+      return { bottom: Math.round(innerHeight - tabs.bottom), pos: getComputedStyle(document.getElementById('tabs')).position, min: Math.min(...sizes) };
+    });
+    assert.equal(r.pos, 'fixed'); assert.ok(r.bottom <= 1, 'sekmeler ekranın altında olmalı');
+    assert.ok(r.min >= 44, 'en küçük dokunma alanı ' + r.min + 'px');
+    await p.evaluate(() => { G.setSpeed(0); G.st.cash = 60e6; G.act(G.st, 'enter', 'bufe'); G.days(2); });
+    await p.tap('[data-tab="finance"]');
+    for (const t of ['bank', 'stocks', 'estate']) {
+      await p.tap('[data-a="fintab"][data-t="' + t + '"]');
+      const over = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      assert.ok(over <= 1, t + ' alt sekmesinde ' + over + 'px taşma');
+      if (SHOT_DIR) await p.screenshot({ path: path.join(SHOT_DIR, 'mobile-fin-' + t + '.png'), fullPage: true });
+    }
+    const small = await p.evaluate(() => Math.min(...[...document.querySelectorAll('#panel .btn')].map(b => b.getBoundingClientRect().height)));
+    assert.ok(small >= 44, 'panel butonları ' + small + 'px');
+    await m.close();
   });
 
   await test('telefon ekranında yatay taşma yok', async () => {

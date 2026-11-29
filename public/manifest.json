@@ -1,0 +1,19 @@
+{
+  "name": "Holding Başkanı",
+  "short_name": "Holding",
+  "description": "Mahalle esnafından Holding Başkanlığına: şube aç, borsada oyna, imparatorluğunu kur.",
+  "lang": "tr",
+  "start_url": "./?pwa=1",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "fullscreen"],
+  "orientation": "portrait",
+  "background_color": "#0e1424",
+  "theme_color": "#0e1424",
+  "categories": ["games", "simulation"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
