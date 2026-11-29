@@ -94,6 +94,7 @@
   .btn.green{background:#047857;border-color:transparent}
   .btn.red{background:#7f1d1d;border-color:transparent}
   .btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn.gold:disabled,.btn.green:disabled,.btn.red:disabled{background:var(--panel2);color:var(--dim);border-color:var(--line);box-shadow:none;opacity:.75} /* v16: renkli düğme yalnızca şu an yapılabilir işi gösterir */
   .btn.small{padding:5px 9px;font-size:12px}
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px}
   .kv{display:flex;justify-content:space-between;font-size:13px;gap:8px}
@@ -261,8 +262,11 @@
   .regs .badge .btn{width:100%;margin-top:6px}
   .regs .bar{height:5px}
   .seg.seg4 button{min-width:0}
+  .seg.seg5{flex-wrap:nowrap;gap:4px} .seg.seg5 button{min-width:0;padding:6px 2px;font-size:11.5px;line-height:1.15;position:relative}
+  .seg.seg5 .si{display:block;font-size:18px;margin-bottom:2px} .seg5 .sdot{position:absolute;top:5px;right:7px;width:8px;height:8px;border-radius:50%;background:var(--red)}
   select.regSel{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px;min-height:44px;max-width:100%}
   .bulk{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+  .bulk.one{grid-template-columns:1fr}
   .tmLbl{display:block;margin-top:8px}
   .tmRange{width:100%;height:44px;accent-color:var(--gold);margin:0;touch-action:pan-y}
   .tq{background:var(--panel);border-radius:10px;padding:6px 8px;margin-top:4px}
@@ -3206,10 +3210,16 @@ function shareChip(sid) {
   return `<span class="chip ${sh > ANTITRUST_SHARE ? 'gold' : ''}" title="Seviye ağırlıklı pazar payı. %${ANTITRUST_SHARE * 100} üstü Rekabet Kurumu soruşturması riski taşır.">📊 Pazar payı %${Math.round(sh * 100)}${sh > ANTITRUST_SHARE ? ' ⚖️' : ''}</span>`;
 }
 // toplu işlem butonları: toplam maliyet net görünür, bakiye yetmezse pasif
-function bulkRow(sid) {
+// v16: compact (sektör listesi) yalnızca yapılabilecek toplu işi gösterir; yapılacak iş yoksa satır hiç çizilmez
+function bulkRow(sid, compact) {
   const up = upgradeAllPlan(st, sid), sp = staffPlan(st, sid), fz = st.restructuringDays > 0;
+  if (compact && !up.n && !sp.n) return '';
   const okUp = up.n && st.cash >= up.cost && !fz, okSt = sp.n && st.cash >= sp.fee && !fz;
   const parts = [sp.stock && sp.stock + ' stokçu', sp.mgr && sp.mgr + ' müdür', sp.dir && 'direktör'].filter(Boolean).join(', ');
+  if (compact && (!up.n || !sp.n)) { // tek iş: tam genişlik
+    return up.n ? `<div class="bulk one"><button class="btn small ${okUp ? 'gold' : ''}" data-a="upgradeAll" data-sec="${sid}" ${okUp ? '' : 'disabled'}>⬆ Tüm Şubeleri +1 Yükselt · <span class="sub">${up.n} şube · ${money(up.cost)}</span></button></div>`
+      : `<div class="bulk one"><button class="btn small ${okSt ? 'green' : ''}" data-a="fillStaff" data-sec="${sid}" ${okSt ? '' : 'disabled'}>🧑‍💼 Eksik Kadroları Doldur · <span class="sub">${parts} · ${money(sp.fee)}</span></button></div>`;
+  }
   return `<div class="bulk">
     <button class="btn small ${okUp ? 'gold' : ''}" data-a="upgradeAll" data-sec="${sid}" ${okUp ? '' : 'disabled'}>⬆ Tüm Şubeleri +1 Yükselt<br><span class="sub">${up.n ? up.n + ' şube · ' + money(up.cost) : 'hepsi en üst seviyede'}</span></button>
     <button class="btn small ${okSt ? 'green' : ''}" data-a="fillStaff" data-sec="${sid}" ${okSt ? '' : 'disabled'}>🧑‍💼 Eksik Kadroları Doldur<br><span class="sub">${sp.n ? parts + ' · ' + money(sp.fee) + ' + ' + money(sp.wage) + '/gün' : 'kadro tam'}</span></button></div>`;
@@ -3218,7 +3228,7 @@ function bulkRow(sid) {
 function renderSectors() {
   if (view) return renderSectorDetail(view);
   let h = goalCard();
-  if (st.synergy.length) h += `<div class="card" data-tabgo="holding" style="cursor:pointer;padding:8px 12px"><span class="sub">🔗 Aktif sinerjiler: </span>${st.synergy.map(id => `<span class="chip">${SYN[id].icon} ${esc(SYN[id].name)}</span>`).join('')}</div>`;
+  if (st.synergy.length) h += `<div class="card" data-tabgo="holding" data-ht="growth" style="cursor:pointer;padding:8px 12px"><span class="sub">🔗 Aktif sinerjiler: </span>${st.synergy.map(id => `<span class="chip">${SYN[id].icon} ${esc(SYN[id].name)}</span>`).join('')}</div>`;
   const rank = curRank(st);
   for (const s of SECTORS) {
     const sc = st.sectors[s.id];
@@ -3238,9 +3248,9 @@ function renderSectors() {
         <div class="sec-icon" style="background:${s.color}33">${s.icon}</div>
         <div style="flex:1"><h3>${s.name} <span class="sub">${mine.length} şube</span></h3>
           <div class="sub">${sc.director ? '🧑‍💼 Direktör aktif · ' : ''}${autos}/${mine.length} şube tam otomatik${sc.campaign > 0 ? ' · 📣 kampanya ' + sc.campaign + ' gün' : ''}${rivals ? ' · ⚔️ ' + rivals + ' rakip' : ''}${mine.some(b => b.last.stockout) ? ' · <span class="warn">stok bitti!</span>' : ''}</div>
-          <div>${synChips(s.id)}${shareChip(s.id)}</div></div>
+          <div>${shareChip(s.id)}</div></div>
         <div style="text-align:right"><div class="${profit >= 0 ? 'pos' : 'neg'}" style="font-weight:800">${money(profit)}</div><div class="sub">günlük kâr ›</div></div>
-      </div>${bulkRow(s.id)}</div>`;
+      </div>${bulkRow(s.id, true)}</div>`;
     }
   }
   return h;
@@ -3253,6 +3263,9 @@ function renderSectorDetail(sid) {
   const oc = openCost(st, sid);
   const rivals = st.rivals.filter(r => r.sec === sid).length;
   const R = REG[st.regions.expand], inReg = secRegCount(st, sid), full = inReg >= MAX_BRANCHES;
+  // v16: yönetim ayarları (direktör, yönetim seviyesi, müdür, strateji) 3+ şubede katlanır; şube listesi öne çıkar
+  const cfgOpen = mine.length < 3 || secCfgOpen.has(sid), M0 = MODE[secMode(st, sid)], T0 = mgrTier(st, sid);
+  const cfgHead = mine.length < 3 ? '' : `<button class="btn small cfgHead" data-a="seccfg" data-sec="${sid}" aria-expanded="${cfgOpen}" style="width:100%;margin-top:10px;text-align:left">⚙️ Yönetim ve strateji <span class="sub">· ${M0.icon} ${esc(M0.name)} · ${T0.icon} ${esc(T0.name)}${sc.director ? ' · 🧑‍💼 direktör' : ''}${sc.spec ? ' · ' + SPECS[sc.spec].icon + ' ' + esc(SPECS[sc.spec].name) : ''}</span><span style="float:right">${cfgOpen ? '▴' : '▾'}</span></button>`;
   const opts = REGIONS.filter(x => regionOpen(st, x.id) === true).map(x => `<option value="${x.id}" ${x.id === st.regions.expand ? 'selected' : ''}>${x.icon} ${esc(x.name)} (${secRegCount(st, sid, x.id)}/${MAX_BRANCHES})</option>`).join('');
   let h = `<button class="btn small" data-a="back" style="margin-bottom:10px">‹ Tüm sektörler</button>
   <div class="card"><div class="row">
@@ -3268,12 +3281,12 @@ function renderSectorDetail(sid) {
       <span class="sub">${inReg}/${MAX_BRANCHES} bu bölgede · talep ×${R.dm} · maliyet ×${R.cm}${st.regions.leaders[R.id] ? ' · 🏅 lider +%15' : ''}</span></div>`}
     ${regRule(R.id) ? `<div class="sub" style="margin-top:4px">${regRule(R.id).icon} <b>${esc(regRule(R.id).name)}:</b> ${esc(regRule(R.id).txt)}</div>` : ''}
     ${st.day < st.priceWar.until && mine.some(b => regRule(b.reg) && regRule(b.reg).priceWar) ? `<div class="chip" style="margin-top:6px;border-color:var(--red)">⚔️ Kuzey Amerika'da fiyat savaşı: ${st.priceWar.until - st.day} gün</div>` : ''}${bulkRow(sid)}
-    <div style="display:grid;gap:6px;margin-top:10px">
+    ${cfgHead}<div style="display:${cfgOpen ? 'grid' : 'none'};gap:6px;margin-top:10px">
       ${mine.length < 2 && !sc.director ? '<div class="sub">🧑‍💼 Sektör direktörü ikinci şubeden sonra atanabilir.</div>' : `<button class="toggle" data-a="director" data-sec="${sid}" role="switch" aria-checked="${!!sc.director}"><span><b>🧑‍💼 Sektör direktörü (otomatik büyüme)</b><br><span class="sub">Yedek nakit bırakarak kendi başına şube açar (stokçu ve müdürüyle; bölge dolunca aynı ya da alt kademedeki açık bölgeye) ve yükseltir · ${money(directorWage(st, sid))}/gün</span></span><span class="sw ${sc.director ? 'on' : ''}"></span></button>`}
       ${modeCard(sid)}
     </div>
   </div>`;
-  if (mine.some(b => b.lvl >= 2) || st.sectors[sid].spec) h += specCard(sid, mine); // v13: uzmanlaşma ilk yükseltmeden sonra tanıtılır
+  if (cfgOpen && (mine.some(b => b.lvl >= 2) || st.sectors[sid].spec)) h += specCard(sid, mine); // v13: uzmanlaşma ilk yükseltmeden sonra tanıtılır
   // v7: bölge filtresi ve görünüm anahtarı (8+ şubede kompakt varsayılan)
   const regs = REGIONS.filter(x => mine.some(b => b.reg === x.id));
   if (brFilter !== 'all' && !regs.some(x => x.id === brFilter)) brFilter = 'all';
@@ -3334,8 +3347,12 @@ function specCard(sid, mine) {
 
 // ---- Holding sekmesi: rütbe merdiveni, itibar, sinerji ağacı, Kurucu Vizyonu ----
 let holdTab = 'board';
+const secCfgOpen = new Set(); // v16: açık bırakılan sektör ayar panelleri (oturum içi)
+const HOLD_TABS = [['board', '🏛️', 'Yönetim'], ['career', '🎖️', 'Kariyer'], ['growth', '🏗️', 'Büyüme'], ['personal', '👛', 'Kişisel'], ['markets', '🗺️', 'Pazarlar']];
 function renderHolding() {
-  const seg = `<div class="seg" style="margin-top:0">${[['board', '🏛️ Yönetim'], ['markets', '🗺️ Pazarlar']].map(([k, l]) => `<button class="${holdTab === k ? 'on' : ''}" data-a="holdtab" data-t="${k}">${l}</button>`).join('')}</div>`;
+  // v16: beş konu; dikkat isteyen konuda nokta
+  const dot = { board: st.goals.offers.length > 0 && !st.goals.active, career: !!crisisFx(st), personal: st.won, growth: false, markets: false };
+  const seg = `<div class="seg seg5" style="margin-top:0">${HOLD_TABS.map(([k, i, l]) => `<button class="${holdTab === k ? 'on' : ''}" data-a="holdtab" data-t="${k}"><span class="si">${i}</span>${l}${dot[k] && holdTab !== k ? '<i class="sdot"></i>' : ''}</button>`).join('')}</div>`;
   return seg + (holdTab === 'markets' ? renderMarkets() : renderHoldingMain());
 }
 // ---- v5: 🗺️ Pazarlar (bölgesel hakimiyet) ----
@@ -3467,32 +3484,34 @@ function renderHoldingMain() {
     return `<div class="perk"><span class="pi">${p.icon}</span><span class="pl"><b>${esc(p.name)}</b> <span class="pips">${'●'.repeat(l)}${'○'.repeat(p.max - l)}</span><br><span class="sub">${esc(p.desc)}${active ? ' · bu holdingde ' + active + '. seviye etkin' : ''}</span></span>
       <button class="btn small ${l < p.max && meta.vision >= cost ? 'gold' : ''}" data-a="perk" data-k="${p.id}" ${l >= p.max || meta.vision < cost ? 'disabled' : ''}>${l >= p.max ? 'Tamam' : cost + ' 🔮'}</button></div>`;
   }).join('');
-  return `<div class="card"><h3>🎖️ Kariyer: ${RANK_INFO[ri].icon} ${esc(RANKS[ri][1])}</h3>
+  const careerCard = `<div class="card"><h3>🎖️ Kariyer: ${RANK_INFO[ri].icon} ${esc(RANKS[ri][1])}</h3>
     <div class="ladder">${ladder}</div>
     ${next ? `<div class="kv" style="margin-top:10px"><span>Sonraki rütbe: ${esc(next[1])}</span><span>${money(nw)} / ${money(next[0])}</span></div><div class="bar"><i style="width:${prog}%;background:var(--gold)"></i></div>` : '<p class="sub">Zirvedesin. Global Holding kurarak yeniden yüksel!</p>'}
     ${st.won ? `<div class="lock" style="margin-top:8px">👑 Milyarder oldun, oyun sürüyor. Sıradaki hedefler: ${next ? esc(next[1]) + ' (' + money(next[0]) + ')' : 'zirvede kalmak'} · rakip sıralamasında ${holdPlace(st, nw) === 1 ? '1. kalmak' : '1. olmak (şu an ' + holdPlace(st, nw) + '.)'} · ${ACH.length - achCount(st)} başarım · istediğin an 🌍 Global Holding kurmak.</div>` : ''}
-    <div style="margin-top:8px">${unlocks}</div></div>
-  ${renderCrisis()}${renderRivals()}${renderGoals()}${renderWealth()}${renderBoard()}${renderPolicy()}${renderCSuite()}
-  <div class="card"><h3>⭐ İtibar ve Güven</h3>
+    <div style="margin-top:8px">${unlocks}</div></div>`;
+  const repCard = `<div class="card"><h3>⭐ İtibar ve Güven</h3>
     <div class="kv" style="margin-top:6px"><span>Holding itibarı</span><span>${Math.round(rep)}/100 · müşteri akışı ×${repMul(st).toFixed(2)}</span></div>
     <div class="bar"><i style="width:${rep}%;background:${repColor}"></i></div>
     <div class="kv" style="margin-top:8px"><span>Güven</span><span class="hearts">${'❤'.repeat(Math.max(0, st.hearts))}${'♡'.repeat(Math.max(0, st.maxHearts - st.hearts))}</span></div>
-    <p class="sub" style="margin:6px 0 0">Riskli kararlar, 10 gün eksi bakiye, ${LOAN_MISS_DAYS} gün ödenmeyen kredi taksiti ve çöken itibar kalp götürür. Kalpler biterse ${RESTRUCT_DAYS} günlük kayyum süreci başlar. ${st.hearts < st.maxHearts ? 'Sorunsuz geçen her ' + CALM_DAYS_PER_HEART + ' gün bir kalbi geri getirir (' + st.calm + '/' + CALM_DAYS_PER_HEART + ').' : 'Tüm kalpler yerinde.'} İtibar, kredi faizini de etkiler.</p></div>
-  ${renderMega()}${renderAch()}
-  <div class="card"><h3>🔗 Holding Sinerji Ağacı</h3><p class="sub" style="margin:4px 0 0">Doğru sektör kombinasyonları kalıcı pasif bonus verir.</p><div class="syn">${syn}</div></div>
-  ${renderHomes()}
-  <div class="card"><h3>👑 Başkanlık Koleksiyonu</h3>
+    <p class="sub" style="margin:6px 0 0">Riskli kararlar, 10 gün eksi bakiye, ${LOAN_MISS_DAYS} gün ödenmeyen kredi taksiti ve çöken itibar kalp götürür. Kalpler biterse ${RESTRUCT_DAYS} günlük kayyum süreci başlar. ${st.hearts < st.maxHearts ? 'Sorunsuz geçen her ' + CALM_DAYS_PER_HEART + ' gün bir kalbi geri getirir (' + st.calm + '/' + CALM_DAYS_PER_HEART + ').' : 'Tüm kalpler yerinde.'} İtibar, kredi faizini de etkiler.</p></div>`;
+  const synCard = `<div class="card"><h3>🔗 Holding Sinerji Ağacı</h3><p class="sub" style="margin:4px 0 0">Doğru sektör kombinasyonları kalıcı pasif bonus verir.</p><div class="syn">${syn}</div></div>`;
+  const luxCard = `<div class="card"><h3>👑 Başkanlık Koleksiyonu</h3>
     <p class="sub" style="margin:4px 0 0">Statü varlıkları kalıcı ⭐ itibar, unvan ve Global Holding kurarken ek Kurucu Vizyonu kazandırır. Değerlerinin %${LUX_NW * 100}'i net değere sayılır. Koleksiyon itibar tabanı: ${Math.round(repTarget(st))}.<br><b style="color:#c5e1a5">Yalnızca 👛 Kişisel Servet ile alınır</b> (şu an ${money(st.personalWealth)}). Şirket kasası koleksiyona harcanamaz.</p>
     <div class="lux">${LUX.map(L => { const on = st.lux.some(x => x.id === L.id);
       return `<div class="badge ${on ? 'on' : ''}"><div class="row between"><span class="bi">${L.icon}</span><span class="sub">${on ? '<b style="color:var(--gold)">SENİN</b>' : money(L.price)}</span></div>
         <b>${esc(L.name)}</b><div class="sub">🏷️ ${esc(L.title)} · ⭐ +${L.rep} · 🔮 +%${Math.round(L.vision * 100)}</div>
-        ${on ? '' : `<button class="btn small ${st.personalWealth >= L.price ? 'gold' : ''}" data-a="buyLux" data-k="${L.id}" ${st.personalWealth >= L.price && !st.restructuringDays ? '' : 'disabled'}>👛 Satın al</button>`}</div>`; }).join('')}</div></div>
-  <div class="card"><h3>🔮 Kurucu Vizyonu</h3>
+        ${on ? '' : `<button class="btn small ${st.personalWealth >= L.price ? 'gold' : ''}" data-a="buyLux" data-k="${L.id}" ${st.personalWealth >= L.price && !st.restructuringDays ? '' : 'disabled'}>👛 Satın al</button>`}</div>`; }).join('')}</div></div>`;
+  const visionCard = `<div class="card"><h3>🔮 Kurucu Vizyonu</h3>
     <p class="sub" style="margin:4px 0 6px">Kuruluş #${st.gen} · Harcanabilir vizyon: <b style="color:var(--gold)">${meta.vision} 🔮</b> · Toplam kazanılan: ${meta.total}. Burada aldığın perkler bir sonraki Global Holding kuruluşunda etkin olur.</p>
     ${perks}
     <div style="margin-top:10px">${st.won
       ? `<button class="btn gold" data-a="prestige" style="width:100%">🌍 Global Holding Kur (+${visionFor(st)} 🔮)</button>`
       : `<div class="lock">🔒 1 milyar ₺ net değere ulaşınca Global Holding kurup Kurucu Vizyonu kazanabilirsin.</div>`}</div></div>`;
+  // v16 (Faz 10): Holding sekmesi tek uzun liste yerine konulara ayrıldı
+  if (holdTab === 'career') return careerCard + renderCrisis() + renderRivals() + renderAch();
+  if (holdTab === 'growth') return renderMega() + synCard;
+  if (holdTab === 'personal') return renderWealth() + renderHomes() + luxCard + visionCard;
+  return (crisisFx(st) ? crisisBanner() : '') + renderGoals() + renderBoard() + renderPolicy() + renderCSuite() + repCard;
 }
 
 // ---- v4: Yönetim Kurulu (Şirket Kasası / Kişisel Servet, maaş, temettü, sermaye) ----
@@ -3778,8 +3797,10 @@ function renderReport() {
   }
   const mods = st.mods.map(m => `<div>📰 ${esc(m.name)} <span class="sub">(${m.days} gün kaldı)</span></div>`).join('') || '<div class="sub">Şu an etkin bir piyasa olayı yok.</div>';
   const nw = netWorth(st), p1 = st.hist.length ? st.hist[st.hist.length - 1].profit : 0, p30 = profit30(st);
+  // v16: tek günlük kâr vergi ve taksit günlerinde yanıltıcı; ana göstergede son 7 günün ortalaması
+  const h7 = st.hist.slice(-7), p7 = h7.length ? h7.reduce((t, x) => t + x.profit, 0) / h7.length : 0;
   return `<div class="card"><h3>📊 Özet</h3>
-    <div class="split"><div><span class="sub">Net değer</span><b style="color:var(--gold)">${money(nw)}</b></div><div><span class="sub">Günlük kâr (dün)</span><b class="${p1 >= 0 ? 'pos' : 'neg'}">${money(p1)}</b></div></div>
+    <div class="split"><div><span class="sub">Net değer</span><b style="color:var(--gold)">${money(nw)}</b></div><div><span class="sub">Günlük kâr (7 gün ort.)</span><b class="${p7 >= 0 ? 'pos' : 'neg'}">${money(p7)}</b><span class="sub" style="font-size:11px">dün ${money(p1)}</span></div></div>
     <div class="kv" style="margin-top:8px"><span>Son 30 gün kâr</span><span class="${p30 >= 0 ? 'pos' : 'neg'}">${money(p30)}</span></div>
     <div class="kv"><span>Hedef</span><span>${money(WIN_NW)}</span></div><div class="bar"><i style="width:${Math.min(100, nw / WIN_NW * 100)}%;background:var(--gold)"></i></div></div>
   <div class="card"><h3>Son 120 gün: günlük kâr</h3><canvas class="chart" id="chart"></canvas></div>
@@ -3836,7 +3857,7 @@ function renderPanel() {
     <div class="kv" style="margin-top:6px"><span>🏢 Şirket Kasası</span><span class="${st.cash >= 0 ? 'pos' : 'neg'}">${money(st.cash)}</span></div>
     <div class="kv"><span>Kurtuluş sayacı (kasa ≥ 0 ve kârlı gün)</span><span>${st.restrOk}/${RESTRUCT_OK_DAYS}</span></div>
     <p class="sub" style="margin:6px 0">Yeni yatırımlar donduruldu. Gayrimenkul, hisse ya da zarar eden şubeleri sat; 👛 kişisel servetinden sermaye koyabilirsin. ${RESTRUCT_OK_DAYS} gün üst üste artıda ve kârda kalırsan holding 1 ❤ ile kurtulur. Süre dolarsa iflas.</p>
-    <div class="row wrap"><button class="btn small" data-tabgo="finance">🏦 Varlıkları sat</button><button class="btn small" data-tabgo="holding">🏛️ Sermaye koy</button></div></div>`;
+    <div class="row wrap"><button class="btn small" data-tabgo="finance">🏦 Varlıkları sat</button><button class="btn small" data-tabgo="holding" data-ht="board">🏛️ Sermaye koy</button></div></div>`;
   if (st.pending && !st.settings.pauseOnCard) h += `<div class="card decision">${cardHTML(false)}</div>`;
   h += tab === 'sectors' ? renderSectors() : tab === 'holding' ? renderHolding() : tab === 'finance' ? renderFinance() : tab === 'report' ? renderReport() : renderSettings();
   $('panel').innerHTML = h;
@@ -4067,7 +4088,7 @@ document.addEventListener('pointercancel', () => { pointerDown = false; });
 function panelClick(e) {
   const el = e.target.closest('[data-a],[data-open],[data-tabgo]');
   if (!el || !st) return;
-  if (el.dataset.tabgo && !el.dataset.a) { if (tabLock(el.dataset.tabgo)) { SFX.error(); toast(tabLockText(el.dataset.tabgo), 'bad'); return; } tab = el.dataset.tabgo; view = null; SFX.click(); renderAll(true); return; }
+  if (el.dataset.tabgo && !el.dataset.a) { if (tabLock(el.dataset.tabgo)) { SFX.error(); toast(tabLockText(el.dataset.tabgo), 'bad'); return; } tab = el.dataset.tabgo; if (el.dataset.ht) holdTab = el.dataset.ht; view = null; SFX.click(); renderAll(true); return; }
   if (el.dataset.open && !el.dataset.a) { if (st && st.tut && !st.tut.done) { st.tut.f.view = true; tutTick(st); } if (view !== el.dataset.open) { brFilter = 'all'; brView = null; brOpen.clear(); } view = el.dataset.open; SFX.click(); renderAll(true); window.scrollTo({ top: 0 }); return; }
   const a = el.dataset.a, id = el.dataset.id ? +el.dataset.id : null, d = el.dataset.d ? +el.dataset.d : 0;
   switch (a) {
@@ -4091,6 +4112,7 @@ function panelClick(e) {
     case 'buyLux': doAction('buyLux', el.dataset.k); return;
     case 'upgradeAll': case 'fillStaff': doAction(a, el.dataset.sec); return;
     case 'holdtab': holdTab = el.dataset.t; SFX.click(); renderAll(true); return;
+    case 'seccfg': { const k = el.dataset.sec; if (secCfgOpen.has(k)) secCfgOpen.delete(k); else secCfgOpen.add(k); SFX.click(); renderAll(true); return; }
     case 'region': doAction('setRegion', el.dataset.k); return;
     case 'bid': doAction('bidTender', id, tenderMargin[id] != null ? tenderMargin[id] : BID_DEF, !!tenderFast[id]); return;
     case 'tfast': tenderFast[id] = el.dataset.k === '1'; SFX.click(); renderAll(true); return;
