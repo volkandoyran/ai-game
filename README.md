@@ -38,6 +38,11 @@ Workflow kendi yazma iznini dosya içinde tanımlar; *Workflow permissions* ayar
 - **Finans:** faizli kredi (30/90/180 gün), 5 gün üst üste ödenmeyen taksit kalp götürür; 30 günde bir %20 kurumlar vergisi (zarar devreder); satılık rakip işletmeleri satın alıp bünyeye katma.
 - **Güven:** 10 gün eksi bakiye, ödenmeyen kredi, riskli kararlar ve çöken itibar kalp götürür; 90 gün sorunsuz yönetim bir kalbi geri getirir. Kalpler biterse iflas.
 - **Prestij:** 1 milyar ₺'de *Global Holding Kur* ile sıfırdan başla, Kurucu Vizyonu (🔮) kazan; başlangıç sermayesi, ucuz yönetici, ekstra kalp, talep, tedarik ve kredi perkleri kalıcıdır (`holding-meta-v1` kaydında).
+- **Borsa & Gayrimenkul (Finans alt sekmeleri):** 8 hisse (farklı oynaklık ve temettü, olaylara ve analist söylentilerine tepki verir) ve kira getiren 5 mülk türü (Dükkan, Plaza Katı, Rezidans, Lojistik Merkezi, AVM).
+- **Başkanlık Koleksiyonu (Holding sekmesi):** klasik otomobil, yalı, iş jeti, sanat galerisi, süper yat, Süper Lig kulübü; kalıcı ⭐ itibar, unvan rozeti ve prestij çarpanı.
+- **Canlı haber bandı:** üst barın altında oyun hızıyla akan ekonomi gündemi; hisse fiyatları, olaylar ve birkaç gün önceden kulis/analist ipuçları.
+- **Çevrimdışı kazanç:** 5 dk–8 saat yoklukta müdürlü/direktörlü şubeler ve kira çalışmaya devam eder (1 saat ≈ 10 otomatik gün); dönüşte "Hoş Geldin Başkan" özeti. Ayarlar'dan kapatılabilir.
+- **Mobil uygulama (PWA):** `public/manifest.json`, `public/sw.js` ve ikonlarla "Ana Ekrana Ekle" denince tam ekran açılır, internet yokken de çalışır. Telefonda sekmeler alt gezinme çubuğundadır, dokunma alanları en az 44px.
 - Oyun tarayıcıda otomatik kaydedilir (`holding-save-v1`; eski kayıtlar otomatik taşınır). Hız: duraklat / 1x / 3x / 10x (klavye: Boşluk, 1, 2, 3; M ses). Sesler Web Audio ile sentezlenir, dosya yok.
 
 ## Testler
@@ -49,11 +54,12 @@ npm i -g playwright && npx playwright install chromium   # bir kez
 node tests/game.test.cjs
 ```
 
-Testler oyunu gerçek Chromium'da açar; stok, fiyat ve kadro otomasyonunu, direktörü, karar kartlarını, sinerjileri, krediyi, vergiyi, satın almayı, rütbe kilitlerini, prestiji, eski kayıt taşımayı, iflas ve kazanma ekranlarını, telefon ekranında taşmayı ve bot simülasyonuyla ekonomi dengesini kontrol eder.
+Testler oyunu gerçek Chromium'da açar; stok, fiyat ve kadro otomasyonunu, direktörü, karar kartlarını, sinerjileri, krediyi, vergiyi, satın almayı, rütbe kilitlerini, prestiji, eski kayıt taşımayı, iflas ve kazanma ekranlarını, telefon ekranında taşmayı ve bot simülasyonuyla ekonomi dengesini kontrol eder; borsa, gayrimenkul, koleksiyon, haber bandı, çevrimdışı kazanç ve PWA (service worker ile çevrimdışı açılış) testleri de vardır.
 
 ## Dosyalar
 
 - `.github/workflows/build-game.yml` — tetikleyici ve commit/yorum adımları
 - `scripts/orchestrator.mjs` — Gemini ↔ Claude köprüsü (harici paket yok, Node 20)
-- `public/index.html` — yayınlanan oyun
+- `public/index.html` — yayınlanan oyun (tek dosya)
+- `public/manifest.json`, `public/sw.js`, `public/icon-*.png` — PWA dosyaları
 - `tests/game.test.cjs` — oyunun tarayıcı testleri
