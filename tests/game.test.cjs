@@ -374,7 +374,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { G.setSpeed(0); G.days(60); const st = G.st;
       return { pw: st.personalWealth, cs: st.cSuite, pol: st.autoPolicies.crisis, rd: st.restructuringDays, v: st.v, day: st.day, hearts: st.hearts, max: st.maxHearts, rank: st.rankIdx, syn: st.synergy, nan: /NaN|Infinity/.test(JSON.stringify(st)), branches: st.branches.length, loans: Array.isArray(st.loans), pause: st.settings.pauseOnCard }; });
-    assert.equal(r.v, 4); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
+    assert.equal(r.v, 5); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
     assert.equal(r.pw, 0); assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.equal(r.pol, 'manual'); assert.equal(r.rd, 0);
     assert.ok(r.syn.includes('sokak')); assert.ok(!r.nan); assert.ok(r.branches >= 2); assert.ok(r.loans); assert.equal(r.pause, true);
     await page.evaluate(() => localStorage.clear());
@@ -455,8 +455,11 @@ async function run() {
     assert.equal(r.ok, true); assert.equal(typeof r.twice, 'string'); assert.equal(r.dRep, 8);
     assert.ok(r.boosted > r.base, r.base + ' → ' + r.boosted);
     await page.evaluate(() => G.days(0));
-    assert.ok(await page.isVisible('#titlePill'));
-    assert.match(await page.textContent('#titlePill'), /Boğaz Beyi/);
+    await page.evaluate(() => { G.st.unlockedTabs.holding = true; G.days(0); });
+    await page.click('#cashBox');
+    assert.ok(await page.isVisible('#sumCard'));
+    assert.match(await page.textContent('#sumCard'), /Boğaz Beyi/);
+    await page.click('#cashBox');
     await page.click('[data-tab="holding"]');
     assert.equal(await page.locator('.lux .badge.on').count(), 1);
   });
@@ -589,7 +592,7 @@ async function run() {
     assert.equal(typeof r.bad, 'string');
     assert.equal(r.tk, false, 'hedef kâr emri satmalı'); assert.equal(r.bk, false, 'zarar durdur emri satmalı');
     assert.ok(r.gain > 90e3, 'satış nakde dönmeli: ' + r.gain); assert.equal(r.keep, 0.1, 'emir sonraki alımlar için kalır');
-    await page.evaluate(() => { G.newGame(4); G.setSpeed(0); G.act(G.st, 'stockBuy', 'ENRJ', 20e3); G.days(0); });
+    await page.evaluate(() => { G.newGame(4); G.setSpeed(0); G.act(G.st, 'stockBuy', 'ENRJ', 20e3); G.st.unlockedTabs.finance = true; G.days(0); });
     await page.click('[data-tab="finance"]'); await page.click('[data-a="fintab"][data-t="stocks"]');
     await page.click('[data-a="order"][data-id="ENRJ"][data-k="sl"]');
     assert.equal(await page.evaluate(() => G.st.autoPolicies.orders.ENRJ.sl), 0.1);
@@ -649,7 +652,7 @@ async function run() {
     assert.ok(r.injected > 0); assert.equal(r.pwLeft, 0);
     // arayüz: holding sekmesinde temettü butonu kişisel servete aktarır
     await fresh('&auto');
-    await page.evaluate(() => { const st = G.st; G.setSpeed(0); st.cash = 10e6; for (let i = 0; i < 30; i++) st.hist.push({ day: i, profit: 2e5, nw: 0 }); G.days(0); });
+    await page.evaluate(() => { const st = G.st; G.setSpeed(0); st.cash = 10e6; st.unlockedTabs.holding = true; for (let i = 0; i < 30; i++) st.hist.push({ day: i, profit: 2e5, nw: 0 }); G.days(0); });
     await page.click('[data-tab="holding"]');
     await page.click('[data-a="dividend"][data-f="0.5"]');
     assert.ok(await page.evaluate(() => G.st.personalWealth > 0));
@@ -752,11 +755,215 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); const c = st.cash; G.days(5);
       return { v: st.v, c, pw: st.personalWealth, pol: st.autoPolicies.crisis, cs: st.cSuite, mp: st.megaProjects, rd: st.restructuringDays, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day }; });
-    assert.equal(r.v, 4); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
+    assert.equal(r.v, 5); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
     assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.deepEqual(r.mp, {}); assert.equal(r.rd, 0); assert.ok(!r.nan); assert.equal(r.day, 95);
     await page.click('[data-tab="holding"]');
     assert.ok(await page.isVisible('text=Yönetim Kurulu'));
     assert.match(await page.textContent('#walletPill'), /👛/);
+    await page.evaluate(() => localStorage.clear());
+  });
+
+  await test('v5 üst panel: kasa/servet/hız tek satırda, gün/unvan/⭐/❤ ikinci satırda; özet kartı ve GÜNDEM', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      const y = (id) => Math.round(document.getElementById(id).getBoundingClientRect().top);
+      const lbl = document.querySelector('#ticker .lbl'), cs = getComputedStyle(lbl);
+      return { nw: !!document.getElementById('nw'), daily: !!document.getElementById('daily'), cash: y('cashBox'), speed: y('speed'), mute: y('mute'), day: y('day'), rank: y('rank'), rep: y('repPill'), border: cs.borderRightWidth };
+    });
+    assert.ok(!r.nw && !r.daily, 'Net Değer ve Günlük Kâr üst panelden kalktı');
+    assert.ok(Math.abs(r.speed - r.cash) < 40 && Math.abs(r.mute - r.cash) < 40, 'hız ve ses kasa satırında');
+    assert.ok(r.day > r.speed + 20 && r.rank === r.day && r.rep === r.day, 'gün/unvan/itibar ikinci satırda');
+    assert.notEqual(r.border, '0px', 'GÜNDEM etiketinden sonra dikey ayraç');
+    await page.click('#cashBox');
+    assert.ok(await page.isVisible('#sumCard'));
+    const txt = await page.textContent('#sumCard');
+    assert.match(txt, /Net değer/i); assert.match(txt, /kâr/i);
+    await page.click('#cashBox');
+    assert.ok(!(await page.isVisible('#sumCard')));
+    // bant hızı oyun hızından bağımsız: süre yalnızca metin genişliğine bağlı
+    const d = await page.evaluate(() => { G.setSpeed(1); G.rebuildTicker(); const t = document.getElementById('tickTrack'); const a = parseFloat(t.style.animationDuration) / t.scrollWidth;
+      G.setSpeed(10); G.rebuildTicker(); const b = parseFloat(t.style.animationDuration) / t.scrollWidth; return { a, b }; });
+    assert.ok(Math.abs(d.a - d.b) < 0.002, 'sabit px/sn: ' + d.a + ' / ' + d.b);
+    await page.click('[data-tab="report"]');
+    assert.match(await page.textContent('#panel'), /Net değer/);
+  });
+
+  await test('kademeli açılım: Finans 250 bin ₺, Holding 1 Mn ₺ ya da 2. sektörde açılır; eski kayıt açık gelir', async () => {
+    await fresh('&auto');
+    const r0 = await page.evaluate(() => ({ f: G.tabLock('finance'), h: G.tabLock('holding'), u: Object.assign({}, G.st.unlockedTabs) }));
+    assert.ok(r0.f && r0.h, 'yeni oyunda kilitli'); assert.deepEqual(r0.u, { finance: false, holding: false });
+    assert.match(await page.textContent('[data-tab="finance"]'), /🔒/);
+    await page.click('[data-tab="finance"]');
+    assert.equal(await page.evaluate(() => document.querySelector('[data-tab="finance"]').classList.contains('on')), false, 'kilitli sekmeye geçilmez');
+    assert.match(await page.textContent('#panel'), /İlk hedef|hedef/i);
+    await page.evaluate(() => { G.setSpeed(0); G.st.cash = 300e3; G.days(1); });
+    assert.deepEqual(await page.evaluate(() => G.st.unlockedTabs), { finance: true, holding: false });
+    assert.ok(await page.evaluate(() => document.querySelector('[data-tab="finance"]').classList.contains('unlockAnim')), 'açılış animasyonu');
+    await page.click('[data-tab="finance"]');
+    assert.ok(await page.isVisible('[data-a="fintab"][data-t="tenders"]'));
+    // ikinci sektör Holding'i hemen açar
+    const h = await page.evaluate(() => { const st = G.st; st.cash = 600e3; st.rankIdx = 1; G.act(st, 'enter', 'bufe'); const a = st.unlockedTabs.holding; G.act(st, 'enter', 'kafe'); return [a, st.unlockedTabs.holding]; });
+    assert.deepEqual(h, [false, true]);
+    const old = await page.evaluate(() => { const a = G.createState(4); a.peak = 2e6; a.unlockedTabs = null; const b = G.createState(4); b.unlockedTabs = null;
+      return [G.migrate(a).unlockedTabs, G.migrate(b).unlockedTabs]; });
+    assert.deepEqual(old[0], { finance: true, holding: true }); assert.deepEqual(old[1], { finance: false, holding: false });
+  });
+
+  await test('Pazarlar: bölge kilitleri, bölgeye göre maliyet, Pazar Lideri rozeti ve kalıcı +%15 ciro', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const st = G.createState(5); st.cash = 1e8;
+      const lockedIlce = G.regionOpen(st, 'ilce'), lockedAbroad = G.regionOpen(st, 'almanya');
+      G.act(st, 'enter', 'bufe'); G.act(st, 'open', 'bufe'); G.act(st, 'open', 'bufe');
+      const allMah = st.branches.every(b => b.reg === 'mahalle');
+      for (const b of st.branches) b.last.rev = 20e3;
+      G.leaderTick(st);
+      const leader = !!st.regions.leaders.mahalle, ilce = G.regionOpen(st, 'ilce');
+      const z = G.createState(5), cMah = G.openCost(z, 'bufe', 'mahalle'), cIlce = G.openCost(z, 'bufe', 'ilce'); // aynı şube sayısında
+      const setOk = G.act(st, 'setRegion', 'ilce'); G.act(st, 'open', 'bufe');
+      const newReg = st.branches[st.branches.length - 1].reg;
+      // aynı tohum: lider bonusu olan ve olmayan iki kopya
+      const a = G.createState(8); a.cash = 1e7; G.act(a, 'enter', 'bufe');
+      const b = G.migrate(JSON.parse(JSON.stringify(a))); b.regions.leaders.mahalle = 1;
+      G.simDay(a); G.simDay(b);
+      return { lockedIlce, lockedAbroad, allMah, leader, ilce, cMah, cIlce, setOk, newReg, ratio: b.branches[0].last.rev / a.branches[0].last.rev };
+    });
+    assert.equal(typeof r.lockedIlce, 'string'); assert.equal(typeof r.lockedAbroad, 'string');
+    assert.ok(r.allMah); assert.ok(r.leader, 'Pazar Lideri olmalı'); assert.equal(r.ilce, true);
+    assert.ok(r.cIlce > r.cMah, 'ilçe daha pahalı'); assert.equal(r.setOk, true); assert.equal(r.newReg, 'ilce');
+    assert.ok(Math.abs(r.ratio - 1.15) < 1e-6, 'ciro oranı ' + r.ratio);
+    await page.evaluate(() => { G.newGame(5); G.setSpeed(0); const st = G.st; st.cash = 5e6; st.unlockedTabs.holding = st.unlockedTabs.finance = true; G.act(st, 'enter', 'bufe'); G.days(0); });
+    await page.click('[data-tab="holding"]'); await page.click('[data-a="holdtab"][data-t="markets"]');
+    assert.ok(await page.isVisible('.regs'));
+    assert.match(await page.textContent('#panel'), /Almanya/);
+  });
+
+  await test('İhale Masası: kaydırıcıyla marj, yüksek teklif zor kazanır, zararlı iş ⭐ götürür', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const st = G.createState(7); st.cash = 1e7; st.unlockedTabs.finance = true; G.act(st, 'enter', 'bufe');
+      st.nextTender = st.day; G.tenderTick(st);
+      const n = st.activeTenders.length, t = st.activeTenders[0]; t.need = 1;
+      const bad = G.act(st, 'bidTender', t.id, 0.9), c0 = st.cash;
+      const ok = G.act(st, 'bidTender', t.id, 0.12), paid = c0 - st.cash, twice = G.act(st, 'bidTender', t.id, 0.1);
+      const pLow = G.tenderWinP(st, t, 0), pHigh = G.tenderWinP(st, t, 0.35);
+      // çok sayıda ihale: düşük marj daha çok kazanır
+      let wLo = 0, wHi = 0;
+      for (let i = 0; i < 60; i++) for (const m of [0, 0.35]) {
+        const s = G.createState(100 + i); s.cash = 1e7; G.act(s, 'enter', 'bufe');
+        s.activeTenders.push({ id: 1, name: 'X', gov: true, sec: 'bufe', need: 1, budget: 1e6, days: 20, deposit: 3e4, until: s.day, bid: m });
+        G.tenderTick(s); if (s.contracts.length) { if (m) wHi++; else wLo++; }
+      }
+      // sözleşme sonuçları
+      const k = G.createState(9); G.act(k, 'enter', 'bufe'); k.rep = 50;
+      k.contracts.push({ id: 1, name: 'Zararlı', sec: 'bufe', need: 1, daily: 1000, cost: 1500, left: 1, deposit: 5000, net: 0 });
+      const kc = k.cash; G.contractsTick(k); const lossRep = k.rep - 50, refund = k.cash - kc;
+      k.rep = 50; k.contracts.push({ id: 2, name: 'Kârlı', sec: 'bufe', need: 1, daily: 2000, cost: 1500, left: 1, deposit: 0, net: 0 }); G.contractsTick(k);
+      const winRep = k.rep - 50;
+      k.rep = 50; k.contracts.push({ id: 3, name: 'Büyük', sec: 'bufe', need: 5, daily: 2000, cost: 1500, left: 9, deposit: 0, net: 0 }); G.contractsTick(k);
+      return { n, bad, ok, paid, dep: t.deposit, twice, pLow, pHigh, wLo, wHi, lossRep, refund, winRep, cancelRep: k.rep - 50, left: k.contracts.length };
+    });
+    assert.equal(r.n, 3, '3 ihale açılır'); assert.equal(typeof r.bad, 'string'); assert.equal(r.ok, true); assert.equal(r.paid, r.dep); assert.equal(typeof r.twice, 'string');
+    assert.ok(r.pLow > r.pHigh + 0.3, r.pLow + ' > ' + r.pHigh);
+    assert.ok(r.wLo > r.wHi + 15, 'düşük marj ' + r.wLo + ' / yüksek ' + r.wHi);
+    assert.ok(r.lossRep <= -5, 'zarar ⭐ götürür: ' + r.lossRep); assert.equal(r.refund, 1000 - 1500 + 5000);
+    assert.ok(r.winRep > 0); assert.ok(r.cancelRep <= -7, 'şart bozulunca fesih'); assert.equal(r.left, 0);
+    // arayüz: kaydırıcı canlı günceller, teklif o marjla verilir
+    await page.evaluate(() => { G.newGame(7); G.setSpeed(0); const st = G.st; st.cash = 2e6; st.unlockedTabs.finance = true; G.act(st, 'enter', 'bufe'); st.nextTender = st.day; G.tenderTick(st); for (const t of st.activeTenders) t.need = 1; G.days(0); });
+    await page.click('[data-tab="finance"]'); await page.click('[data-a="fintab"][data-t="tenders"]');
+    const id = await page.evaluate(() => G.st.activeTenders[0].id);
+    const q0 = await page.textContent('#tq-' + id);
+    await page.fill('#tm-' + id, '0.3');
+    assert.match(await page.textContent('#tmv-' + id), /30/);
+    assert.notEqual(await page.textContent('#tq-' + id), q0, 'teklif ve şans canlı değişir');
+    await page.click('[data-a="bid"][data-id="' + id + '"]');
+    assert.equal(await page.evaluate((i) => G.st.activeTenders.find(t => t.id === i).bid, id), 0.3);
+  });
+
+  await test('Pazarlık: 3 tur, sabır biterse satıcı 10 gün kalkar; anlaşma indirimli satın alır; oyun duraklar', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const st = G.createState(9); st.cash = 1e8;
+      const ask = G.PROPS[0].price * st.priceMul;
+      G.act(st, 'negoStart', 'prop', 'dukkan'); const p0 = st.nego.ask; st.nego.floor = 0.2;
+      const c0 = st.cash; G.act(st, 'negoOffer', 0.15); const deal = { closed: !st.nego, props: st.props.length, paid: c0 - st.cash };
+      // karşı teklifi kabul
+      G.act(st, 'negoStart', 'prop', 'dukkan'); st.nego.floor = 0.2; G.act(st, 'negoOffer', 0.25);
+      const counter = st.nego.counter, pat = st.nego.patience, c1 = st.cash; G.act(st, 'negoAccept');
+      const acc = { paid: c1 - st.cash, counter, pat, props: st.props.length };
+      // tur sınırı
+      G.act(st, 'negoStart', 'prop', 'dukkan'); st.nego.floor = 0.1; st.nego.patience = 1e9;
+      G.act(st, 'negoOffer', 0.15); G.act(st, 'negoOffer', 0.15); G.act(st, 'negoOffer', 0.15); const fourth = G.act(st, 'negoOffer', 0.15); G.act(st, 'negoLeave');
+      // sabır biter
+      G.act(st, 'negoStart', 'prop', 'dukkan'); st.nego.floor = 0.1;
+      G.act(st, 'negoOffer', 0.25); const mid = !!st.nego; G.act(st, 'negoOffer', 0.25);
+      const gone = !st.nego, block = G.act(st, 'negoStart', 'prop', 'dukkan');
+      st.day += 10; const again = G.act(st, 'negoStart', 'prop', 'dukkan');
+      return { ask, p0, deal, acc, fourth, mid, gone, block, again };
+    });
+    assert.ok(Math.abs(r.p0 - r.ask) < 1);
+    assert.ok(r.deal.closed); assert.equal(r.deal.props, 1); assert.ok(Math.abs(r.deal.paid - r.ask * 0.85) < 2, 'indirimli ödeme ' + r.deal.paid);
+    assert.ok(r.acc.pat > 0 && r.acc.pat < 100); assert.equal(r.acc.props, 2); assert.equal(r.acc.paid, r.acc.counter); assert.ok(r.acc.counter < r.ask);
+    assert.equal(typeof r.fourth, 'string', '3 turdan fazlası yok');
+    assert.ok(r.mid && r.gone, 'iki sert teklifte satıcı kalkar'); assert.match(r.block, /10 gün/); assert.equal(r.again, true);
+    // arayüz: pencere açılır, oyun duraklar, masadan kalkılır
+    await page.evaluate(() => { G.newGame(9); const st = G.st; st.cash = 5e6; st.unlockedTabs.finance = true; G.days(0); G.setSpeed(1); });
+    await page.click('[data-tab="finance"]'); await page.click('[data-a="fintab"][data-t="estate"]');
+    await page.click('[data-a="negoStart"][data-ref="dukkan"]');
+    assert.ok(await page.isVisible('#negoModal .patience'));
+    const d0 = await page.evaluate(() => G.st.day); await page.waitForTimeout(1500);
+    assert.equal(await page.evaluate(() => G.st.day), d0, 'pazarlıkta oyun duraklar');
+    await page.click('#negoModal [data-a="negoOffer"][data-d="0.05"]');
+    assert.ok(await page.evaluate(() => !G.st.nego || G.st.nego.round === 1));
+    if (await page.isVisible('#negoModal [data-a="negoLeave"]')) await page.click('#negoModal [data-a="negoLeave"]');
+    assert.ok(!(await page.isVisible('#negoModal .patience')));
+    await page.evaluate(() => G.setSpeed(0));
+  });
+
+  await test('Batık şirket: ucuza devral, müdür ata, 5 gün kârla 60 günde kurtar; başaramazsan ⭐ kaybı', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const st = G.createState(11); st.cash = 50e6; st.rankIdx = 2;
+      st.turnaroundDeals.push({ id: 900, sec: 'bufe', n: 2, lvl: 1, fair: 400e3, name: 'Test Büfe (konkordato)', price: 120e3, debt: 60e3, until: st.day + 20 });
+      st.turnaroundDeals.push({ id: 901, sec: 'kafe', n: 2, lvl: 1, fair: 900e3, name: 'Test Kafe (konkordato)', price: 300e3, debt: 0, until: st.day + 20 });
+      const c0 = st.cash, ok = G.act(st, 'buyTurn', 900);
+      const paid = c0 - st.cash, nb = st.branches.length, loan = st.loans.some(l => l.inherited && l.amount === 60e3), auto = st.branches.some(b => b.autoPrice);
+      const t = st.turnarounds[0], mine = st.branches.filter(b => t.ids.includes(b.id));
+      const inv0 = mine.reduce((a, b) => a + b.invested, 0);
+      for (const b of mine) b.last.profit = 5000;
+      G.turnTick(st); const notManaged = st.turnarounds[0].ok;
+      for (const b of mine) b.autoPrice = true;
+      st.rep = 50;
+      for (let i = 0; i < 5; i++) G.turnTick(st);
+      const done = !st.turnarounds.some(x => x.id === 900), dRep = st.rep - 50, inv1 = mine.reduce((a, b) => a + b.invested, 0);
+      G.act(st, 'buyTurn', 901); const t2 = st.turnarounds.find(x => x.id === 901);
+      st.rep = 50; st.day = t2.until; G.turnTick(st);
+      return { ok, paid, nb, loan, auto, notManaged, done, dRep, gain: inv1 - inv0, failed: !st.turnarounds.length, failRep: st.rep - 50 };
+    });
+    assert.equal(r.ok, true); assert.equal(r.paid, 120e3); assert.equal(r.nb, 2); assert.ok(r.loan, 'borç krediye dönüşür'); assert.ok(!r.auto, 'devralınan şubelerde otomasyon kapalı');
+    assert.equal(r.notManaged, 0, 'müdürsüz kâr sayılmaz'); assert.ok(r.done, 'kurtarma başarılı'); assert.equal(r.dRep, 5); assert.ok(r.gain >= 400e3 * 1.5 - 1);
+    assert.ok(r.failed); assert.equal(r.failRep, -5);
+  });
+
+  await test('v4 kaydı v5\'e taşınır: şubeler Mahalle\'de, yeni alanlar güvenli, 1 Mn üstü kayıtta sekmeler açık', async () => {
+    await page.goto(FILE + '?mute&nocards&seed=13');
+    await page.waitForFunction(() => window.G);
+    await page.evaluate(() => {
+      localStorage.clear();
+      const st = G.createState(13); st.cash = 3e6; st.day = 120; st.nextCard = 1e9; G.act(st, 'enter', 'bufe');
+      for (const k of ['regions', 'activeTenders', 'contracts', 'nextTender', 'tenderSeq', 'turnaroundDeals', 'turnarounds', 'nextTurn', 'nego', 'negoBlock', 'unlockedTabs']) delete st[k];
+      for (const b of st.branches) delete b.reg;
+      st.v = 4; localStorage.setItem('holding-save-v1', JSON.stringify(st));
+    });
+    await page.reload();
+    await page.click('#btnContinue');
+    const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); G.days(20);
+      return { v: st.v, u: st.unlockedTabs, reg: st.branches.map(b => b.reg), ex: st.regions.expand, ten: Array.isArray(st.activeTenders), td: Array.isArray(st.turnaroundDeals), nego: st.nego, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day, tenders: st.activeTenders.length }; });
+    assert.equal(r.v, 5); assert.deepEqual(r.u, { finance: true, holding: true }); assert.ok(r.reg.every(x => x === 'mahalle'));
+    assert.equal(r.ex, 'mahalle'); assert.ok(r.ten && r.td); assert.equal(r.nego, null); assert.ok(!r.nan); assert.equal(r.day, 140);
+    assert.ok(r.tenders >= 3, 'eski kayıtta da ihaleler açılır');
+    await page.click('[data-tab="holding"]');
+    assert.ok(await page.isVisible('text=Yönetim Kurulu'));
     await page.evaluate(() => localStorage.clear());
   });
 
@@ -787,7 +994,8 @@ async function run() {
     assert.ok(r.min >= 44, 'en küçük dokunma alanı ' + r.min + 'px');
     await p.evaluate(() => { G.setSpeed(0); G.st.cash = 60e6; G.act(G.st, 'enter', 'bufe'); G.days(2); });
     await p.tap('[data-tab="finance"]');
-    for (const t of ['bank', 'stocks', 'estate']) {
+    await p.evaluate(() => { const st = G.st; st.nextTender = st.day; G.tenderTick(st); G.days(0); });
+    for (const t of ['bank', 'tenders', 'stocks', 'estate']) {
       await p.tap('[data-a="fintab"][data-t="' + t + '"]');
       const over = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       assert.ok(over <= 1, t + ' alt sekmesinde ' + over + 'px taşma');
