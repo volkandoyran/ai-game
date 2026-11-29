@@ -1,0 +1,16 @@
+{
+  "name": "holding-baskani",
+  "private": true,
+  "description": "Holding Başkanı tarayıcı oyunu: testler ve AI boru hattı",
+  "scripts": {
+    "test": "node tests/game.test.cjs && node tests/orchestrator.test.mjs",
+    "test:game": "node tests/game.test.cjs",
+    "test:orchestrator": "node tests/orchestrator.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

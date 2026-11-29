@@ -8,7 +8,8 @@ self.addEventListener('install', (e) => {
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    // Yalnızca bu oyunun eski önbellekleri (holding-*) silinir; aynı origin'deki başka uygulamaların önbelleğine dokunulmaz.
+    .then((keys) => Promise.all(keys.filter((k) => k.startsWith('holding-') && k !== CACHE).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', (e) => {

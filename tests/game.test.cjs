@@ -544,8 +544,15 @@ async function run() {
     const c = await browser.newContext();
     try {
       const p = await c.newPage();
+      // aynı origin'de başka bir uygulamanın önbelleği ve oyunun eski bir önbelleği
+      await p.goto(url + 'manifest.json');
+      await p.evaluate(async () => { await (await caches.open('baska-uygulama-v1')).put('/x', new Response('x')); await (await caches.open('holding-v1')).put('/y', new Response('y')); });
       await p.goto(url + '?mute');
       await p.evaluate(() => navigator.serviceWorker.ready);
+      await p.waitForFunction(async () => !(await caches.keys()).includes('holding-v1'), null, { timeout: 5000 }).catch(() => {});
+      const keys = await p.evaluate(() => caches.keys());
+      assert.ok(keys.includes('baska-uygulama-v1'), 'başka uygulamanın önbelleği silinmemeli: ' + keys);
+      assert.ok(!keys.includes('holding-v1'), 'oyunun eski önbelleği silinmeli: ' + keys);
       await p.reload(); await p.evaluate(() => navigator.serviceWorker.ready);
       await c.setOffline(true);
       await p.reload();
@@ -1632,6 +1639,82 @@ async function run() {
     await m.close();
   });
 
+  // ======================= QA: kayıt güvenilirliği =======================
+  await test('QA kayıt: yazma hatası kullanıcıya gösterilir, Kaydet yalan söylemez, düzelince uyarı kalkar', async () => {
+    await fresh('&auto');
+    await page.evaluate(() => { G.setSpeed(0); G.act(G.st, 'enter', 'bufe'); });
+    assert.ok(await page.isHidden('#saveWarn'));
+    await page.evaluate(() => { window.__set = Storage.prototype.setItem; Storage.prototype.setItem = function () { throw new DOMException('dolu', 'QuotaExceededError'); }; });
+    assert.equal(await page.evaluate(() => G.save()), false, 'save() başarısızlığı bildirmeli');
+    await page.evaluate(() => G.days(2));
+    assert.ok(await page.isVisible('#saveWarn'), 'kalıcı uyarı görünmeli');
+    assert.match(await page.textContent('#saveWarn'), /kaydedilemedi/i);
+    await page.click('[data-tab="settings"]');
+    await page.click('[data-a="save"]');
+    const t = await page.evaluate(() => [...document.querySelectorAll('#toasts .toast')].map(x => x.textContent).join(' | '));
+    assert.ok(!/Kaydedildi\./.test(t) && /Kaydedilemedi/.test(t), 'Kaydet butonu başarısızken "Kaydedildi" dememeli: ' + t);
+    assert.match(await page.textContent('#saveStatus'), /başarısız/);
+    await page.evaluate(() => { Storage.prototype.setItem = window.__set; G.days(1); });
+    assert.ok(await page.isHidden('#saveWarn'), 'kayıt düzelince uyarı kalkmalı');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('holding-save-v1')).day), await page.evaluate(() => G.st.day));
+  });
+
+  await test('QA kayıt: JSON yedeği indirilir ve geri yüklenir; geçersiz dosya oyunu bozmaz', async () => {
+    await fresh('&auto');
+    await page.evaluate(() => { G.setSpeed(0); G.act(G.st, 'enter', 'bufe'); G.days(7); G.st.cash = 123456; G.days(0); });
+    await page.click('[data-tab="settings"]');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-a="exportSave"]')]);
+    assert.match(dl.suggestedFilename(), /^holding-baskani-gun-7\.json$/);
+    const json = fs.readFileSync(await dl.path(), 'utf8');
+    assert.equal(JSON.parse(json).cash, 123456);
+    await page.evaluate(() => { G.st.cash = 1; G.days(3); });
+    await page.setInputFiles('#importFile', { name: 'bozuk.json', mimeType: 'application/json', buffer: Buffer.from('{"v":5,"bran') });
+    await page.waitForTimeout(100);
+    assert.equal(await page.evaluate(() => G.st.day), 10, 'geçersiz yedek mevcut oyunu değiştirmemeli');
+    await page.setInputFiles('#importFile', { name: 'yedek.json', mimeType: 'application/json', buffer: Buffer.from(json) });
+    await page.waitForFunction(() => G.st.day === 7);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('holding-save-v1')).day), 7, 'yüklenen yedek kaydedilmeli');
+    // başlık ekranından da yüklenebilir
+    await page.goto(FILE + '?mute&nocards&seed=42'); await page.waitForFunction(() => window.G);
+    assert.ok(await page.isVisible('#btnImport'));
+  });
+
+  await test('QA kayıt: iki sekmede açılınca eski sekme durur, yeni sekmenin kaydını ezmez', async () => {
+    const c = await browser.newContext();
+    try {
+      const a = await c.newPage(); a.on('pageerror', (e) => errors.push(e.message));
+      await a.goto(FILE + '?fresh&mute&nocards&seed=42&auto'); await a.waitForFunction(() => window.G);
+      await a.evaluate(() => { G.setSpeed(0); G.act(G.st, 'enter', 'bufe'); G.days(1); });
+      const b = await c.newPage(); b.on('pageerror', (e) => errors.push(e.message));
+      await b.goto(FILE + '?mute&nocards&seed=42'); await b.waitForFunction(() => window.G);
+      await b.click('#btnContinue');
+      await b.evaluate(() => { G.setSpeed(0); G.days(20); });
+      await a.waitForSelector('#saveWarn:not(.hidden)');
+      assert.match(await a.textContent('#saveWarn'), /başka bir sekmede/);
+      await a.evaluate(() => G.days(1)); // eski sekme ilerlese de kaydetmez
+      assert.equal(await b.evaluate(() => JSON.parse(localStorage.getItem('holding-save-v1')).day), 21, 'yeni sekmenin ilerlemesi korunmalı');
+      assert.ok(await b.isHidden('#saveWarn'));
+      assert.ok(await a.isVisible('[data-sw="reload"]'));
+      await a.goto(FILE + '?mute&nocards&seed=42'); await a.waitForFunction(() => window.G); // yenileme (test adresi ?fresh içerdiği için doğrudan)
+      await a.click('#btnContinue');
+      assert.equal(await a.evaluate(() => G.st.day), 21, 'yenilenen sekme güncel kayıttan devam etmeli');
+    } finally { await c.close(); }
+  });
+
+  await test('QA kayıt: metin/NaN çekirdek sayılar migrate ile temizlenir, NaN yayılmaz', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      G.setSpeed(0); G.act(G.st, 'enter', 'bufe'); G.days(2);
+      const s = JSON.parse(JSON.stringify(G.st)); s.cash = 'NaN'; s.hearts = 'x'; s.day = -5; s.peak = null; s.rep = Infinity;
+      const m = G.migrate(s);
+      for (let i = 0; i < 20; i++) G.simDay(m);
+      const bad = []; (function w(o, p) { if (o && typeof o === 'object') { for (const k in o) w(o[k], p + '.' + k); } else if (typeof o === 'number' && !isFinite(o)) bad.push(p); })(m, 'st');
+      return { cash: m.cash, hearts: m.hearts, day: m.day, rep: m.rep, bad: bad.slice(0, 5) };
+    });
+    assert.deepEqual(r.bad, []);
+    assert.ok(Number.isFinite(r.cash) && r.hearts === 3 && r.day === 20 && r.rep <= 100, JSON.stringify(r));
+  });
+
   await test('konsolda hata yok', async () => {
     assert.deepEqual(errors, []);
   });
@@ -1640,6 +1723,14 @@ async function run() {
   for (const [s, n] of results) console.log(s + ' ' + n);
   const failed = results.filter(r => r[0] === '✗').length;
   console.log('\n' + (results.length - failed) + '/' + results.length + ' test geçti');
+  // GitHub Actions: okunabilir özet tablosu
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    const md = ['### Holding Başkanı testleri: ' + (results.length - failed) + '/' + results.length + ' geçti' + (failed ? ' ❌' : ' ✅'), '', '| | Test |', '|---|---|',
+      ...results.map(([s, n]) => '| ' + s + ' | ' + n.replace(/\|/g, '\\|').replace(/\n\s*/g, '<br>') + ' |')].join('\n');
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + '\n');
+  }
+  // hiç test çalışmadıysa (ör. ONLY yanlış yazıldı) başarı sayılmaz
+  if (!results.length) { console.error('Hiç test çalışmadı.'); process.exit(1); }
   process.exit(failed ? 1 : 0);
 }
 run().catch((e) => { console.error(e); process.exit(1); });
