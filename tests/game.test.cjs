@@ -264,7 +264,7 @@ async function run() {
     assert.ok(Math.abs(r.cost - 0.8) < 1e-9, 'maliyet oranı ' + r.cost);
     assert.ok(r.syn2.includes('tedarik'));
     await page.evaluate(() => G.days(0));
-    await page.click('[data-tab="holding"]');
+    await page.click('[data-tab="holding"]'); await page.click('[data-a="holdtab"][data-t="growth"]'); // v16: sinerjiler Büyüme konusunda
     assert.equal(await page.locator('.badge.on').count(), 1);
   });
 
@@ -461,7 +461,7 @@ async function run() {
     assert.ok(await page.isVisible('#sumCard'));
     assert.match(await page.textContent('#sumCard'), /Boğaz Beyi/);
     await page.click('#cashBox');
-    await page.click('[data-tab="holding"]');
+    await page.click('[data-tab="holding"]'); await page.click('[data-a="holdtab"][data-t="personal"]'); // v16: koleksiyon Kişisel konuda
     assert.equal(await page.locator('.lux .badge.on').count(), 1);
   });
 
@@ -1542,6 +1542,34 @@ async function run() {
     assert.ok(r.paid && r.cashSame); assert.ok(r.fore && r.cashSame2, 'haciz yalnızca kişisel mülkü etkiler');
     assert.equal(r.sell, true); assert.ok(r.sellUp);
     assert.deepEqual(r.mig, [13, true, 0]);
+  });
+
+  await test('v16 arayüz: Holding 5 konuya ayrıldı, sektör listesi sade, sektör ayarları 3+ şubede katlanır', async () => {
+    await fresh();
+    await page.evaluate(() => { G.newGame(16); G.setSpeed(0); const st = G.st; st.tut.off = st.tut.done = true; st.cash = 30e6; st.rankIdx = 2; st.unlockedTabs.holding = st.unlockedTabs.finance = true;
+      G.act(st, 'enter', 'bufe'); for (let i = 0; i < 3; i++) G.act(st, 'open', 'bufe'); G.act(st, 'enter', 'kafe'); G.days(1); });
+    await page.click('[data-tab="holding"]');
+    assert.equal(await page.locator('[data-a="holdtab"]').count(), 5);
+    const want = { board: 'Yönetim Kurulu', career: 'Rakip Holdingler', growth: 'Sinerji Ağacı', personal: 'Servet Tablosu', markets: 'Pazar' };
+    const heights = {};
+    for (const k in want) {
+      await page.click(`[data-a="holdtab"][data-t="${k}"]`);
+      assert.ok((await page.textContent('#panel')).includes(want[k]), k + ' konusunda ' + want[k] + ' yok');
+      heights[k] = await page.evaluate(() => document.documentElement.scrollHeight);
+    }
+    // sektör listesi: sinerji rozetleri tek yerde, toplu işlerden yalnızca yapılabilir olan görünür
+    await page.click('[data-tab="sectors"]');
+    const r = await page.evaluate(() => ({ chips: document.querySelectorAll('.secCard .chip').length, synInCards: [...document.querySelectorAll('.secCard .chip')].some(c => /Sokak Lezzetleri|Konglomera/.test(c.textContent)),
+      disabledBulk: document.querySelectorAll('.secCard .bulk button:disabled').length }));
+    assert.equal(r.synInCards, false, 'sektör kartında sinerji rozeti tekrar etmemeli');
+    // sektör ayarları: 4 şubeli Büfe'de katlı, tıklanınca açılır; 1 şubeli Kafe'de açık
+    await page.click('[data-open="bufe"]', { position: { x: 30, y: 20 } });
+    assert.equal(await page.locator('[data-a="setMode"]:visible').count(), 0, 'katlıyken yönetim düğmeleri görünmez');
+    await page.click('[data-a="seccfg"]');
+    assert.ok(await page.locator('[data-a="setMode"]:visible').count() >= 4);
+    await page.click('[data-a="back"]');
+    await page.click('[data-open="kafe"]', { position: { x: 30, y: 20 } });
+    assert.equal(await page.locator('[data-a="seccfg"]').count(), 0); assert.ok(await page.locator('[data-a="setMode"]:visible').count() >= 4);
   });
 
   await test('10x hız: geç oyunda (40+ şube, C-Level, emirler) gün hesabı hızlı', async () => {
