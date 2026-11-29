@@ -264,7 +264,7 @@
       <span class="pill" id="day">Gün 0</span>
       <span class="pill" id="rank" title="Unvan">Esnaf</span>
       <span class="pill" id="repPill" title="Holding itibarı: tüm şubelerin müşteri akışını etkiler">⭐ 50</span>
-      <span class="pill" title="Güven: borç, ödenmeyen kredi taksiti ve riskli kararlar kalp götürür"><span class="hearts" id="hearts">❤❤❤</span></span>
+      <span class="pill" title="Güven: borç, ödenmeyen kredi taksiti ve riskli kararlar kalp götürür"><span class="hearts" id="hearts" role="img" aria-label="Güven">❤❤❤</span></span>
     </div>
     <div id="ticker" aria-label="Ekonomi ve piyasa gündemi"><span class="lbl">GÜNDEM</span><div class="tview"><span id="tickTrack">Piyasalar açılıyor…</span></div></div>
     <div id="sumCard" class="hidden"></div>
@@ -282,7 +282,7 @@
 </div>
 <div id="toasts"></div>
 
-<div class="overlay" id="title">
+<div class="overlay" id="title" role="dialog" aria-modal="true" aria-label="Holding Başkanı">
   <div class="modal">
     <div style="font-size:46px">🏢</div>
     <h1>HOLDİNG BAŞKANI</h1>
@@ -294,7 +294,7 @@
     <p class="sub" id="visionLine"></p>
   </div>
 </div>
-<div class="overlay hidden" id="endScreen">
+<div class="overlay hidden" id="endScreen" role="dialog" aria-modal="true">
   <div class="modal">
     <div style="font-size:46px" id="endIcon">🏆</div>
     <h1 id="endTitle">HOLDİNG BAŞKANI</h1>
@@ -304,10 +304,10 @@
     <button class="btn" id="btnEndB">Yeni Oyun</button>
   </div>
 </div>
-<div class="overlay hidden" id="cardModal"><div class="modal decision" id="cardBody"></div></div>
-<div class="overlay hidden" id="negoModal"><div class="modal nego" id="negoBody" role="dialog" aria-label="Pazarlık"></div></div>
-<div class="overlay hidden" id="prestigeScreen"><div class="modal wide" id="prestigeBody"></div></div>
-<div class="overlay hidden" id="offlineModal"><div class="modal" id="offlineBody"></div></div>
+<div class="overlay hidden" id="cardModal" role="dialog" aria-modal="true"><div class="modal decision" id="cardBody"></div></div>
+<div class="overlay hidden" id="negoModal" role="dialog" aria-modal="true"><div class="modal nego" id="negoBody" role="dialog" aria-label="Pazarlık"></div></div>
+<div class="overlay hidden" id="prestigeScreen" role="dialog" aria-modal="true"><div class="modal wide" id="prestigeBody"></div></div>
+<div class="overlay hidden" id="offlineModal" role="dialog" aria-modal="true"><div class="modal" id="offlineBody"></div></div>
 <div id="rankUp"></div>
 
 <script>
@@ -678,7 +678,7 @@ const OVERRUN_MIN = -0.04, OVERRUN_MAX = 0.14;            // kazanınca ortaya �
 const TENDER_DEPOSIT = 0.03, TENDER_REP_WIN = 3, TENDER_REP_LOSS = -6;
 
 // ---- v5: pazarlık ve batık şirket kurtarma ----
-const NEGO_ROUNDS = 3, NEGO_BLOCK_DAYS = 10, NEGO_FLOOR_MIN = 0.1, NEGO_FLOOR_MAX = 0.25;
+const NEGO_ROUNDS = 3, NEGO_BLOCK_DAYS = 10, NEGO_FLOOR_MIN = 0.05, NEGO_FLOOR_MAX = 0.25;
 const NEGO_OFFERS = [0.05, 0.1, 0.15, 0.2, 0.25];
 const TURN_DAYS = 60, TURN_OK_DAYS = 5;
 
@@ -741,7 +741,18 @@ function defPolicies() { return { crisis: 'manual', orders: {} }; }
 
 // Eski (v1/v2/v3) kayıtları güvenle güncel sürüme taşır: eksik alanlar varsayılanla doldurulur, mevcut ilerleme korunur.
 function migrate(s) {
-  for (const sec of SECTORS) if (!s.sectors[sec.id]) s.sectors[sec.id] = { entered: false, director: false, campaign: 0 };
+  if (!s.sectors || typeof s.sectors !== 'object') s.sectors = {};
+  for (const sec of SECTORS) s.sectors[sec.id] = Object.assign({ entered: false, director: false, campaign: 0 }, s.sectors[sec.id]);
+  // bozuk ya da eksik şube kayıtları: geçersiz sektör atılır, eksik alanlar güvenli varsayılanla dolar
+  s.branches = (Array.isArray(s.branches) ? s.branches : []).filter(b => b && SEC[b.sec]).map(b => {
+    const S = SEC[b.sec], x = Object.assign({ lvl: 1, pop: 1, cashiers: 1, price: S.P, stock: 0, invested: S.C, autoStock: false, autoPrice: false, autoStaff: false, avgSales: S.D * 0.5 }, b);
+    for (const k of ['lvl', 'pop', 'cashiers', 'price', 'stock', 'invested', 'avgSales']) if (typeof x[k] !== 'number' || !isFinite(x[k])) x[k] = k === 'price' ? S.P : k === 'invested' ? S.C : k === 'avgSales' ? S.D * 0.5 : k === 'stock' ? 0 : 1;
+    x.lvl = Math.max(1, Math.min(MAX_LEVEL, Math.round(x.lvl)));
+    x.last = Object.assign({ demand: 0, sold: 0, rev: 0, profit: 0, stockout: false, restocked: 0 }, x.last);
+    if (typeof x.avgProfit !== 'number' || !isFinite(x.avgProfit)) x.avgProfit = x.last.profit || 0;
+    return x;
+  });
+  if (typeof s.nextId !== 'number') s.nextId = s.branches.reduce((m, b) => Math.max(m, (b.id | 0) + 1), 1);
   s.settings = Object.assign({ autoStock: false, autoPrice: false, autoStaff: false, pauseOnCard: true, autoDecide: false, offline: true }, s.settings || {});
   const def = {
     port: {}, props: [], lux: [], news: [], upcoming: null, lastSeen: 0,
@@ -1051,7 +1062,7 @@ function newBranch(st, sec, cost, reg) {
     id: st.nextId++, sec, reg: reg || st.regions.expand || 'mahalle', lvl: 1, pop: 1, cashiers: 1,
     price: basePrice(st, sec), stock: s.D * 4, invested: cost,
     autoStock: st.settings.autoStock, autoPrice: st.settings.autoPrice, autoStaff: st.settings.autoStaff,
-    avgSales: s.D * 0.5,
+    avgSales: s.D * 0.5, avgProfit: 0,
     last: { demand: 0, sold: 0, rev: 0, profit: 0, stockout: false, restocked: 0 },
   };
   st.branches.push(b);
@@ -1069,14 +1080,14 @@ function buyStockQty(st, b, qty) {
 
 // Müdürün fiyat ve kadro kararı: talep modeline göre en kârlı (fiyat, ekip) çiftini arar.
 function managerPlan(st, b) {
-  const s = SEC[b.sec], P0 = basePrice(st, b.sec), u = unitCost(st, b.sec), wc = s.Wc * wageMulOf(st, b.sec);
+  const s = SEC[b.sec], P0 = basePrice(st, b.sec), u = unitCost(st, b.sec), wc = s.Wc * wageMulOf(st, b.sec), lm = leaderMul(st, b);
   let best = { p: b.price, n: b.cashiers, v: -Infinity };
   const nMin = b.autoStaff ? 1 : b.cashiers, nMax = b.autoStaff ? maxCashiers(b) : b.cashiers;
   for (let f = 0.6; f <= 1.6001; f += 0.05) {
     const p = b.autoPrice ? P0 * f : b.price;
     const d = demandAt(st, b, p);
     for (let n = nMin; n <= nMax; n++) {
-      const v = Math.min(d, n * s.K) * (p - u) - n * wc;
+      const v = Math.min(d, n * s.K) * (p * lm - u) - n * wc; // Pazar Lideri cirosu dahil
       if (v > best.v) best = { p, n, v };
     }
     if (!b.autoPrice) break;
@@ -1103,6 +1114,7 @@ function simDay(st) {
     const profit = rev - sold * u - wages - rent;
     dayProfit += profit;
     b.avgSales = b.avgSales * 0.7 + Math.min(d, cap) * 0.3;
+    b.avgProfit = (b.avgProfit == null ? profit : b.avgProfit * 0.85 + profit * 0.15); // ~2 haftalık ortalama
 
     // itibar: iyi hizmet büyütür, stoksuzluk ve kuyruk düşürür, aşırı fiyat kaçırır
     const served = Math.min(d, cap);
@@ -1271,6 +1283,15 @@ function simDay(st) {
   return report;
 }
 
+// Direktör önce seçili genişleme bölgesine açar; orası doluysa aynı ya da daha alt kademedeki, yeri olan açık bir bölgeye taşar.
+// (Daha üst kademeye, ör. İlçe'den İstanbul'a, yalnızca oyuncu genişleme bölgesini değiştirince çıkar.)
+function directorRegion(st, sec) {
+  const ok = (id) => regionOpen(st, id) === true && secRegCount(st, sec, id) < MAX_BRANCHES;
+  if (ok(st.regions.expand)) return st.regions.expand;
+  const tier = (REG[st.regions.expand] || REGIONS[0]).tier;
+  const r = REGIONS.find(R => R.tier <= tier && ok(R.id));
+  return r ? r.id : null;
+}
 function directorAct(st, sec) {
   if (st.restructuringDays > 0) return; // kayyum sürecinde yeni yatırım yok
   const s = SEC[sec];
@@ -1279,9 +1300,11 @@ function directorAct(st, sec) {
   let fixed = 0; for (const b of st.branches) fixed += wagesOf(st, b) + rentOf(st, b);
   for (const l of st.loans) fixed += l.daily;
   const reserve = fixed * 15;
-  if (regionOpen(st, st.regions.expand) === true && secRegCount(st, sec) < MAX_BRANCHES && st.cash - openCost(st, sec) > reserve) {
-    const b = newBranch(st, sec, openCost(st, sec));
-    log(st, s.icon + ' ' + s.name + ' direktörü yeni bir şube açtı (#' + b.id + ').', 'open');
+  const reg = directorRegion(st, sec);
+  if (reg && st.cash - openCost(st, sec, reg) > reserve) {
+    const b = newBranch(st, sec, openCost(st, sec, reg), reg);
+    b.autoStock = b.autoPrice = b.autoStaff = true; // direktör açtığı şubeye stokçu ve müdürü kendisi atar
+    log(st, s.icon + ' ' + s.name + ' direktörü ' + REG[reg].icon + ' ' + REG[reg].name + ' bölgesinde yeni bir şube açtı (#' + b.id + ').', 'open');
     refreshSynergy(st);
     return;
   }
@@ -1301,7 +1324,7 @@ function pickEvent(st) {
 function triggerEvent(st, e) {
   if (!e) return;
   if (e.inflation) {
-    st.wageMul *= 1.08; st.priceMul *= 1.06;
+    st.wageMul *= 1.06; st.priceMul *= 1.06; // maaş ve fiyat aynı oranda: enflasyon marjı kalıcı olarak eritmez
     for (const b of st.branches) b.price *= 1.06;
   } else if (e.inspection) {
     for (const b of st.branches) if (e.inspection.includes(b.sec) && !(b.autoPrice || b.autoStaff)) b.pop = Math.max(0.3, b.pop - 0.2);
@@ -1342,7 +1365,7 @@ function marketTick(st) {
     }
     m.f[x.id] *= Math.exp(x.drift);
     const p = m.p[x.id];
-    const r = x.drift + bias + x.vol * gauss(st) - 0.03 * Math.log(p / m.f[x.id]);
+    const r = -0.5 * x.vol * x.vol + bias + x.vol * gauss(st) - 0.03 * Math.log(p / m.f[x.id]); // trend m.f'te; Ito düzeltmesiyle beklenen getiri drift'e eşit
     const np = Math.max(0.5, p * Math.exp(r));
     m.p[x.id] = np;
     const h = m.h[x.id]; h.push(Math.round(np * 100) / 100); if (h.length > 60) h.shift();
@@ -1386,7 +1409,7 @@ function offlineSummary(st, ms) {
   for (const b of st.branches) {
     const managed = b.autoPrice || b.autoStaff || st.sectors[b.sec].director;
     if (!managed) continue;
-    n++; profit += b.last.profit * (b.autoStock ? 1 : 0.3);
+    n++; profit += (b.avgProfit != null ? b.avgProfit : b.last.profit) * (b.autoStock ? 1 : 0.3); // tek günlük dalgalanma yerine ortalama kâr
   }
   for (const x of st.props) rent += propRent(st, x);
   profit = Math.max(0, profit) * days; rent *= days;
@@ -1778,6 +1801,7 @@ const ACTIONS = {
       if (curRank(st) < MA_RANK) return 'Rakip satın alma ' + RANKS[MA_RANK][1] + ' rütbesinde açılır.';
       ask = r.price; name = SEC[r.sec].icon + ' ' + r.name;
     } else return 'Geçersiz pazarlık.';
+    if (st.cash < ask * (1 - NEGO_FLOOR_MAX)) return 'En yüksek indirimde bile nakdin yetmiyor (' + money(ask * (1 - NEGO_FLOOR_MAX)) + ').';
     // satıcının gizli taban indirimi %10-%25 arası; sabır 100'den başlar
     st.nego = { kind, ref, name, ask, floor: NEGO_FLOOR_MIN + rnd(st) * (NEGO_FLOOR_MAX - NEGO_FLOOR_MIN), patience: 100, round: 0, counter: null, msg: 'Satıcı masada. Fiyat ' + money(ask) + '. Karşı teklifini ver.' };
     return true;
@@ -2251,6 +2275,7 @@ function renderTop() {
   const rep = Math.round(st.rep);
   $('repPill').innerHTML = '⭐ <span class="' + (rep >= 50 ? 'pos' : rep < 30 ? 'neg' : '') + '">' + rep + '</span>';
   $('hearts').textContent = st.restructuringDays > 0 ? '⚖️ ' + st.restructuringDays + ' gün' : '❤'.repeat(Math.max(0, st.hearts)) + '♡'.repeat(Math.max(0, st.maxHearts - st.hearts));
+  $('hearts').setAttribute('aria-label', st.restructuringDays > 0 ? 'Kayyum: ' + st.restructuringDays + ' gün kaldı' : 'Güven: ' + st.maxHearts + ' üzerinden ' + Math.max(0, st.hearts));
   $('walletPill').textContent = '👛 ' + money(st.personalWealth);
   const lt = st.lux.length ? LUXM[st.lux[st.lux.length - 1].id] : null;
   $('rank').title = 'Unvan' + (lt ? ' · Koleksiyon unvanı: ' + lt.title : '');
@@ -2344,7 +2369,7 @@ function branchCard(b) {
   const busy = Math.min(100, load);
   const wm = wageMulOf(st, b.sec);
   const tg = (key, label, desc, wage) =>
-    `<button class="toggle ${flashToggles.has(b.id + ':' + key) ? 'flash' : ''}" data-a="toggle" data-id="${b.id}" data-k="${key}"><span><b>${label}</b><br><span class="sub">${desc} · ${money(wage * wm * mgrMul(st))}/gün</span></span><span class="sw ${b[key] ? 'on' : ''}"></span></button>`;
+    `<button class="toggle ${flashToggles.has(b.id + ':' + key) ? 'flash' : ''}" data-a="toggle" data-id="${b.id}" data-k="${key}" role="switch" aria-checked="${!!b[key]}"><span><b>${label}</b><br><span class="sub">${desc} · ${money(wage * wm * mgrMul(st))}/gün</span></span><span class="sw ${b[key] ? 'on' : ''}"></span></button>`;
   return `<div class="card ${freshCards.has(b.id) ? 'fresh' : ''}" data-branch="${b.id}">
     <div class="row between"><h3>${s.icon} Şube #${b.id} <span class="sub">Seviye ${b.lvl}/${MAX_LEVEL} · ${regOf(b).icon} ${esc(regOf(b).name)}${st.regions.leaders[b.reg] ? ' 🏅' : ''}</span></h3>
       <span class="${b.last.profit >= 0 ? 'pos' : 'neg'}" style="font-weight:800">${money(b.last.profit)}/gün</span></div>
@@ -2451,7 +2476,7 @@ function renderSectorDetail(sid) {
       <select class="regSel" data-sel="region" aria-label="Genişleme bölgesi">${opts}</select>
       <span class="sub">${inReg}/${MAX_BRANCHES} bu bölgede · talep ×${R.dm} · maliyet ×${R.cm}${st.regions.leaders[R.id] ? ' · 🏅 lider +%15' : ''}</span></div>${bulkRow(sid)}
     <div style="display:grid;gap:6px;margin-top:10px">
-      <button class="toggle" data-a="director" data-sec="${sid}"><span><b>🧑‍💼 Sektör direktörü (otomatik büyüme)</b><br><span class="sub">Yedek nakit bırakarak kendi başına şube açar ve yükseltir · ${money(directorWage(st, sid))}/gün</span></span><span class="sw ${sc.director ? 'on' : ''}"></span></button>
+      <button class="toggle" data-a="director" data-sec="${sid}" role="switch" aria-checked="${!!sc.director}"><span><b>🧑‍💼 Sektör direktörü (otomatik büyüme)</b><br><span class="sub">Yedek nakit bırakarak kendi başına şube açar (stokçu ve müdürüyle; bölge dolunca aynı ya da alt kademedeki açık bölgeye) ve yükseltir · ${money(directorWage(st, sid))}/gün</span></span><span class="sw ${sc.director ? 'on' : ''}"></span></button>
       <div class="row wrap">
         <span class="sub" style="flex-basis:100%">Bu sektördeki tüm şubeler:</span>
         <button class="btn small" data-a="setAllSec" data-sec="${sid}" data-on="1">Hepsini otomatiğe al</button>
@@ -2831,7 +2856,7 @@ function renderReport() {
 
 function renderSettings() {
   const sw = (on) => `<span class="sw ${on ? 'on' : ''}"></span>`;
-  const def = (key, label, desc) => `<button class="toggle" data-a="setDefault" data-k="${key}"><span><b>${label}</b><br><span class="sub">${desc}</span></span>${sw(st.settings[key])}</button>`;
+  const def = (key, label, desc) => `<button class="toggle" data-a="setDefault" data-k="${key}" role="switch" aria-checked="${!!st.settings[key]}"><span><b>${label}</b><br><span class="sub">${desc}</span></span>${sw(st.settings[key])}</button>`;
   const all = (key, label) => {
     const n = st.branches.filter(b => b[key]).length;
     return `<div class="row between" style="padding:6px 0"><span>${label} <span class="sub">${n}/${st.branches.length} şubede açık</span></span>
@@ -2886,7 +2911,8 @@ function renderAll(force) {
   if (!st) return;
   renderTop();
   const now = performance.now();
-  if (force || (now > holdUntil && !pointerDown && now - lastRender > 250)) { renderPanel(); lastRender = now; dirty = false; }
+  const ae = document.activeElement, editing = ae && (ae.tagName === 'SELECT' || ae.type === 'range') && $('panel').contains(ae);
+  if (force || (now > holdUntil && !pointerDown && !editing && now - lastRender > 250)) { renderPanel(); lastRender = now; dirty = false; }
   renderCardModal();
   renderNegoModal();
   if (st.won && !st.wonAck) showEnd(true);
@@ -2978,9 +3004,13 @@ function drawChart() {
 const city = $('city'), cx = city.getContext('2d');
 let walkers = [], trucks = [], floats = [], cityTime = 0, layout = [], cityFresh = true;
 const bornAt = new Map();
+let layoutKey = '';
 function cityLayout(w) {
   const list = st ? st.branches : [];
   const n = list.length, gap = 4;
+  const key = w + ':' + n + ':' + (n ? list[0].id + ':' + list[n - 1].id : '');
+  if (key === layoutKey && layout.length === n && (!n || (layout[0].b === list[0] && layout[n - 1].b === list[n - 1]))) return; // yalnızca şube listesi ya da genişlik değişince yeniden hesapla
+  layoutKey = key;
   const bw = n ? Math.max(14, Math.min(58, (w - 16 - gap * (n - 1)) / n)) : 0;
   const total = n * bw + Math.max(0, n - 1) * gap;
   const x0 = Math.max(8, (w - total) / 2);
@@ -3268,7 +3298,7 @@ window.G = {
   SECTORS, SEC, EVENTS, CARDS, SYNERGIES, PERKS, RANKS, createState, simDay, act, netWorth, demandAt, managerPlan, botRun, money,
   STOCKS, PROPS, LUX, offlineSummary, applyOffline, checkOffline, portfolioValue, propsValue, rebuildTicker,
   migrate, curRank, loanLimit, visionFor, companyValue, marketShare, upgradeAllPlan, staffPlan, bracketTax, periodTax, profit30, divPool,
-  REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick,
+  REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick, triggerEvent, directorRegion, marketTick,
   crisisPolicy, policyPick, CSUITE, MEGA, megaValue, csCost, csWage, openCost, upgradeCost, loseHeart, buyPerk, spawnCard, refreshSynergy, unitCost, rentOf, wagesOf,
   newGame: (seed) => newGame(seed),
   load: () => { const s = loadSave(); if (s) startGame(s); return !!s; },
