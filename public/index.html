@@ -421,7 +421,7 @@ const rampMul = (st, b) => { const r = SEC[b.sec].ramp; if (!r || b.born == null
 const SEC = Object.fromEntries(SECTORS.map(s => [s.id, s]));
 
 const MAX_BRANCHES = 8, MAX_LEVEL = 5, START_CASH = 150e3, WIN_NW = 1e9, START_HEARTS = 3, DEBT_DAYS_PER_HEART = 10;
-const SAVE_VERSION = 12;
+const SAVE_VERSION = 13;
 
 // ---- kariyer merdiveni: her rütbe yeni sektörlerin ve özelliklerin kilidini açar ----
 const RANKS = [[0, 'Mahalle Esnafı'], [500e3, 'Semt Tüccarı'], [5e6, 'Zincir Patronu'], [50e6, 'Sanayici'], [1e9, 'Holding Başkanı'], [10e9, 'Dünya Devi'], [100e9, 'Küresel İmparator']];
@@ -665,6 +665,19 @@ const LUX = [
 const LUXM = Object.fromEntries(LUX.map(l => [l.id, l]));
 const LUX_NW = 0.5; // lüks varlıkların net değere sayılan oranı
 const luxSum = (st, f) => { let v = 0; for (const x of st.lux || []) v += LUXM[x.id][f]; return v; };
+// v15 (Faz 9): kişisel gayrimenkul. Yalnızca 👛 Kişisel Servetle (ya da kişisel konut kredisiyle) alınır; kirası kişisel servete
+// akar, değeri yavaşça artar (krizde düşer). Şirket varlığı değildir: şirket kredi limitine, vergisine ve şirket değerine girmez.
+const HOMES = [
+  { id: 'daire', icon: '🏢', name: 'Şehir Dairesi', price: 3e6, yield: 0.00009, app: 0.00012 },
+  { id: 'villa', icon: '🏡', name: 'Sahil Villası', price: 20e6, yield: 0.00008, app: 0.00015 },
+  { id: 'rezidans', icon: '🌇', name: 'Rezidans Çatı Katı', price: 80e6, yield: 0.0001, app: 0.00012 },
+  { id: 'ciftlik', icon: '🫒', name: 'Ege\'de Zeytin Çiftliği', price: 300e6, yield: 0.00007, app: 0.0002 },
+];
+const HOMEM = Object.fromEntries(HOMES.map(h => [h.id, h]));
+// kişisel konut kredisi: %30 peşinat, kalan %70'e %12 faiz, 360 günde günlük taksit kişisel servetten; 30 gün ödenmezse banka evi %80 değerle satar
+const MORT_DOWN = 0.3, MORT_RATE = 0.12, MORT_DAYS = 360, MORT_MISS = 30, HOME_SELL = 0.92, HOME_FORECLOSE = 0.8;
+const homesValue = (st) => { let v = 0; for (const h of st.homes || []) v += h.v; return v; };
+const personalDebt = (st) => { let d = 0; for (const h of st.homes || []) if (h.debt) d += h.debt.left; return d; };
 
 // ---- çevrimdışı kazanç: gerçek zaman oyun günü değildir; 1 saat = 10 otomatik günün kârı ----
 const OFFLINE_MIN_MS = 5 * 60e3, OFFLINE_MAX_MS = 8 * 3600e3, OFFLINE_DAYS_PER_HOUR = 10;
@@ -849,6 +862,7 @@ function createState(seed, meta) {
     loans: [], loanSeq: 1, taxAcc: 0, taxPaid: 0, rivals: [], nextRival: 0, calm: 0,
     perks, gen: ((meta && meta.prestiges) || 0) + 1, stats: { cards: 0, deals: 0, loans: 0, tenders: 0, rescues: 0, absorbs: 0 },
     holdings: defHoldings(), holdNext: 0, crisis: defCrisis(), ach: {}, // v14: rakip holdingler, büyük kriz, başarımlar
+    homes: [], // v15: kişisel gayrimenkul
     // v3 alanları: borsa, gayrimenkul, koleksiyon, haber bandı, çevrimdışı kazanç
     mkt: null, port: {}, props: [], lux: [], news: [], upcoming: null, lastSeen: 0,
     // v4 alanları: kişisel servet, yönetim kurulu, C-Level, otomasyon politikaları, mega projeler, kayyum
@@ -900,7 +914,7 @@ function migrate(s) {
     turnaroundDeals: [], turnarounds: [], nextTurn: 0, nego: null, negoBlock: {}, negoMem: {}, negoWalks: [], unlockedTabs: null,
     // v6: kurul hedefleri, fiyat savaşı, tedarik dalgası
     goals: { offers: [], active: null, next: (s.day || 0) + GOAL_PERIOD, seq: 1, done: 0, failed: 0 }, priceWar: { until: 0, next: (s.day || 0) + 40 }, supplyDay: {},
-    holdings: defHoldings(), holdNext: 0, crisis: defCrisis(), ach: {},
+    holdings: defHoldings(), holdNext: 0, crisis: defCrisis(), ach: {}, homes: [],
   };
   for (const k in def) if (s[k] === undefined || s[k] === null && k !== 'pending') s[k] = def[k];
   if (typeof s.maxHearts !== 'number') s.maxHearts = START_HEARTS;
@@ -935,6 +949,8 @@ function migrate(s) {
   // v14: eksik ya da bozuk rakip holding kaydı yeniden kurulur; kriz ve başarım alanları tamamlanır
   if (!Array.isArray(s.holdings) || s.holdings.length !== HOLD_DEFS.length || s.holdings.some(h => !h || !(h.nw > 0) || !SEC[h.sec])) s.holdings = defHoldings();
   s.crisis = Object.assign(defCrisis(), s.crisis); if (s.crisis.ph && !CRISIS_PH[s.crisis.ph]) { s.crisis.ph = null; s.crisis.left = 0; }
+  s.homes = (Array.isArray(s.homes) ? s.homes : []).filter(h => h && HOMEM[h.id] && h.v > 0); // v15
+  for (const h of s.homes) if (h.debt && !(h.debt.left > 0)) h.debt = null;
   if (!s.ach || typeof s.ach !== 'object') s.ach = {}; for (const id in s.ach) if (!ACH.some(A => A.id === id)) delete s.ach[id];
   if (!s.tut || typeof s.tut !== 'object') { // v13: eski kayıtta rehber, oyuncu zaten ilerlemişse kapalı gelir
     const vet = (s.day || 0) > 30 || (s.branches || []).length > 2 || (s.rankIdx || 0) >= 1;
@@ -953,7 +969,19 @@ function migrate(s) {
   return s;
 }
 
+// Önbellek: aynı gün, aynı olay listesi (dizi ve uzunluk) ve aynı sinerji dizisi için çarpan bir kez hesaplanır (geç oyunda simDay'in en sıcak noktası)
+const _modCache = new WeakMap();
 function modMul(st, sec, field) {
+  let c = _modCache.get(st);
+  if (!c || c.day !== st.day || c.mods !== st.mods || c.n !== st.mods.length || c.syn !== st.synergy || c.sn !== (st.synergy ? st.synergy.length : 0)) {
+    c = { day: st.day, mods: st.mods, n: st.mods.length, syn: st.synergy, sn: st.synergy ? st.synergy.length : 0, v: {} };
+    _modCache.set(st, c);
+  }
+  const k = field + '|' + sec, hit = c.v[k];
+  if (hit !== undefined) return hit;
+  return (c.v[k] = modMulRaw(st, sec, field));
+}
+function modMulRaw(st, sec, field) {
   let m = 1;
   for (const md of st.mods) if (md[field] && (!md.secs || md.secs.includes(sec))) m *= md[field];
   if (st.synergy) for (const id of st.synergy) for (const f of SYN[id].fx) if (f[field] && (!f.secs || f.secs.includes(sec))) m *= f[field];
@@ -1075,7 +1103,17 @@ function companyValue(st) {
   for (const b of st.branches) v += b.invested * 0.7 + b.stock * unitCost(st, b.sec);
   return v + portfolioValue(st) + propsValue(st) + megaValue(st) - loanDebt(st);
 }
-function netWorth(st) { return companyValue(st) + (st.personalWealth || 0) + luxSum(st, 'price') * LUX_NW; }
+// Kişisel servet = kişisel nakit + kişisel gayrimenkul − kişisel borç + koleksiyonun sayılan kısmı. Net değer = holding net değeri + kişisel servet.
+const personalNet = (st) => (st.personalWealth || 0) + homesValue(st) - personalDebt(st) + luxSum(st, 'price') * LUX_NW;
+function netWorth(st) { return companyValue(st) + personalNet(st); }
+// Servet tablosu: her finansal sistem bu ayrımı kullanır (kredi limiti yalnızca holding net değerine bakar)
+function wealthSheet(st) {
+  let br = 0; for (const b of st.branches) br += b.invested * 0.7 + b.stock * unitCost(st, b.sec);
+  const assets = br + portfolioValue(st) + propsValue(st) + megaValue(st);
+  return { companies: assets, branches: br, cash: st.cash, companyDebt: loanDebt(st) + Math.max(0, -st.cash), holdingNet: companyValue(st),
+    pCash: st.personalWealth || 0, pHomes: homesValue(st), lux: luxSum(st, 'price'), luxCounted: luxSum(st, 'price') * LUX_NW, pDebt: personalDebt(st),
+    personal: personalNet(st), total: netWorth(st) };
+}
 function rankIdxOf(nw) { let r = 0; RANKS.forEach(([t], i) => { if (nw >= t) r = i; }); return r; }
 const curRank = (st) => Math.max(st.rankIdx || 0, rankIdxOf(netWorth(st)));
 function rankOf(nw) { return RANKS[rankIdxOf(nw)][1]; }
@@ -1196,13 +1234,13 @@ const GOAL_KINDS = [
     make: (st) => ({ base: ownedSecs(st).length, need: 1 }), text: () => 'Yeni bir sektöre gir', prog: (st, g) => ownedSecs(st).length - g.base },
   { k: 'rep', icon: '⭐', ok: (st) => st.rep < 85, make: (st) => ({ base: 0, need: Math.round(Math.min(90, Math.max(70, st.rep + 10))) }),
     text: (g) => 'Holding itibarını ⭐ ' + g.need + '\'e çıkar', prog: (st, g) => Math.min(g.need, Math.round(st.rep)) },
-  { k: 'growth', icon: '📈', ok: () => true, make: (st) => ({ base: Math.max(1, netWorth(st)), need: 30, loans: st.stats.loans || 0 }),
-    text: () => 'Kredi çekmeden net değeri %30 büyüt', prog: (st, g) => (st.stats.loans || 0) > g.loans ? -1 : Math.max(0, Math.round((netWorth(st) / g.base - 1) * 100)) },
+  { k: 'growth', icon: '📈', ok: () => true, make: (st) => ({ base: Math.max(1, companyValue(st)), need: 30, loans: st.stats.loans || 0 }),
+    text: () => 'Kredi çekmeden holding net değerini %30 büyüt', prog: (st, g) => (st.stats.loans || 0) > g.loans ? -1 : Math.max(0, Math.round((companyValue(st) / g.base - 1) * 100)) },
   { k: 'branches', icon: '🏪', ok: () => true, make: (st) => ({ base: st.branches.length, need: Math.max(3, Math.round(st.branches.length * 0.3)) }),
     text: (g) => g.need + ' yeni şube aç', prog: (st, g) => st.branches.length - g.base },
 ];
 const GOALK = Object.fromEntries(GOAL_KINDS.map(g => [g.k, g]));
-const goalReward = (st) => Math.max(50e3, Math.round(netWorth(st) * 0.03 / 1000) * 1000);
+const goalReward = (st) => Math.max(50e3, Math.round(companyValue(st) * 0.03 / 1000) * 1000); // v15: şirket ödülü kişisel servetle şişmez
 function goalsTick(st) {
   const G = st.goals; if (!G) return;
   G.offers = G.offers.filter(o => o.until > st.day);
@@ -1636,6 +1674,7 @@ function simDay(st) {
   rivalTick(st);
   crisisTick(st);
   holdTick(st);
+  homeTick(st);
 
   const nw = netWorth(st);
   st.peak = Math.max(st.peak, nw);
@@ -1942,6 +1981,23 @@ function crisisTick(st) {
   log(st, P.icon + ' Büyük kriz · ' + P.name + ' (' + P.days + ' gün): ' + P.txt, nx === 'recov' ? 'good' : 'bad');
   pushNews(st, P.icon + ' ' + (nx === 'panic' ? 'Borsa çöktü, bankalar kredi musluğunu kıstı' : nx === 'rec' ? 'Ekonomi durgunluğa girdi' : 'Ekonomide toparlanma sinyalleri'));
 }
+// v15: kişisel mülkler: değer artışı (krizde düşüş), kira kişisel servete, konut kredisi taksiti kişisel servetten
+function homeTick(st) {
+  const ph = st.crisis && st.crisis.ph;
+  for (const h of st.homes) {
+    const H = HOMEM[h.id];
+    h.v *= Math.exp(H.app + (ph === 'panic' ? -0.004 : ph === 'rec' ? -0.001 : 0));
+    st.personalWealth += h.v * H.yield;
+    const d = h.debt; if (!d) continue;
+    const pay = Math.min(d.daily, d.left);
+    if (st.personalWealth >= pay) { st.personalWealth -= pay; d.left -= pay; d.missed = 0; if (d.left < 1) { h.debt = null; log(st, '🏦 ' + H.name + ' konut kredisi bitti, mülk tamamen senin.', 'good'); } }
+    else if (++d.missed >= MORT_MISS) {
+      const get = h.v * HOME_FORECLOSE - d.left;
+      st.personalWealth += get; st.homes = st.homes.filter(x => x !== h); addRep(st, -3);
+      log(st, '🏦 ' + MORT_MISS + ' gün ödenmeyen konut kredisi: banka ' + H.name + '\'ni %' + HOME_FORECLOSE * 100 + ' değerle sattı (kişisel servete ' + money(get) + ', ⭐ −3). Şirket etkilenmedi.', 'bad');
+    } else if (d.missed === 1) log(st, '🏦 ' + H.name + ' taksiti kişisel servetten ödenemedi. ' + MORT_MISS + ' gün içinde ödenmezse banka mülkü satar.', 'bad');
+  }
+}
 function holdTick(st) {
   const ph = st.crisis && st.crisis.ph;
   st.holdings.forEach((h, i) => {
@@ -2223,6 +2279,32 @@ const ACTIONS = {
     const got = x.v * propSellMul(st, x);
     st.cash += got; st.props = st.props.filter(p => p !== x);
     log(st, PROP[x.type].icon + ' ' + PROP[x.type].name + ' satıldı: ' + money(got), '');
+    return true;
+  },
+  // ---- v15: kişisel gayrimenkul (yalnızca kişisel servetle; şirket kasası kullanılamaz) ----
+  buyHome(st, id, mort) {
+    const H = HOMEM[id]; if (!H) return 'Bilinmeyen mülk.';
+    if (st.homes.some(x => x.id === id)) return 'Bu mülk zaten senin.';
+    const price = H.price * st.priceMul, down = mort ? price * MORT_DOWN : price;
+    if (st.personalWealth < down) return 'Kişisel servetin yetmiyor (' + money(down) + ' gerekli). Şirket kasası kişisel mülke harcanamaz; Yönetim Kurulundan maaş ya da temettü al.';
+    st.personalWealth -= down;
+    const debt = mort ? { left: (price - down) * (1 + MORT_RATE), daily: (price - down) * (1 + MORT_RATE) / MORT_DAYS, missed: 0 } : null;
+    st.homes.push({ id, v: price, day: st.day, debt });
+    log(st, H.icon + ' ' + H.name + ' kişisel servetine katıldı' + (mort ? ' (konut kredisi: ' + MORT_DAYS + ' gün boyunca günde ' + money(debt.daily) + ', kişisel servetten).' : '.'), 'lux');
+    return true;
+  },
+  sellHome(st, id) {
+    const h = st.homes.find(x => x.id === id); if (!h) return 'Bu mülk senin değil.';
+    const get = h.v * HOME_SELL - (h.debt ? h.debt.left : 0);
+    st.personalWealth += get; st.homes = st.homes.filter(x => x !== h);
+    log(st, HOMEM[id].icon + ' ' + HOMEM[id].name + ' satıldı' + (h.debt ? ', kalan konut kredisi kapatıldı' : '') + ': kişisel servete ' + money(get) + '.', '');
+    return true;
+  },
+  payHome(st, id) {
+    const h = st.homes.find(x => x.id === id); if (!h || !h.debt) return 'Bu mülkte kredi yok.';
+    if (st.personalWealth < h.debt.left) return 'Kişisel servetin krediyi kapatmaya yetmiyor (' + money(h.debt.left) + ').';
+    st.personalWealth -= h.debt.left; h.debt = null;
+    log(st, '🏦 ' + HOMEM[id].name + ' konut kredisi erken kapatıldı.', 'good');
     return true;
   },
   buyLux(st, id) { // Başkanlık Koleksiyonu yalnızca Kişisel Servetle alınır
@@ -3333,6 +3415,36 @@ function renderAch() {
     <div class="lux">${ACH.map(A => { const on = A.id in st.ach;
       return `<div class="badge ${on ? 'on' : ''}"><div class="row between"><span class="bi">${A.icon}</span><span class="sub">${on ? '<b class="pos">Gün ' + st.ach[A.id] + '</b>' : '🔒'}</span></div><b>${esc(A.name)}</b><div class="sub">${esc(A.txt)}</div></div>`; }).join('')}</div></div>`;
 }
+// ---- v15: servet tablosu ve kişisel gayrimenkul ----
+function renderWealth() {
+  const w = wealthSheet(st);
+  const row = (k, v, cls, sub) => `<div class="kv" style="padding:3px 0"><span>${k}${sub ? ' <span class="sub">' + sub + '</span>' : ''}</span><span class="${cls || ''}">${money(v)}</span></div>`;
+  return `<div class="card"><h3>💼 Servet Tablosu</h3>
+    <div class="split" style="margin-top:6px"><div><span class="sub">🏢 Holding net değeri</span><b style="color:var(--gold)">${money(w.holdingNet)}</b></div><div><span class="sub">👛 Kişisel servet</span><b style="color:#c5e1a5">${money(w.personal)}</b></div></div>
+    <div class="sub" style="margin-top:8px"><b>🏢 Şirket</b></div>
+    ${row('Şirketlerin toplam değeri', w.companies, '', 'şube, stok, mülk, hisse, mega proje')}
+    ${row('Şirket kasası', w.cash, w.cash < 0 ? 'neg' : '')}
+    ${row('Şirket borçları', -w.companyDebt, w.companyDebt > 0 ? 'neg' : '', 'kredi + eksi kasa')}
+    <div class="sub" style="margin-top:8px"><b>👛 Kişisel</b></div>
+    ${row('Kişisel nakit', w.pCash)}
+    ${row('Kişisel gayrimenkul', w.pHomes)}
+    ${row('Koleksiyon', w.luxCounted, '', 'alış değeri ' + money(w.lux) + ', %' + LUX_NW * 100 + '\'i sayılır')}
+    ${row('Kişisel borçlar', -w.pDebt, w.pDebt > 0 ? 'neg' : '', 'konut kredisi')}
+    <div class="kv" style="margin-top:8px;font-weight:700"><span>Toplam net değer</span><span>${money(w.total)}</span></div>
+    <p class="sub" style="margin:6px 0 0">Banka kredi limiti, tedarikçi vadesi, satın almalar ve kurul ödülleri yalnızca holding net değerine bakar. Kişisel varlıklar şirket kredisini büyütmez, kişisel borçlar da şirketi batırmaz. Rütbe ve rakip sıralaması toplam net değere göredir.</p></div>`;
+}
+function renderHomes() {
+  return `<div class="card"><h3>🏡 Kişisel Gayrimenkul</h3>
+    <p class="sub" style="margin:4px 0 0">Yalnızca 👛 Kişisel Servetle alınır (şu an ${money(st.personalWealth)}). Kira kişisel servete akar, değeri yavaşça artar, krizde düşer. İstersen %${MORT_DOWN * 100} peşinat + kişisel konut kredisiyle al (%${MORT_RATE * 100} faiz, ${MORT_DAYS} gün, taksit kişisel servetten).</p>
+    <div class="lux">${HOMES.map(H => { const h = st.homes.find(x => x.id === H.id), price = H.price * st.priceMul;
+      if (h) return `<div class="badge on"><div class="row between"><span class="bi">${H.icon}</span><span class="sub"><b style="color:var(--gold)">${money(h.v)}</b></span></div><b>${esc(H.name)}</b>
+        <div class="sub">Kira ~${money(h.v * H.yield * 30)}/ay${h.debt ? ' · kredi ' + money(h.debt.left) + (h.debt.missed ? ' · <span class="neg">' + h.debt.missed + ' gün ödenmedi</span>' : '') : ''}</div>
+        <div class="row wrap" style="margin-top:6px">${h.debt ? `<button class="btn small" data-a="payHome" data-k="${H.id}" ${st.personalWealth >= h.debt.left ? '' : 'disabled'}>Krediyi kapat</button>` : ''}<button class="btn small" data-a="sellHome" data-k="${H.id}">Sat · ${money(h.v * HOME_SELL - (h.debt ? h.debt.left : 0))}</button></div></div>`;
+      return `<div class="badge"><div class="row between"><span class="bi">${H.icon}</span><span class="sub">${money(price)}</span></div><b>${esc(H.name)}</b>
+        <div class="sub">Kira ~%${(H.yield * 365 * 100).toFixed(1)}/yıl · değer artışı ~%${(H.app * 365 * 100).toFixed(1)}/yıl</div>
+        <div class="row wrap" style="margin-top:6px"><button class="btn small ${st.personalWealth >= price ? 'gold' : ''}" data-a="buyHome" data-k="${H.id}" ${st.personalWealth >= price ? '' : 'disabled'}>👛 Peşin al</button>
+        <button class="btn small" data-a="buyHome" data-k="${H.id}" data-m="1" ${st.personalWealth >= price * MORT_DOWN ? '' : 'disabled'}>🏦 Krediyle · ${money(price * MORT_DOWN)}</button></div></div>`; }).join('')}</div></div>`;
+}
 function renderHoldingMain() {
   const ri = curRank(st), nw = netWorth(st);
   const next = RANKS[ri + 1];
@@ -3360,7 +3472,7 @@ function renderHoldingMain() {
     ${next ? `<div class="kv" style="margin-top:10px"><span>Sonraki rütbe: ${esc(next[1])}</span><span>${money(nw)} / ${money(next[0])}</span></div><div class="bar"><i style="width:${prog}%;background:var(--gold)"></i></div>` : '<p class="sub">Zirvedesin. Global Holding kurarak yeniden yüksel!</p>'}
     ${st.won ? `<div class="lock" style="margin-top:8px">👑 Milyarder oldun, oyun sürüyor. Sıradaki hedefler: ${next ? esc(next[1]) + ' (' + money(next[0]) + ')' : 'zirvede kalmak'} · rakip sıralamasında ${holdPlace(st, nw) === 1 ? '1. kalmak' : '1. olmak (şu an ' + holdPlace(st, nw) + '.)'} · ${ACH.length - achCount(st)} başarım · istediğin an 🌍 Global Holding kurmak.</div>` : ''}
     <div style="margin-top:8px">${unlocks}</div></div>
-  ${renderCrisis()}${renderRivals()}${renderGoals()}${renderBoard()}${renderPolicy()}${renderCSuite()}
+  ${renderCrisis()}${renderRivals()}${renderGoals()}${renderWealth()}${renderBoard()}${renderPolicy()}${renderCSuite()}
   <div class="card"><h3>⭐ İtibar ve Güven</h3>
     <div class="kv" style="margin-top:6px"><span>Holding itibarı</span><span>${Math.round(rep)}/100 · müşteri akışı ×${repMul(st).toFixed(2)}</span></div>
     <div class="bar"><i style="width:${rep}%;background:${repColor}"></i></div>
@@ -3368,6 +3480,7 @@ function renderHoldingMain() {
     <p class="sub" style="margin:6px 0 0">Riskli kararlar, 10 gün eksi bakiye, ${LOAN_MISS_DAYS} gün ödenmeyen kredi taksiti ve çöken itibar kalp götürür. Kalpler biterse ${RESTRUCT_DAYS} günlük kayyum süreci başlar. ${st.hearts < st.maxHearts ? 'Sorunsuz geçen her ' + CALM_DAYS_PER_HEART + ' gün bir kalbi geri getirir (' + st.calm + '/' + CALM_DAYS_PER_HEART + ').' : 'Tüm kalpler yerinde.'} İtibar, kredi faizini de etkiler.</p></div>
   ${renderMega()}${renderAch()}
   <div class="card"><h3>🔗 Holding Sinerji Ağacı</h3><p class="sub" style="margin:4px 0 0">Doğru sektör kombinasyonları kalıcı pasif bonus verir.</p><div class="syn">${syn}</div></div>
+  ${renderHomes()}
   <div class="card"><h3>👑 Başkanlık Koleksiyonu</h3>
     <p class="sub" style="margin:4px 0 0">Statü varlıkları kalıcı ⭐ itibar, unvan ve Global Holding kurarken ek Kurucu Vizyonu kazandırır. Değerlerinin %${LUX_NW * 100}'i net değere sayılır. Koleksiyon itibar tabanı: ${Math.round(repTarget(st))}.<br><b style="color:#c5e1a5">Yalnızca 👛 Kişisel Servet ile alınır</b> (şu an ${money(st.personalWealth)}). Şirket kasası koleksiyona harcanamaz.</p>
     <div class="lux">${LUX.map(L => { const on = st.lux.some(x => x.id === L.id);
@@ -3997,6 +4110,8 @@ function panelClick(e) {
     case 'order': doAction('setOrder', el.dataset.id, el.dataset.k, +el.dataset.v); return;
     case 'policy': doAction('setPolicy', el.dataset.k); return;
     case 'austerity': doAction('austerity'); return;
+    case 'buyHome': doAction('buyHome', el.dataset.k, el.dataset.m === '1'); return;
+    case 'sellHome': case 'payHome': doAction(a, el.dataset.k); return;
     case 'salary': doAction('setSalary', +el.dataset.t); return;
     case 'dividend': case 'inject': doAction(a, +el.dataset.f); return;
     case 'hireC': case 'transferC': case 'buildMega': doAction(a, el.dataset.k); return;
@@ -4183,6 +4298,7 @@ window.G = {
   STOCKS, PROPS, LUX, offlineSummary, applyOffline, checkOffline, simulateOffline, offlineDays, PROFILES, applyProfile, skyAt, spawnPops, portfolioValue, propsValue, rebuildTicker,
   migrate, curRank, loanLimit, visionFor, companyValue, marketShare, upgradeAllPlan, staffPlan, bracketTax, periodTax, profit30, divPool,
   REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick, triggerEvent, directorRegion, marketTick, goalsTick, regionRulesTick, GOAL_KINDS, REG_RULES, SPECS, refPrice, capacity, SELLERS, negoSeller, SECTOR_PROFILE, hashNoise, rampMul, propTick, propNet, propSellMul, marketHeat, STOCK_DAYS, stockAllPlan, DAY_SEC, MGR_TIERS, MODES, secMode, mgrHireFee, tipPlan, tenderBeat, tenderQual, tenderReady, tenderLoad, secLoad, turnCheck, TUT, tutStep, tutTick, creditRoom, supplierLine, turnDebtTotal,
+  homeTick, wealthSheet, personalNet, HOMES, homesValue, personalDebt,
   holdTick, crisisTick, holdCollapse, holdBoard, achTick, ACH, CRISIS_PH, HOLD_DEFS, crisisMul, propPrice, loanRate,
   crisisPolicy, policyPick, CSUITE, MEGA, megaValue, csCost, csWage, openCost, upgradeCost, loseHeart, buyPerk, spawnCard, refreshSynergy, unitCost, rentOf, wagesOf,
   newGame: (seed) => newGame(seed),

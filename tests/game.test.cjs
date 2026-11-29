@@ -375,7 +375,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { G.setSpeed(0); G.days(60); const st = G.st;
       return { pw: st.personalWealth, cs: st.cSuite, pol: st.autoPolicies.crisis, rd: st.restructuringDays, v: st.v, day: st.day, hearts: st.hearts, max: st.maxHearts, rank: st.rankIdx, syn: st.synergy, nan: /NaN|Infinity/.test(JSON.stringify(st)), branches: st.branches.length, loans: Array.isArray(st.loans), pause: st.settings.pauseOnCard }; });
-    assert.equal(r.v, 12); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
+    assert.equal(r.v, 13); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
     assert.equal(r.pw, 0); assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.equal(r.pol, 'manual'); assert.equal(r.rd, 0);
     assert.ok(r.syn.includes('sokak')); assert.ok(!r.nan); assert.ok(r.branches >= 2); assert.ok(r.loans); assert.equal(r.pause, true);
     await page.evaluate(() => localStorage.clear());
@@ -762,7 +762,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); const c = st.cash; G.days(5);
       return { v: st.v, c, pw: st.personalWealth, pol: st.autoPolicies.crisis, cs: st.cSuite, mp: st.megaProjects, rd: st.restructuringDays, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day }; });
-    assert.equal(r.v, 12); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
+    assert.equal(r.v, 13); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
     assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.deepEqual(r.mp, {}); assert.equal(r.rd, 0); assert.ok(!r.nan); assert.equal(r.day, 95);
     await page.click('[data-tab="holding"]');
     assert.ok(await page.isVisible('text=Yönetim Kurulu'));
@@ -972,7 +972,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); G.days(20);
       return { v: st.v, u: st.unlockedTabs, reg: st.branches.map(b => b.reg), ex: st.regions.expand, ten: Array.isArray(st.activeTenders), td: Array.isArray(st.turnaroundDeals), nego: st.nego, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day, tenders: st.activeTenders.length }; });
-    assert.equal(r.v, 12); assert.deepEqual(r.u, { finance: true, holding: true }); assert.ok(r.reg.every(x => x === 'mahalle'));
+    assert.equal(r.v, 13); assert.deepEqual(r.u, { finance: true, holding: true }); assert.ok(r.reg.every(x => x === 'mahalle'));
     assert.equal(r.ex, 'mahalle'); assert.ok(r.ten && r.td); assert.equal(r.nego, null); assert.ok(!r.nan); assert.equal(r.day, 140);
     assert.ok(r.tenders >= 3, 'eski kayıtta da ihaleler açılır');
     await page.click('[data-tab="holding"]');
@@ -1234,7 +1234,7 @@ async function run() {
     assert.equal(r.f1, r.f2, 'yeniden oturmak yeni taban üretmez');
     assert.ok(r.late > r.early, 'aciliyet: ' + r.early + ' → ' + r.late);
     assert.ok(r.pA > r.pI, 'inatçının sabrı daha hızlı biter');
-    assert.deepEqual(r.mig, [12, 'object', true, 'dengeli']);
+    assert.deepEqual(r.mig, [13, 'object', true, 'dengeli']);
   });
 
   await test('v7 finans: kişisel servet kredi limitini büyütmez; devralınan borç limite tabi ve faizli; tedarikçi vadesi kârlı şubeyi stoksuz bırakmaz', async () => {
@@ -1503,7 +1503,45 @@ async function run() {
     assert.deepEqual(r.phases, ['panic', 'rec', 'recov', null]); assert.ok(r.next); assert.equal(r.survived, 1);
     assert.ok(r.ach.includes('first') && r.ach.includes('crisis') && r.ach.includes('absorb'), r.ach.join(',')); assert.ok(r.rep && r.once && r.vis);
     assert.equal(r.ranks, 7); assert.equal(r.board, 4);
-    assert.deepEqual(r.mig, [12, 3, null, 'object']);
+    assert.deepEqual(r.mig, [13, 3, null, 'object']);
+  });
+
+  await test('v15 servet ayrımı: kişisel mülk ve konut kredisi şirket kredisini değiştirmez; servet tablosu tutarlı; haciz yalnızca kişiseli etkiler', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const o = {};
+      const st = G.createState(4); st.cash = 20e6; st.rankIdx = 2; st.nextCard = 1e9; st.nextEvent = 1e9; G.act(st, 'enter', 'bufe');
+      const cr0 = G.creditRoom(st), cv0 = G.companyValue(st), sup0 = G.supplierLine(st);
+      const cc = st.cash; o.noCash = G.act(st, 'buyHome', 'villa', false); // kişisel servet yok: şirket kasası kullanılamaz
+      o.cash0 = st.cash === cc;
+      st.personalWealth = 50e6;
+      o.buy = G.act(st, 'buyHome', 'villa', false); o.mort = G.act(st, 'buyHome', 'rezidans', true);
+      o.twice = G.act(st, 'buyHome', 'villa', false);
+      o.credit = G.creditRoom(st) === cr0 && G.companyValue(st) === cv0 && G.supplierLine(st) === sup0;
+      const w = G.wealthSheet(st);
+      o.sheet = Math.abs(w.total - (w.holdingNet + w.personal)) < 1 && Math.abs(w.personal - (w.pCash + w.pHomes - w.pDebt + w.luxCounted)) < 1 && w.pDebt > 0 && w.pHomes > 0;
+      o.nw = Math.abs(G.netWorth(st) - w.total) < 1;
+      // kira ve taksit kişisel servetten; şirket kasası etkilenmez
+      const pw0 = st.personalWealth, debt0 = G.personalDebt(st), c0 = st.cash; G.homeTick(st);
+      o.paid = G.personalDebt(st) < debt0; o.cashSame = st.cash === c0;
+      // ödenemeyen taksit 30 günde haciz: ev gider, şirket değişmez
+      st.personalWealth = 0; const before = st.homes.length; st.homes.find(h => h.id === 'rezidans').debt.daily = 1e9; // kira taksiti karşılayamaz
+      for (let i = 0; i < 30; i++) G.homeTick(st);
+      o.fore = st.homes.length === before - 1 && !st.homes.some(h => h.id === 'rezidans'); o.cashSame2 = st.cash === c0;
+      // satış kişisel servete
+      const p1 = st.personalWealth; o.sell = G.act(st, 'sellHome', 'villa'); o.sellUp = st.personalWealth > p1 && st.homes.length === 0;
+      // eski kayıt
+      const old = JSON.parse(JSON.stringify(G.createState(3))); delete old.homes; old.v = 12;
+      const m = G.migrate(old); o.mig = [m.v, Array.isArray(m.homes), m.homes.length];
+      return o;
+    });
+    assert.equal(typeof r.noCash, 'string'); assert.ok(r.cash0);
+    assert.equal(r.buy, true); assert.equal(r.mort, true); assert.equal(typeof r.twice, 'string');
+    assert.ok(r.credit, 'kişisel mülk ve borç şirket kredisini, şirket değerini ve tedarikçi vadesini değiştirmemeli');
+    assert.ok(r.sheet && r.nw, 'servet tablosu toplamları tutarlı');
+    assert.ok(r.paid && r.cashSame); assert.ok(r.fore && r.cashSame2, 'haciz yalnızca kişisel mülkü etkiler');
+    assert.equal(r.sell, true); assert.ok(r.sellUp);
+    assert.deepEqual(r.mig, [13, true, 0]);
   });
 
   await test('10x hız: geç oyunda (40+ şube, C-Level, emirler) gün hesabı hızlı', async () => {
