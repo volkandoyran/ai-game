@@ -375,7 +375,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { G.setSpeed(0); G.days(60); const st = G.st;
       return { pw: st.personalWealth, cs: st.cSuite, pol: st.autoPolicies.crisis, rd: st.restructuringDays, v: st.v, day: st.day, hearts: st.hearts, max: st.maxHearts, rank: st.rankIdx, syn: st.synergy, nan: /NaN|Infinity/.test(JSON.stringify(st)), branches: st.branches.length, loans: Array.isArray(st.loans), pause: st.settings.pauseOnCard }; });
-    assert.equal(r.v, 16); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
+    assert.equal(r.v, 17); assert.equal(r.day, 260); assert.equal(r.max, 3); assert.ok(r.rank >= 1);
     assert.equal(r.pw, 0); assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.equal(r.pol, 'manual'); assert.equal(r.rd, 0);
     assert.ok(r.syn.includes('sokak')); assert.ok(!r.nan); assert.ok(r.branches >= 2); assert.ok(r.loans); assert.equal(r.pause, true);
     await page.evaluate(() => localStorage.clear());
@@ -769,7 +769,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); const c = st.cash; G.days(5);
       return { v: st.v, c, pw: st.personalWealth, pol: st.autoPolicies.crisis, cs: st.cSuite, mp: st.megaProjects, rd: st.restructuringDays, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day }; });
-    assert.equal(r.v, 16); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
+    assert.equal(r.v, 17); assert.equal(r.c, 7e6); assert.equal(r.pw, 0); assert.equal(r.pol, 'safe');
     assert.deepEqual(r.cs, { cfo: 0, cmo: 0, coo: 0 }); assert.deepEqual(r.mp, {}); assert.equal(r.rd, 0); assert.ok(!r.nan); assert.equal(r.day, 95);
     await page.click('[data-tab="holding"]');
     assert.ok(await page.isVisible('text=Yönetim Kurulu'));
@@ -979,7 +979,7 @@ async function run() {
     await page.click('#btnContinue');
     const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); G.days(20);
       return { v: st.v, u: st.unlockedTabs, reg: st.branches.map(b => b.reg), ex: st.regions.expand, ten: Array.isArray(st.activeTenders), td: Array.isArray(st.turnaroundDeals), nego: st.nego, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day, tenders: st.activeTenders.length }; });
-    assert.equal(r.v, 16); assert.deepEqual(r.u, { finance: true, holding: true }); assert.ok(r.reg.every(x => x === 'mahalle'));
+    assert.equal(r.v, 17); assert.deepEqual(r.u, { finance: true, holding: true }); assert.ok(r.reg.every(x => x === 'mahalle'));
     assert.equal(r.ex, 'mahalle'); assert.ok(r.ten && r.td); assert.equal(r.nego, null); assert.ok(!r.nan); assert.equal(r.day, 140);
     assert.ok(r.tenders >= 3, 'eski kayıtta da ihaleler açılır');
     await page.click('[data-tab="holding"]');
@@ -1241,7 +1241,7 @@ async function run() {
     assert.equal(r.f1, r.f2, 'yeniden oturmak yeni taban üretmez');
     assert.ok(r.late > r.early, 'aciliyet: ' + r.early + ' → ' + r.late);
     assert.ok(r.pA > r.pI, 'inatçının sabrı daha hızlı biter');
-    assert.deepEqual(r.mig, [16, 'object', true, 'dengeli']);
+    assert.deepEqual(r.mig, [17, 'object', true, 'dengeli']);
   });
 
   await test('v7 finans: kişisel servet kredi limitini büyütmez; devralınan borç limite tabi ve faizli; tedarikçi vadesi kârlı şubeyi stoksuz bırakmaz', async () => {
@@ -1510,7 +1510,7 @@ async function run() {
     assert.deepEqual(r.phases, ['panic', 'rec', 'recov', null]); assert.ok(r.next); assert.equal(r.survived, 1);
     assert.ok(r.ach.includes('first') && r.ach.includes('crisis') && r.ach.includes('absorb'), r.ach.join(',')); assert.ok(r.rep && r.once && r.vis);
     assert.equal(r.ranks, 7); assert.equal(r.board, 4);
-    assert.deepEqual(r.mig, [16, 3, null, 'object']);
+    assert.deepEqual(r.mig, [17, 3, null, 'object']);
   });
 
   await test('v15 servet ayrımı: kişisel mülk ve konut kredisi şirket kredisini değiştirmez; servet tablosu tutarlı; haciz yalnızca kişiseli etkiler', async () => {
@@ -1548,7 +1548,7 @@ async function run() {
     assert.ok(r.sheet && r.nw, 'servet tablosu toplamları tutarlı');
     assert.ok(r.paid && r.cashSame); assert.ok(r.fore && r.cashSame2, 'haciz yalnızca kişisel mülkü etkiler');
     assert.equal(r.sell, true); assert.ok(r.sellUp);
-    assert.deepEqual(r.mig, [16, true, 0]);
+    assert.deepEqual(r.mig, [17, true, 0]);
   });
 
   await test('v16 arayüz: Holding 5 konuya ayrıldı, sektör listesi sade, sektör ayarları 3+ şubede katlanır', async () => {
@@ -1613,7 +1613,7 @@ async function run() {
     const mg = await page.evaluate(() => { const st = G.createState(12); const o = JSON.parse(JSON.stringify(st)); o.v = 13; delete o.xtra;
       o.loans = [{ id: 1, amount: 1e6, left: 1.1e6, daily: 1.1e6 / 100, days: 100, missed: 0, day: 0 }]; const m = G.migrate(o);
       return { v: m.v, r: m.loans[0].r, p: m.loans[0].p, x: m.xtra && m.xtra.sum }; });
-    assert.equal(mg.v, 16); assert.ok(Math.abs(mg.r - 0.1) < 1e-9); assert.ok(Math.abs(mg.p - 1e6) < 1); assert.equal(mg.x, 0);
+    assert.equal(mg.v, 17); assert.ok(Math.abs(mg.r - 0.1) < 1e-9); assert.ok(Math.abs(mg.p - 1e6) < 1); assert.equal(mg.x, 0);
     // O1: rehber düğmesi hata vermez
     await fresh();
     await page.evaluate(() => { G.newGame(3); G.setSpeed(0); });
@@ -1635,7 +1635,7 @@ async function run() {
     assert.ok(await page.isVisible('#chartTip'), 'grafik ipucu görünmeli'); assert.match(await page.textContent('#chartTip'), /Gün \d+/);
     // eski kayıt: hist2 son 120 günden kurulur
     const m = await page.evaluate(() => { const o = JSON.parse(JSON.stringify(G.st)); o.v = 14; delete o.hist2; const r = G.migrate(o); return { v: r.v, n: r.hist2.length }; });
-    assert.equal(m.v, 16); assert.ok(m.n >= 4);
+    assert.equal(m.v, 17); assert.ok(m.n >= 4);
     // kredi düğmesi ikinci dokunuşta çekilir
     await page.click('[data-tab="finance"]'); await page.click('[data-a="fintab"][data-t="bank"]');
     const n0 = await page.evaluate(() => G.st.loans.length);
@@ -1684,7 +1684,60 @@ async function run() {
     for (const k of ['Ekonomi', 'Politika faizi', 'Yıllık enflasyon', 'Dolar/TL', 'Brent petrol', 'Alım gücü']) assert.ok(txt.includes(k), k);
     // eski kayıt: ekonomi varsayılanla gelir
     const m = await page.evaluate(() => { const o = JSON.parse(JSON.stringify(G.st)); o.v = 15; delete o.econ; delete o.taxDebt; const x = G.migrate(o); return { v: x.v, e: typeof x.econ.inf, td: x.taxDebt }; });
-    assert.deepEqual(m, { v: 16, e: 'number', td: 0 });
+    assert.deepEqual(m, { v: 17, e: 'number', td: 0 });
+  });
+
+  await test('v20: yeni sektörler, tedarik zinciri ve sektör özellikleri', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const ids = ['tekstil', 'gidauretim', 'saglik', 'turizm', 'insaat', 'medya', 'telekom'];
+      const all = ids.every(id => G.SEC[id] && G.SECTOR_RANK[id] >= 1);
+      // rütbe kilidi
+      const lk = G.createState(30); lk.cash = 4e6; const msg = G.act(lk, 'enter', 'saglik'); const locked = !lk.sectors.saglik.entered && /rütbesinde/.test(msg);
+      // tedarik: kendi gıda üretimin marketin birim maliyetini düşürür
+      const st = G.createState(31); st.cash = 5e9; st.rankIdx = 4; st.nextCard = 1e9;
+      G.act(st, 'enter', 'market'); G.act(st, 'open', 'market'); for (let i = 0; i < 3; i++) G.simDay(st);
+      const u0 = G.unitCost(st, 'market'), base0 = G.unitCostBase(st, 'market');
+      G.act(st, 'enter', 'gidauretim'); for (let i = 0; i < 3; i++) G.simDay(st);
+      const disc = G.supplyDisc(st, 'market'), u1 = G.unitCost(st, 'market'), base1 = G.unitCostBase(st, 'market');
+      const fl = st.supply.flows.find(f => f.sup === 'gidauretim');
+      // kapasite sınırı: alıcının ihtiyacı çok büyükse kapsam %100'ün altına düşer
+      for (const b of st.branches) if (b.sec === 'market') b.last.sold = 1e9;
+      G.supplyTick(st); const capped = st.supply.flows.find(f => f.sup === 'gidauretim').cov;
+      // inşaat: şube açma maliyeti düşer; medya: reklam ucuzlar
+      const c = G.createState(32); c.cash = 5e9; c.rankIdx = 4; G.act(c, 'enter', 'bufe');
+      const oc0 = G.openCost(c, 'bufe'), cc0 = G.campaignCost(c, 'bufe');
+      G.act(c, 'enter', 'insaat'); for (let i = 0; i < 3; i++) G.act(c, 'open', 'insaat');
+      const oc1 = G.openCost(c, 'bufe');
+      G.act(c, 'enter', 'medya'); const cc1 = G.campaignCost(c, 'bufe'), ccm = G.campaignCost(c, 'medya');
+      // turizm mevsimsel, sağlık genel talep şokuna dayanıklı
+      const z = G.createState(33); z.day = 180; const hi = G.secDemandMul(z, 'turizm'); z.day = 0; const lo = G.secDemandMul(z, 'turizm');
+      z.mods.push({ demand: 0.5, days: 5 }); const ds = G.secModDemand(z, 'saglik'), dm = G.secModDemand(z, 'market');
+      return { all, n: G.SECTORS.length, locked, u0, base0, disc, u1, base1, cov: fl && fl.cov, internal: fl && fl.internal, capped, oc0, oc1, cc0, cc1, ccm, medC: G.SEC.medya.C, hi, lo, ds, dm, cap: G.capexMul(c) };
+    });
+    assert.ok(r.all && r.n === 16, 'yedi yeni sektör tanımlı ve rütbe kilitli');
+    assert.ok(r.locked, 'sağlık başlangıç rütbesinde açılamaz');
+    assert.ok(Math.abs(r.u0 - r.base0) < 1e-9, 'tedarikçi yokken indirim yok');
+    assert.ok(r.disc > 0 && r.disc <= 0.4 * 0.25 + 1e-9, 'gıda üretimi market maliyetini düşürür: ' + r.disc);
+    assert.ok(r.u1 < r.base1, 'birim maliyet indirimli');
+    assert.ok(r.cov > 0 && r.cov <= 1 && r.internal > 0, 'iç satış akışı kaydedilir');
+    assert.ok(r.capped < 0.01, 'tedarikçi kapasitesi kapsamı sınırlar: ' + r.capped);
+    assert.ok(r.oc1 < r.oc0 && Math.abs(r.oc1 / r.oc0 - r.cap) < 1e-9 && r.cap < 1, 'inşaat şube açmayı ucuzlatır');
+    assert.ok(Math.abs(r.cc1 / r.cc0 - 0.6) < 1e-9, 'medya diğer sektörlerde reklamı %40 ucuzlatır');
+    assert.ok(Math.abs(r.ccm - r.medC * 0.1) < 1e-6, 'medyanın kendi reklamı indirimsiz');
+    assert.ok(r.hi > r.lo * 1.8, 'turizm yazın kışa göre çok daha yoğun');
+    assert.ok(Math.abs(r.dm - 0.5) < 1e-9 && Math.abs(r.ds - 0.825) < 1e-9, 'sağlık genel talep şokunun yalnızca %35ini hisseder');
+    // arayüz: sektör kartında tedarik bağı, Panel'de zincir kartı
+    await page.evaluate(() => { G.newGame(34); G.setSpeed(0); const s = G.st; s.cash = 5e9; s.rankIdx = 4; s.unlockedTabs.holding = true; G.act(s, 'enter', 'market'); G.act(s, 'enter', 'gidauretim'); G.days(3); });
+    await page.evaluate(() => document.querySelector('[data-tab="report"]').click());
+    const txt = await page.textContent('#panel');
+    assert.ok(txt.includes('Tedarik zinciri') && txt.includes('Kapsam') && txt.includes('Tasarruf'), 'Panel tedarik kartı');
+    await page.evaluate(() => document.querySelector('[data-tab="sectors"]').click());
+    const sx = await page.textContent('#panel');
+    assert.ok(sx.includes('Girdi:') && sx.includes('Tedarik eder:'), 'sektör kartında tedarik bağları');
+    // eski kayıt: yeni sektörler kapalı gelir, akış ilk günde hesaplanır
+    const m = await page.evaluate(() => { const o = JSON.parse(JSON.stringify(G.st)); o.v = 16; delete o.supply; for (const k of ['tekstil', 'telekom']) delete o.sectors[k]; const x = G.migrate(o); G.simDay(x); return { v: x.v, t: x.sectors.tekstil.entered, f: Array.isArray(x.supply.flows) }; });
+    assert.deepEqual(m, { v: 17, t: false, f: true });
   });
 
   await test('10x hız: geç oyunda (40+ şube, C-Level, emirler) gün hesabı hızlı', async () => {
