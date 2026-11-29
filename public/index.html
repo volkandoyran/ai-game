@@ -121,6 +121,7 @@
   .modal h1{margin:0 0 4px;font-size:34px;color:var(--gold);letter-spacing:1px}
   .modal p{color:var(--dim);margin:8px 0}
   .modal .btn{width:100%;padding:13px;font-size:16px;margin-top:8px}
+  #saveWarn{position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:45;width:min(92vw,460px);background:#3a1d24;border:1px solid var(--red);border-radius:12px;padding:10px 12px;font-size:13px;display:flex;gap:10px;align-items:center;justify-content:space-between;box-shadow:0 6px 18px rgba(0,0,0,.5)}
   .hidden{display:none!important}
   canvas.chart{width:100%;height:140px;display:block}
   table{width:100%;border-collapse:collapse;font-size:13px}
@@ -365,6 +366,8 @@
   <div id="panel"></div>
 </div>
 <div id="toasts"></div>
+<div id="saveWarn" class="hidden" role="alert"></div>
+<input type="file" id="importFile" accept="application/json,.json" hidden>
 <div id="chartTip" class="hidden" role="tooltip"></div>
 
 <div class="overlay" id="title" role="dialog" aria-modal="true" aria-label="Holding Başkanı">
@@ -379,6 +382,7 @@
     <div class="profiles" id="profiles" role="radiogroup" aria-label="Başlangıç profili"></div>
     <button class="btn gold" id="btnNew">Yeni Oyun</button>
     <button class="btn" id="btnContinue">Kayıttan Devam Et</button>
+    <button class="btn" id="btnImport">📂 Yedekten yükle (.json)</button>
     <p class="sub" id="bestLine"></p>
     <p class="sub" id="visionLine"></p>
   </div>
@@ -998,6 +1002,9 @@ function defPolicies() { return { crisis: 'manual', orders: {} }; }
 
 // Eski (v1/v2/v3) kayıtları güvenle güncel sürüme taşır: eksik alanlar varsayılanla doldurulur, mevcut ilerleme korunur.
 function migrate(s) {
+  // QA: bozuk kayıtta metin/NaN olan çekirdek sayılar tüm hesaplara NaN yaymasın
+  for (const [k, d] of [['cash', 0], ['day', 0], ['hearts', 3], ['peak', 0], ['rep', 50], ['personalWealth', 0]]) if (k in s && (typeof s[k] !== 'number' || !isFinite(s[k]))) s[k] = d;
+  if (s.day < 0) s.day = 0;
   if (!s.sectors || typeof s.sectors !== 'object') s.sectors = {};
   for (const sec of SECTORS) { s.sectors[sec.id] = Object.assign({ entered: false, director: false, campaign: 0, spec: null, mgr: 1, mode: null }, s.sectors[sec.id]); if (!MGR_TIERS[s.sectors[sec.id].mgr]) s.sectors[sec.id].mgr = 1; if (!MODE[s.sectors[sec.id].mode]) s.sectors[sec.id].mode = null; if (!SPECS[s.sectors[sec.id].spec]) s.sectors[sec.id].spec = null; }
   // bozuk ya da eksik şube kayıtları: geçersiz sektör atılır, eksik alanlar güvenli varsayılanla dolar
@@ -2993,21 +3000,71 @@ function confetti() {
   }
 }
 
+// QA: kayıt durumu. Yazma hatası artık sessizce yutulmaz; başka sekme kaydı devraldıysa bu sekme üstüne yazmaz.
+const saveState = { ok: true, at: 0, day: 0, err: '', otherTab: false };
+const TAB_ID = Math.random().toString(36).slice(2);
+function saveWarn(html) { const w = $('saveWarn'); if (!html) { w.classList.add('hidden'); w.innerHTML = ''; return; } w.innerHTML = html; w.classList.remove('hidden'); }
 function save() {
-  if (!st) return;
+  if (!st) return false;
+  if (saveState.otherTab) return false;
   if (!offlineOpen) st.lastSeen = Date.now(); // çevrimdışı kazanç için son aktif zaman
-  try { localStorage.setItem('holding-save-v1', JSON.stringify(st)); } catch (e) { /* depolama yok */ }
+  try {
+    localStorage.setItem('holding-save-v1', JSON.stringify(st));
+    if (!saveState.ok) { toast('💾 Kayıt yeniden çalışıyor.', 'good'); saveWarn(''); }
+    saveState.ok = true; saveState.at = Date.now(); saveState.day = st.day; saveState.err = '';
+  } catch (e) {
+    if (saveState.ok) saveWarn('<span>⚠️ <b>Oyun kaydedilemedi</b> (' + esc(e && e.name || 'depolama hatası') + '). Tarayıcı depolaması dolu ya da kapalı olabilir. İlerlemeni kaybetmemek için yedeği indir.</span><button class="btn small" data-sw="export">⬇ Yedek</button>');
+    saveState.ok = false; saveState.err = String(e && e.name || e);
+  }
   if (st.peak > best) { best = st.peak; try { localStorage.setItem('holding-best', String(best)); } catch (e) { /* yok */ } }
+  return saveState.ok;
 }
+function claimTab() { try { localStorage.setItem('holding-tab', TAB_ID + ':' + Date.now()); } catch (e) { /* yok */ } }
+// Aynı oyun ikinci bir sekmede açılıp oynanırsa, eski sekme durur ve kaydı ezmez (son açılan sekme kazanır).
+window.addEventListener('storage', (e) => {
+  if (!st || saveState.otherTab || (e.key !== 'holding-tab' && e.key !== 'holding-save-v1')) return;
+  if (e.key === 'holding-tab' && e.newValue && e.newValue.startsWith(TAB_ID)) return;
+  saveState.otherTab = true; speed = 0; renderTop();
+  saveWarn('<span>⚠️ <b>Oyun başka bir sekmede açıldı.</b> Kayıtlar birbirini ezmesin diye bu sekme durdu ve kaydetmiyor.</span><button class="btn small" data-sw="reload">Burada devam et</button>');
+});
+function exportSave() {
+  if (!st) return;
+  const blob = new Blob([JSON.stringify(st)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'holding-baskani-gun-' + st.day + '.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast('⬇ Yedek indirildi.', 'good');
+}
+// Kayıt metnini doğrular ve güncel sürüme taşır; geçersizse null (loadSave ve içe aktarma aynı kuralı kullanır)
+function parseSave(raw) {
+  try {
+    const s = JSON.parse(raw);
+    if (!s || !(s.v >= 1 && s.v <= SAVE_VERSION) || !Array.isArray(s.branches) || !s.sectors) return null;
+    return migrate(s);
+  } catch (e) { return null; }
+}
+$('saveWarn').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-sw]'); if (!b) return;
+  if (b.dataset.sw === 'export') exportSave();
+  else if (b.dataset.sw === 'reload') location.reload();
+});
+$('importFile').addEventListener('change', async (e) => {
+  const f = e.target.files && e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  const s = parseSave(await f.text());
+  if (!s) { toast('Yedek dosyası okunamadı ya da geçersiz.', 'bad'); return; }
+  saveState.otherTab = false; saveWarn('');
+  startGame(s);
+  const ok = save();
+  toast(ok ? '📂 Yedek yüklendi ve kaydedildi (gün ' + s.day + ').' : '📂 Yedek yüklendi ama kaydedilemedi.', ok ? 'good' : 'bad');
+});
 // Kayıt anahtarı v1 ile aynı kalır; eski (v1/v2) kayıtlar migrate() ile güvenle güncel sürüme taşınır.
 function loadSave() {
   if (params.has('fresh')) return null;
   try {
     const raw = localStorage.getItem('holding-save-v1');
-    if (!raw) return null;
-    const s = JSON.parse(raw);
-    if (!s || !(s.v >= 1 && s.v <= SAVE_VERSION) || !Array.isArray(s.branches) || !s.sectors) return null;
-    return migrate(s);
+    return raw ? parseSave(raw) : null;
   } catch (e) { return null; }
 }
 
@@ -3021,6 +3078,7 @@ function startGame(state) {
   disp.cash = st.cash; disp.nw = netWorth(st); disp.init = true;
   cityFresh = true; bornAt.clear(); walkers = []; trucks = []; floats = [];
   $('offlineModal').classList.add('hidden'); offlineOpen = false;
+  saveState.otherTab = false; saveWarn(saveState.ok ? '' : $('saveWarn').innerHTML); claimTab();
   dirty = true; renderAll(true);
   rebuildTicker();
   checkOffline();
@@ -4013,7 +4071,10 @@ function renderSettings() {
     <div class="row between" style="padding:6px 0"><span>🧑‍💼 Sektör direktörleri <span class="sub">Sektör sayfasından açılır/kapanır</span></span></div></div>
   <div class="card"><h3>Oyun</h3><div class="row wrap">
     <button class="btn" data-a="save">💾 Kaydet</button>
+    <button class="btn" data-a="exportSave">⬇ Yedeği indir</button>
+    <button class="btn" data-a="importSave">📂 Yedekten yükle</button>
     <button class="btn red" data-a="reset">Yeni oyun başlat</button></div>
+    <p class="sub" id="saveStatus">${saveState.otherTab ? '<span class="neg">⚠️ Oyun başka sekmede açık; bu sekme kaydetmiyor.</span>' : saveState.ok ? (saveState.at ? '✅ Son kayıt: gün ' + saveState.day + ', ' + new Date(saveState.at).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : 'Henüz kaydedilmedi.') : '<span class="neg">⚠️ Son kayıt denemesi başarısız (' + esc(saveState.err) + '). Yedeği indir.</span>'}</p>
     <p class="sub">Oyun her gün otomatik kaydedilir. En yüksek net değer: ${money(Math.max(best, st.peak))}. Kurucu Vizyonu ve perkler yeni oyunda da korunur.</p></div>
   <div class="card"><h3>Nasıl oynanır?</h3><p class="sub" style="margin:0">Sektöre girince ilk şuben açılır. Satış için satış ekibi gerekir; talep kapasiteyi aşarsa kuyruk oluşur ve itibar düşer. Stok biterse müşteri kaçar. Fiyatı artırınca kâr marjı büyür ama talep düşer. Para kazandıkça yeni şubeler aç, şubeleri yükselt, yeni sektörlere gir; doğru sektör kombinasyonları sinerji bonusu verir. Net değerin arttıkça rütben yükselir ve banka, satın alma gibi yeni araçlar açılır. Karar kartlarında riskli seçenekler büyük kazandırabilir ama güveni (❤) ve itibarı yakabilir. Güvenin üçü de giderse iflas edersin. 1 milyar ₺'de Global Holding kurup Kurucu Vizyonu kazan, kalıcı perklerle yeniden başla.</p></div>`;
 }
@@ -4489,7 +4550,9 @@ function panelClick(e) {
       if (el.dataset.confirm !== '1') { el.dataset.confirm = '1'; el.textContent = 'Emin misin? Tekrar dokun'; holdUntil = performance.now() + 3000; return; }
       doAction('sell', id); return;
     }
-    case 'save': save(); toast('Kaydedildi.', 'good'); return;
+    case 'save': if (save()) toast('Kaydedildi.', 'good'); else toast(saveState.otherTab ? 'Oyun başka sekmede açık; bu sekme kaydetmiyor.' : 'Kaydedilemedi: tarayıcı depolaması dolu ya da kapalı. Yedeği indir.', 'bad'); return;
+    case 'exportSave': exportSave(); return;
+    case 'importSave': $('importFile').click(); return;
     case 'reset': {
       if (el.dataset.confirm !== '1') { el.dataset.confirm = '1'; el.textContent = 'Emin misin? Kayıt silinecek'; holdUntil = performance.now() + 3000; return; }
       try { localStorage.removeItem('holding-save-v1'); } catch (err) { /* yok */ }
@@ -4562,6 +4625,7 @@ function renderTitle() {
 }
 $('profiles').addEventListener('click', (e) => { const b = e.target.closest('[data-prof]'); if (!b) return; startProfile = b.dataset.prof; audio(); SFX.click(); renderTitle(); });
 $('btnContinue').addEventListener('click', () => { const s = loadSave(); if (s) { audio(); SFX.good(); startGame(s); } });
+$('btnImport').addEventListener('click', () => $('importFile').click());
 $('btnEndA').addEventListener('click', () => { st.wonAck = true; $('endScreen').classList.add('hidden'); speed = 1; renderAll(true); save(); });
 $('btnEndB').addEventListener('click', () => { try { localStorage.removeItem('holding-save-v1'); } catch (e) { /* yok */ } newGame(); });
 $('btnPrestige').addEventListener('click', () => { audio(); SFX.click(); openPrestige(); });
