@@ -967,6 +967,77 @@ async function run() {
     await page.evaluate(() => localStorage.clear());
   });
 
+  await test('inceleme: bozuk kayıt (geçersiz sektör, eksik alanlar) çökmeden yüklenir', async () => {
+    await page.goto(FILE + '?mute&nocards&seed=21');
+    await page.waitForFunction(() => window.G);
+    await page.evaluate(() => {
+      localStorage.clear();
+      const st = G.createState(21); st.cash = 2e6; G.act(st, 'enter', 'bufe'); G.act(st, 'open', 'bufe');
+      delete st.branches[0].last; st.branches[1].price = null; st.branches[1].lvl = 99;
+      st.branches.push({ id: 77, sec: 'uzay' }, null);
+      delete st.sectors.kafe.campaign; delete st.sectors.market;
+      localStorage.setItem('holding-save-v1', JSON.stringify(st));
+    });
+    await page.reload();
+    await page.click('#btnContinue');
+    const r = await page.evaluate(() => { const st = G.st; G.setSpeed(0); G.days(5);
+      return { n: st.branches.length, lvl: st.branches[1].lvl, price: st.branches[1].price, camp: st.sectors.kafe.campaign, mk: !!st.sectors.market, nan: /NaN|Infinity/.test(JSON.stringify(st)), day: st.day }; });
+    assert.equal(r.n, 2, 'geçersiz şubeler atılır'); assert.equal(r.lvl, 5); assert.ok(r.price > 0);
+    assert.equal(r.camp, 0); assert.ok(r.mk); assert.ok(!r.nan); assert.ok(r.day >= 5);
+    await page.evaluate(() => localStorage.clear());
+  });
+
+  await test('inceleme: direktörün şubeleri otomasyonla açılır, bölge dolunca aynı/alt kademedeki açık bölgeye taşar', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const st = G.createState(22); st.cash = 1e9; st.nextCard = 1e9;
+      G.act(st, 'enter', 'bufe'); for (let i = 0; i < 7; i++) G.act(st, 'open', 'bufe');
+      const full = G.act(st, 'open', 'bufe');
+      st.regions.leaders.mahalle = 1;
+      const before = G.directorRegion(st, 'bufe'); // İlçe açık ama üst kademe: direktör kendiliğinden çıkmaz
+      G.act(st, 'setRegion', 'ilce'); G.act(st, 'enter', 'kafe'); for (let i = 0; i < 7; i++) G.act(st, 'open', 'kafe');
+      const after = G.directorRegion(st, 'kafe'); // İlçe dolu, Mahalle'de kafe yok → Mahalle'ye taşar
+      st.sectors.bufe.director = false;
+      st.sectors.kafe.director = true; const n0 = st.branches.length;
+      G.simDay(st);
+      const nb = st.branches.slice(n0);
+      return { full, before, after, opened: nb.length, reg: nb.map(b => b.reg), auto: nb.every(b => b.autoStock && b.autoPrice && b.autoStaff), manualOld: !st.branches[0].autoStock };
+    });
+    assert.equal(typeof r.full, 'string', 'Mahalle 8 şubede dolu'); assert.equal(r.before, null); assert.equal(r.after, 'mahalle');
+    assert.ok(r.opened >= 1); assert.ok(r.reg.every(x => x === 'mahalle')); assert.ok(r.auto, 'direktör şubesi stokçu ve müdürle açılır'); assert.ok(r.manualOld, 'oyuncunun elle yönettiği şubelere dokunulmaz');
+  });
+
+  await test('inceleme: müdür Pazar Lideri cirosunu hesaba katar; enflasyon maaş ve fiyatı aynı oranda artırır', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const st = G.createState(23); st.cash = 1e7; G.act(st, 'enter', 'bufe');
+      const b = st.branches[0]; b.autoPrice = b.autoStaff = true;
+      const p0 = G.managerPlan(st, b); st.regions.leaders.mahalle = 1; const p1 = G.managerPlan(st, b);
+      const w0 = st.wageMul, q0 = st.priceMul;
+      G.triggerEvent(st, G.EVENTS.find(e => e.inflation));
+      return { v0: p0.v, v1: p1.v, wr: st.wageMul / w0, pr: st.priceMul / q0 };
+    });
+    assert.ok(r.v1 > r.v0 * 1.05, 'lider bonusu planlanan kâra girer: ' + r.v0 + ' → ' + r.v1);
+    assert.ok(Math.abs(r.wr - r.pr) < 1e-9, 'maaş ' + r.wr + ' fiyat ' + r.pr);
+  });
+
+  await test('inceleme: pazarlıkta −%10 garanti değil, nakit kontrolü var; çevrimdışı kazanç ortalama kârla; borsa beklenen getirisi drift kadar', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      let low = 0, min = 1;
+      for (let i = 0; i < 200; i++) { const st = G.createState(300 + i); st.cash = 1e8; G.act(st, 'negoStart', 'prop', 'dukkan'); const f = st.nego.floor; if (f < 0.1) low++; if (f < min) min = f; }
+      const poor = G.createState(5); poor.cash = 1000; const noCash = G.act(poor, 'negoStart', 'prop', 'dukkan');
+      const o = G.createState(6); o.cash = 1e6; G.act(o, 'enter', 'bufe'); const b = o.branches[0]; b.autoPrice = true; b.last.profit = 0; b.avgProfit = 2000;
+      const off = G.offlineSummary(o, 3600e3);
+      let sum = 0; const N = 150, D = 300;
+      for (let i = 0; i < N; i++) { const s = G.createState(500 + i); s.mods = []; for (let d = 0; d < D; d++) { s.day++; G.marketTick(s); } sum += s.mkt.p.GLBX / 900; }
+      return { low, min, noCash, offProfit: off.profit, mean: sum / N, exp: Math.exp(0.0011 * D) };
+    });
+    assert.ok(r.low > 20 && r.min >= 0.05, 'taban %5-%25: ' + r.low + ' / ' + r.min); assert.equal(typeof r.noCash, 'string');
+    assert.ok(r.offProfit > 0, 'son gün kârı 0 olsa da ortalama kârla kazanılır');
+    assert.ok(Math.abs(r.mean / r.exp - 1) < 0.2, 'ortalama ' + r.mean + ' beklenen ' + r.exp);
+  });
+
   await test('10x hız: geç oyunda (40+ şube, C-Level, emirler) gün hesabı hızlı', async () => {
     await fresh();
     const r = await page.evaluate(() => {
