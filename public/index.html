@@ -4122,7 +4122,7 @@ function renderSectorDetail(sid) {
   const rivals = st.rivals.filter(r => r.sec === sid).length;
   const R = REG[st.regions.expand], inReg = secRegCount(st, sid), full = inReg >= MAX_BRANCHES;
   // v16: yönetim ayarları (direktör, yönetim seviyesi, müdür, strateji) 3+ şubede katlanır; şube listesi öne çıkar
-  const cfgOpen = mine.length < 3 || secCfgOpen.has(sid), M0 = MODE[secMode(st, sid)], T0 = mgrTier(st, sid);
+  const cfgOpen = mine.length < 3 || secCfgOpen.has(sid), M0 = MODE[secMode(st, sid)] || { icon: '🔧', name: 'Karma (şubeye göre)' }, T0 = mgrTier(st, sid);
   const cfgHead = mine.length < 3 ? '' : `<button class="btn small cfgHead" data-a="seccfg" data-sec="${sid}" aria-expanded="${cfgOpen}" style="width:100%;margin-top:10px;text-align:left">⚙️ Yönetim ve strateji <span class="sub">· ${M0.icon} ${esc(M0.name)} · ${T0.icon} ${esc(T0.name)}${sc.director ? ' · 🧑‍💼 direktör' : ''}${sc.spec ? ' · ' + SPECS[sc.spec].icon + ' ' + esc(SPECS[sc.spec].name) : ''}</span><span style="float:right">${cfgOpen ? '▴' : '▾'}</span></button>`;
   const opts = REGIONS.filter(x => regionOpen(st, x.id) === true).map(x => `<option value="${x.id}" ${x.id === st.regions.expand ? 'selected' : ''}>${x.icon} ${esc(x.name)} (${secRegCount(st, sid, x.id)}/${MAX_BRANCHES})</option>`).join('');
   let h = `<button class="btn small" data-a="back" style="margin-bottom:10px">‹ Tüm sektörler</button>
