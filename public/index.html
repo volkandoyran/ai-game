@@ -1680,6 +1680,8 @@ function newBranch(st, sec, cost, reg) {
     last: { demand: 0, sold: 0, rev: 0, profit: 0, stockout: false, restocked: 0 }, born: st.day,
   };
   const sp = specOf(st, sec); if (sp) b.capMul = sp.cap;
+  // Yeni şube, sektördeki en son açılan şubede açık olan otomasyonları devralır; Ayarlar'daki varsayılanlar da geçerli kalır.
+  const sib = st.branches.filter(x => x.sec === sec).pop(); if (sib) for (const k of ['autoStock', 'autoPrice', 'autoStaff']) b[k] = !!(b[k] || sib[k]);
   const M = MODE[st.sectors[sec] && st.sectors[sec].mode]; if (M) [b.autoStock, b.autoPrice, b.autoStaff] = M.set; // v10: sektör seviyesine uyar
   st.branches.push(b);
   st.cash -= cost;
@@ -2793,6 +2795,9 @@ function creditRoom(st) {
   return Math.max(0, lim * crisisMul(st, 'credit') - loanDebt(st) - Math.max(0, -st.cash)); // v14: krizde banka limiti daraltır
 }
 function loanLimit(st) { return bankOpen(st) ? creditRoom(st) : 0; }
+// Esnaf kredisi: Banka açılmadan önce, aktif kredin yokken tek seferde küçük bir başlangıç kredisi (90 gün, sabit faiz).
+const STARTER_LOAN = 50e3, STARTER_TERM = 1;
+const starterLoan = (st) => (bankOpen(st) || st.loans.length ? 0 : Math.min(STARTER_LOAN, Math.floor(creditRoom(st) / 1000) * 1000));
 // v7: tedarikçi vadesi. Otomatik stok, kasa geçici olarak eksiye düşse de kârlı şubeleri günde en çok 3 günlük satışla besleyebilir;
 // toplam eksi bakiye şirket varlıklarının %60'ını (kredi borcu düşülmüş) aşamaz: kredi limitini delmenin yolu değildir.
 // Eksi bakiyenin güven (❤) cezası aynen sürer; vade yalnızca kârlı şubelerin stoksuz kalıp batma sarmalını keser.
@@ -2938,12 +2943,17 @@ const ACTIONS = {
   },
   decide(st, idx) { return resolveCard(st, idx, ''); },
   loan(st, amount, term, variable) {
-    if (!bankOpen(st)) return 'Banka & Kredi ' + RANKS[BANK_RANK][1] + ' rütbesinde açılır.';
+    const starter = !bankOpen(st);
+    if (starter) {
+      if (st.loans.length) return 'Esnaf kredisini kapatmadan yenisini çekemezsin. Banka & Kredi ' + RANKS[BANK_RANK][1] + ' rütbesinde açılır.';
+      if (Math.floor(amount) > starterLoan(st)) return 'Esnaf kredisi en fazla ' + money(STARTER_LOAN) + '. Daha büyük krediler ' + RANKS[BANK_RANK][1] + ' rütbesinde açılır.';
+      term = STARTER_TERM; variable = false;
+    }
     const t = LOAN_TERMS[term]; if (!t) return 'Geçersiz vade.';
     if (st.loans.length >= 3) return 'Aynı anda en fazla 3 kredi kullanabilirsin.';
     amount = Math.floor(amount);
     if (!(amount >= 10e3)) return 'Kredi tutarı çok düşük.';
-    if (amount > loanLimit(st) + 1) return 'Kredi limitini aşıyor.';
+    if (!starter && amount > loanLimit(st) + 1) return 'Kredi limitini aşıyor.';
     const rate = loanRate(st, term) * (variable ? LOAN_VAR_DISC : 1), total = amount * (1 + rate);
     st.loans.push({ id: st.loanSeq++, amount, left: total, daily: total / t.days, days: t.days, missed: 0, day: st.day, p: amount, r: rate,
       v: !!variable, r0: variable ? rate / (rateIdx(st) * crisisMul(st, 'rate')) : undefined });
@@ -4669,7 +4679,16 @@ function renderTurnarounds() {
 function renderBank() {
   const ri = curRank(st);
   let bank;
-  if (!bankOpen(st)) bank = `<div class="lock">🔒 Banka & Kredi ${RANK_INFO[BANK_RANK].icon} ${RANKS[BANK_RANK][1]} rütbesinde açılır (${money(RANKS[BANK_RANK][0])} net değer).</div>`;
+  if (!bankOpen(st)) {
+    const sl = starterLoan(st), sr = loanRate(st, STARTER_TERM), sd = LOAN_TERMS[STARTER_TERM].days, nw = netWorth(st), goal = RANKS[BANK_RANK][0];
+    bank = `<div class="lock">🔒 Büyük krediler ${RANK_INFO[BANK_RANK].icon} ${RANKS[BANK_RANK][1]} rütbesinde açılır (${money(goal)} net değer, şu an ${money(nw)}, %${Math.min(99, Math.floor(nw / goal * 100))}).</div>
+      <div class="kv" style="margin-top:8px"><span>🤝 Esnaf kredisi</span><span>${money(STARTER_LOAN)} · ${sd} gün · %${(sr * 100).toFixed(1)} faiz</span></div>
+      <div class="sub">Banka açılana kadar kullanabileceğin küçük başlangıç kredisi: sabit faiz, aynı anda tek kredi. Stok, yeni şube ya da zor bir ay için.</div>
+      <div class="row wrap"><button class="btn small ${sl >= 10e3 ? 'gold' : ''}" data-a="starterLoan" data-amt="${sl}" ${sl < 10e3 ? 'disabled' : ''}>${money(sl >= 10e3 ? sl : STARTER_LOAN)} çek</button></div>
+      ${st.loans.length ? '<div class="sub">Aktif kredin var. Kapatınca yeni esnaf kredisi çekebilirsin.</div>' : ''}`;
+    const rows0 = st.loans.map(l => `<tr><td>${money(l.amount)}</td><td>${money(l.left)}<div class="sub">anapara ${money(loanPrin(l))}</div></td><td>${money(l.daily)}</td><td>${Math.ceil(l.left / l.daily)} gün${l.missed ? ' <span class="warn">⚠️' + l.missed + '</span>' : ''}</td><td><button class="btn small" data-a="repay" data-id="${l.id}" ${st.cash < loanPayoff(l) ? 'disabled' : ''}>Kapat<br><span class="sub">${money(loanPayoff(l))}</span></button></td></tr>`).join('');
+    if (rows0) bank += `<table><tr><th>Çekilen</th><th>Kalan</th><th>Taksit</th><th>Süre</th><th></th></tr>${rows0}</table>`;
+  }
   else {
     const lim = loanLimit(st);
     const terms = LOAN_TERMS.map((t, i) => `<button class="${i === loanTerm ? 'on' : ''}" data-a="term" data-t="${i}">${t.days} gün<br><span class="sub">%${(loanRate(st, i) * 100).toFixed(1)} faiz</span></button>`).join('');
@@ -5310,6 +5329,7 @@ function panelClick(e) {
       doAction('fireC', el.dataset.k); return;
     }
     case 'loan': doAction('loan', +el.dataset.amt, loanTerm, loanVar); return;
+    case 'starterLoan': doAction('loan', +el.dataset.amt, STARTER_TERM, false); return;
     case 'loanVar': loanVar = el.dataset.k === '1'; SFX.click(); renderAll(true); return;
     case 'repay': case 'buyRival': doAction(a, id); return;
     case 'perk': { const r = buyPerk(meta, el.dataset.k); if (r === true) { saveMeta(); SFX.coin(); } else { SFX.error(); toast(r, 'bad'); } renderAll(true); return; }
@@ -5504,7 +5524,7 @@ window.G = {
   get meta() { return meta; },
   SECTORS, SEC, EVENTS, CARDS, SYNERGIES, PERKS, RANKS, createState, simDay, act, netWorth, demandAt, managerPlan, botRun, money,
   STOCKS, PROPS, LUX, offlineSummary, applyOffline, checkOffline, simulateOffline, offlineDays, PROFILES, applyProfile, skyAt, spawnPops, portfolioValue, propsValue, rebuildTicker,
-  migrate, curRank, loanLimit, visionFor, companyValue, marketShare, upgradeAllPlan, staffPlan, bracketTax, periodTax, profit30, divPool,
+  migrate, curRank, loanLimit, starterLoan, STARTER_LOAN, visionFor, companyValue, marketShare, upgradeAllPlan, staffPlan, bracketTax, periodTax, profit30, divPool,
   REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick, triggerEvent, directorRegion, marketTick, goalsTick, regionRulesTick, GOAL_KINDS, REG_RULES, SPECS, refPrice, capacity, SELLERS, negoSeller, SECTOR_PROFILE, hashNoise, rampMul, propTick, propNet, propSellMul, marketHeat, STOCK_DAYS, stockAllPlan, DAY_SEC, MGR_TIERS, MODES, secMode, mgrHireFee, tipPlan, tenderBeat, tenderQual, tenderReady, tenderLoad, secLoad, turnCheck, TUT, tutStep, tutTick, creditRoom, supplierLine, turnDebtTotal,
   homeTick, wealthSheet, personalNet, HOMES, homesValue, personalDebt,
   execTick, ipoTick, ipoCheck, ipoReqs, ipoConfTarget, ownShare, stockFund, execOf, holdAbsorb, IPO_SHARES, IPO_CONTROL, CSU,

@@ -278,6 +278,47 @@ async function run() {
     assert.equal(await page.evaluate(() => G.act(G.st, 'enter', 'restoran')), true);
   });
 
+  await test('yeni şube sektördeki şubenin açık otomasyonlarını devralır', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const st = G.createState(7); st.cash = 1e6; st.nextCard = 1e9; G.act(st, 'enter', 'bufe');
+      const a = st.branches[0]; ['autoStock', 'autoPrice', 'autoStaff'].forEach(k => G.act(st, 'toggle', a.id, k));
+      G.act(st, 'open', 'bufe'); const b = st.branches[1], b0 = [b.autoStock, b.autoPrice, b.autoStaff];
+      G.act(st, 'enter', 'kafe'); const k = st.branches.find(x => x.sec === 'kafe'); // başka sektör etkilenmez
+      G.act(st, 'toggle', b.id, 'autoPrice'); G.act(st, 'open', 'bufe'); const c = st.branches[st.branches.length - 1];
+      return { b: b0, k: [k.autoStock, k.autoPrice, k.autoStaff], c: [c.autoStock, c.autoPrice, c.autoStaff], mode: st.sectors.bufe.mode };
+    });
+    assert.deepEqual(r.b, [true, true, true], 'ikinci şube ilk şubenin otomasyonunu almalı');
+    assert.deepEqual(r.k, [false, false, false], 'yeni sektörün ilk şubesi Ayarlar varsayılanıyla açılır');
+    assert.deepEqual(r.c, [true, false, true], 'en son açılan şubeyi örnek almalı');
+    assert.ok(r.mode == null, 'sektör seviyesi elle seçilmedikçe değişmemeli');
+  });
+
+  await test('esnaf kredisi: banka açılmadan önce tek küçük kredi çekilebilir, arayüzden de', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const a = G.createState(8); a.cash = 801;
+      const lim = G.starterLoan(a), big = G.act(a, 'loan', 100e3, 2, true), ok = G.act(a, 'loan', 50e3, 2, true);
+      const l = a.loans[0], again = G.act(a, 'loan', 50e3, 1);
+      return { lim, big, ok, cash: a.cash, days: l.days, v: l.v, again, after: G.starterLoan(a) };
+    });
+    assert.equal(r.lim, 50e3); assert.equal(typeof r.big, 'string'); assert.equal(r.ok, true);
+    assert.equal(r.cash, 50801); assert.equal(r.days, 90, 'esnaf kredisi 90 gün'); assert.equal(r.v, false, 'sabit faizli');
+    assert.equal(typeof r.again, 'string', 'aynı anda ikinci esnaf kredisi yok'); assert.equal(r.after, 0);
+    // arayüz: Finans açılınca kilitli bankada çekilebilir düğme ve hedef görünür
+    await page.click('#btnNew');
+    await page.evaluate(() => { G.setSpeed(0); G.act(G.st, 'enter', 'bufe'); G.st.cash = 801; G.st.unlockedTabs.finance = true; G.days(0); });
+    await page.click('[data-tab="finance"]');
+    const btn = page.locator('[data-a="starterLoan"]');
+    assert.ok(await btn.isEnabled(), 'esnaf kredisi düğmesi açık olmalı');
+    assert.match(await page.locator('#panel').innerText(), /Semt Tüccarı/);
+    await btn.click();
+    const u = await page.evaluate(() => ({ cash: G.st.cash, n: G.st.loans.length }));
+    assert.equal(u.n, 1); assert.equal(u.cash, 50801);
+    assert.ok(await page.locator('[data-a="starterLoan"]').isDisabled(), 'ikinci kredi düğmesi kapalı');
+    assert.ok(await page.locator('[data-a="repay"]').count() === 1, 'aktif kredi tablosu görünür');
+  });
+
   await test('kredi: rütbe kilidi, çekme, ödenmeyen taksit kalp götürür, erken kapatma', async () => {
     await fresh();
     const r = await page.evaluate(() => {
