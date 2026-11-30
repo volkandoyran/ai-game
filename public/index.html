@@ -326,10 +326,111 @@
   .split > div{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
   .split b{display:block;font-size:17px}
   @media (prefers-reduced-motion: reduce){*{animation-duration:.01ms!important;transition:none!important}}
+
+  /* ===== v24 arayüz: şirket kartı, masaüstü yan menü ve çoklu panel, mobil sade kartlar ===== */
+  #side .brand,#side .sideGoal,#pageHead{display:none}
+  #main{display:block;min-width:0}
+  #coCard{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;align-items:center;margin:8px 0;padding:10px 12px;border-radius:14px;background:linear-gradient(135deg,rgba(30,41,59,.92),rgba(15,23,42,.96));border:1px solid var(--border-subtle);box-shadow:0 8px 24px rgba(2,6,23,.45),inset 0 1px 0 rgba(255,255,255,.05)}
+  .coBadge{position:relative;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;font-size:28px;background:radial-gradient(circle at 35% 30%,#334155,#0b1222 72%);border:2px solid var(--border-gold);box-shadow:0 0 18px rgba(245,158,11,.22)}
+  .coBadge b{position:absolute;right:-4px;bottom:-4px;min-width:22px;height:22px;padding:0 5px;border-radius:11px;display:grid;place-items:center;font-size:12px;background:var(--accent-gold);color:#1c1204;border:2px solid var(--bg-surface)}
+  .coMain{min-width:0}
+  .coName{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+  #rank{font-size:17px;font-weight:800;color:var(--text-primary);background:none;border:0;padding:0}
+  .coTag{font-size:12px;color:var(--text-muted)}
+  .coVal{font-size:13px;margin-top:1px} .coVal b{color:var(--accent-gold);font-size:15px}
+  .coBar{height:8px;border-radius:5px;background:rgba(148,163,184,.16);overflow:hidden;margin:6px 0 3px}
+  .coBar i{display:block;height:100%;border-radius:5px;background:linear-gradient(90deg,#b45309,var(--accent-gold) 60%,#fde68a);transition:width .5s ease}
+  .coNext{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .coPills{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}
+  /* sektörler: bölümlü ızgara */
+  .secHead{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:14px 2px 8px;font-size:15px;font-weight:800;letter-spacing:.02em}
+  .secHead:first-child{margin-top:4px} .secHead .sub{font-weight:500}
+  .secGrid{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+  .secGrid > .card{margin:0}
+  /* panel: çoklu panel ızgarası */
+  .dash{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;margin-bottom:12px}
+  .dash > *{grid-column:1/-1;margin:0;min-width:0}
+  .dash > .term{margin:0}
+  .kpiHero .kpi{position:relative;overflow:hidden}
+  .kpi .spk{display:block;width:100%;height:30px;margin-top:4px}
+  .donut{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:8px}
+  .donut svg{width:150px;height:150px;flex:none}
+  .donut .dl{flex:1;min-width:150px;display:grid;gap:6px;font-size:13px}
+  .donut .dl div{display:grid;grid-template-columns:12px 1fr auto auto;gap:8px;align-items:center}
+  .donut .dl i{width:10px;height:10px;border-radius:3px}
+  .donut .dl .v{font-family:ui-monospace,Menlo,monospace} .donut .dl .pc{color:var(--text-muted);font-size:12px;min-width:34px;text-align:right}
+  .fcRisk{margin-top:6px;font-size:13px;padding:6px 9px;border-radius:8px;background:rgba(148,163,184,.08);border:1px solid var(--border-subtle)}
+  .fcRisk.neg{background:rgba(239,68,68,.1);border-color:rgba(239,68,68,.4)}
+  .ch .fut{fill:rgba(148,163,184,.07)}
+  /* tablet: menü üstte yatay */
+  /* telefon ve tablet: eski akış sırası korunur (üst bar, şirket kartı, şehir, sekmeler, içerik); telefonda sekmeler alttaki sabit çubuktur */
+  @media (max-width:1099px){
+    #app{display:flex;flex-direction:column} #main{display:contents}
+    #top{order:1} #coCard{order:2} #pageHead{order:3} #cityWrap{order:4} #side{order:5} #tip{order:6} #panel{order:7}
+  }
+  @media (min-width:900px){
+    .dash .s6{grid-column:span 6}
+    .secGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  }
+  /* masaüstü: yan menü + geniş çalışma alanı */
+  @media (min-width:1100px){
+    #app{max-width:none;display:grid;grid-template-columns:232px minmax(0,1fr);padding:0;margin:0}
+    #side{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:6px;padding:20px 14px;background:linear-gradient(180deg,rgba(15,23,42,.92),rgba(7,11,20,.96));border-right:1px solid var(--border-subtle);z-index:6}
+    #side .brand{display:flex;align-items:center;gap:10px;padding:0 6px 16px;border-bottom:1px solid var(--border-subtle);margin-bottom:10px}
+    .brand .bLogo{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;font-size:20px;background:linear-gradient(135deg,#78350f,#f59e0b);box-shadow:0 0 16px rgba(245,158,11,.35)}
+    .brand .bTxt{display:flex;flex-direction:column;line-height:1.05} .brand b{font-size:15px;letter-spacing:.12em} .brand small{font-size:11px;letter-spacing:.32em;color:var(--accent-gold)}
+    #side .tabs{flex-direction:column;gap:4px;margin:0}
+    #side .tabs button{flex:none;flex-direction:row;justify-content:flex-start;gap:12px;padding:11px 12px;font-size:14px;border:1px solid transparent;background:transparent;border-radius:10px;text-align:left}
+    #side .tabs button .ti{font-size:18px;width:22px;text-align:center}
+    #side .tabs button:hover{background:rgba(148,163,184,.08);color:var(--text)}
+    #side .tabs button.on{background:linear-gradient(90deg,rgba(245,158,11,.18),rgba(245,158,11,.03));border-color:rgba(245,158,11,.45);color:var(--text);box-shadow:inset 3px 0 0 var(--accent-gold)}
+    #side .tabs button.locked small{display:inline;margin-left:auto;font-size:11px}
+    #side .tabs button .dot{top:50%;right:10px;margin-top:-4px}
+    #side .sideGoal{display:block;margin-top:auto;padding:12px;border-radius:12px;background:rgba(30,41,59,.55);border:1px solid var(--border-subtle);font-size:12px}
+    .sideGoal b{display:block;font-size:16px;color:var(--accent-gold);margin:2px 0 6px}
+    .sideGoal .coBar{margin:0 0 4px}
+    #main{padding:0 28px 40px;max-width:1560px;width:100%}
+    #top{margin:0 -28px;padding:12px 28px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:16px;align-items:center}
+    #top > .row.between{display:contents}
+    #top #cashBox{grid-row:1;grid-column:1;min-width:260px}
+    #top > .row.between > .row{grid-row:1;grid-column:3}
+    #top #ticker{grid-row:1;grid-column:2;margin-top:0;height:34px} #top #ticker #tickTrack{line-height:32px}
+    #coCard{grid-template-columns:auto minmax(0,1fr) auto;padding:14px 18px;margin:14px 0 6px}
+    #coCard .coPills{grid-column:3;justify-content:flex-end;max-width:360px}
+    .coBadge{width:64px;height:64px;font-size:32px}
+    #rank{font-size:19px}
+    #pageHead{display:flex;align-items:baseline;gap:12px;margin:14px 0 10px}
+    #pageHead h1{margin:0;font-size:24px;letter-spacing:.01em} #pageHead .sub{font-size:14px;padding-left:12px;border-left:1px solid var(--border-subtle)}
+    #city{height:120px}
+    body:not([data-page="sectors"]) #cityWrap{display:none} /* şehir görünümü masaüstünde yalnızca Sektörler'de: panellere yer açılır */
+    #panel{min-height:60vh}
+    #panel.t-holding,#panel.t-finance,#panel.t-news,#panel.t-settings{max-width:1080px}
+    #panel.t-sectors .branch-list:not(.compact){display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px}
+    #panel.t-sectors .branch-list:not(.compact) > .card{margin:0}
+    .dash .s8{grid-column:span 8} .dash .s4{grid-column:span 4} .dash .s3{grid-column:span 3}
+    .dash .kpiHero{grid-template-columns:repeat(4,minmax(0,1fr))}
+    .dash .s4 .donut{flex-direction:column;align-items:stretch} .dash .s4 .donut svg{margin:0 auto;width:170px;height:170px}
+    .dash .kpis{grid-template-columns:repeat(6,minmax(0,1fr))}
+    .secGrid{grid-template-columns:repeat(auto-fill,minmax(360px,1fr))}
+    #toasts{right:24px;left:auto;transform:none}
+  }
 </style>
 </head>
 <body>
 <div id="app">
+  <aside id="side" aria-label="Ana menü">
+    <div class="brand" aria-hidden="true"><span class="bLogo">🏢</span><span class="bTxt"><b>HOLDİNG</b><small>BAŞKANI</small></span></div>
+    <div class="tabs" id="tabs">
+      <button data-tab="report"><span class="ti">📈</span>Panel</button>
+      <button data-tab="sectors" class="on"><span class="ti">🏪</span>Sektörler</button>
+      <button data-tab="holding"><span class="ti">🏛️</span>Holding</button>
+      <button data-tab="finance"><span class="ti">🏦</span>Finans</button>
+      <button data-tab="news"><span class="ti">📰</span>Haber</button>
+      <button data-tab="settings"><span class="ti">⚙️</span>Ayarlar</button>
+    </div>
+    <div class="sideGoal" id="sideGoal"></div>
+  </aside>
+  <main id="main">
   <div id="top">
     <div class="row between">
       <button id="cashBox" aria-label="Kasa ve servet özeti" title="Dokun: net değer ve kâr özeti">
@@ -347,26 +448,28 @@
         <button class="icon-btn" id="mute" aria-label="Ses">🔊</button>
       </div>
     </div>
-    <div class="row wrap" style="margin-top:6px">
-      <span class="pill" id="day">Gün 0</span>
-      <span class="pill" id="rank" title="Unvan">Esnaf</span>
-      <span class="pill" id="repPill" title="Holding itibarı: tüm şubelerin müşteri akışını etkiler">⭐ 50</span>
-      <span class="pill" title="Güven: borç, ödenmeyen kredi taksiti ve riskli kararlar kalp götürür"><span class="hearts" id="hearts" role="img" aria-label="Güven">❤❤❤</span></span>
-    </div>
     <div id="ticker" aria-label="Ekonomi ve piyasa gündemi"><span class="lbl">GÜNDEM</span><div class="tview"><span id="tickTrack">Piyasalar açılıyor…</span></div></div>
     <div id="sumCard" class="hidden"></div>
   </div>
+  <section id="coCard" aria-label="Şirket kartı">
+    <div class="coBadge" aria-hidden="true"><span id="coIcon">🧺</span><b id="coLvl">1</b></div>
+    <div class="coMain">
+      <div class="coName"><span id="rank" title="Unvan">Esnaf</span><span class="coTag" id="coTag">Holding</span></div>
+      <div class="coVal"><span class="sub">Net değer</span> <b id="coVal">₺0</b></div>
+      <div class="coBar" role="progressbar" aria-label="Sıradaki rütbe ilerlemesi" aria-valuemin="0" aria-valuemax="100" id="coBarWrap"><i id="coBar"></i></div>
+      <div class="sub coNext" id="coNext"></div>
+    </div>
+    <div class="coPills">
+      <span class="pill" id="day">Gün 0</span>
+      <span class="pill" id="repPill" title="Holding itibarı: tüm şubelerin müşteri akışını etkiler">⭐ 50</span>
+      <span class="pill" title="Güven: borç, ödenmeyen kredi taksiti ve riskli kararlar kalp götürür"><span class="hearts" id="hearts" role="img" aria-label="Güven">❤❤❤</span></span>
+    </div>
+  </section>
+  <div id="pageHead"><h1 id="pageTitle">Sektörler</h1><span class="sub" id="pageSub"></span></div>
   <div id="cityWrap"><canvas id="city" aria-label="Şehir görünümü"></canvas><div id="pops" aria-hidden="true"></div></div>
-  <div class="tabs" id="tabs">
-    <button data-tab="report"><span class="ti">📈</span>Panel</button>
-    <button data-tab="sectors" class="on"><span class="ti">🏪</span>Sektörler</button>
-    <button data-tab="holding"><span class="ti">🏛️</span>Holding</button>
-    <button data-tab="finance"><span class="ti">🏦</span>Finans</button>
-    <button data-tab="news"><span class="ti">📰</span>Haber</button>
-    <button data-tab="settings"><span class="ti">⚙️</span>Ayarlar</button>
-  </div>
   <div id="tip" class="tip hidden"></div>
   <div id="panel"></div>
+  </main>
 </div>
 <div id="toasts"></div>
 <div id="saveWarn" class="hidden" role="alert"></div>
@@ -3908,13 +4011,41 @@ function tutCard() {
 }
 // ---- çizimler ----
 let rankTier = -1;
+// v24: şirket kartı (rütbe rozeti, net değer, sıradaki rütbeye ilerleme) ve masaüstü sayfa başlığı
+const PAGE_SUB = { report: 'Holding paneli: değer, nakit, tahmin ve riskler', sectors: 'İşletmelerin ve girebileceğin yeni sektörler', holding: 'Yönetim, kariyer, büyüme ve rakipler', finance: 'Banka, ihaleler, borsa ve gayrimenkul', news: 'Kriz masası, gündem ve haber akışı', settings: 'Otomasyon, kayıt ve oyun ayarları' };
+function rankProg(ri) {
+  const nw = netWorth(st), nx = RANKS[ri + 1];
+  if (!nx) return { nw, pct: 100, next: null };
+  const lo = RANKS[ri][0], hi = nx[0];
+  // rütbe eşikleri 10 kat arttığı için ilerleme logaritmik ölçülür (ilk rütbede doğrusal): çubuk düzenli dolar
+  const pct = lo > 0 ? Math.log(Math.max(lo, nw) / lo) / Math.log(hi / lo) * 100 : Math.max(0, nw) / hi * 100;
+  return { nw, pct: Math.max(0, Math.min(100, pct)), next: ri + 1, left: Math.max(0, hi - nw) };
+}
+let coKey = '';
+function renderCo(ri) {
+  const P = rankProg(ri), T = TAB_LABEL[tab] || ['', ''];
+  const key = [ri, Math.round(P.pct), money(P.nw), P.left == null ? '' : money(P.left), tab, st.day, st.gen, st.ipo ? 1 : 0].join('|');
+  if (key === coKey) return; coKey = key;
+  $('coIcon').textContent = RANK_INFO[ri].icon;
+  $('coLvl').textContent = ri + 1;
+  $('coTag').textContent = st.ipo ? IPO_TICKER + ' · halka açık' : st.gen > 1 ? 'Global Holding #' + st.gen : ownedSecs(st).length + ' sektör · ' + st.branches.length + ' şube';
+  $('coVal').textContent = money(P.nw);
+  $('coBar').style.width = P.pct.toFixed(1) + '%';
+  $('coBarWrap').setAttribute('aria-valuenow', Math.round(P.pct));
+  $('coNext').textContent = P.next == null ? 'En yüksek rütbedesin' : 'Sıradaki rütbe: ' + RANK_INFO[P.next].icon + ' ' + RANKS[P.next][1] + ' · ' + money(P.left) + ' kaldı';
+  $('pageTitle').textContent = T[1];
+  $('pageSub').textContent = PAGE_SUB[tab] || '';
+  const wp = Math.max(0, Math.min(100, P.nw / WIN_NW * 100));
+  $('sideGoal').innerHTML = `<span class="sub">🎯 Holding Başkanlığı hedefi</span><b>${esc(money(WIN_NW))}</b><div class="coBar"><i style="width:${wp.toFixed(1)}%"></i></div><span class="sub">%${wp < 1 ? wp.toFixed(2) : Math.round(wp)} tamamlandı</span>`;
+}
 function renderTop() {
   const ti = Math.min(3, curRank(st)); // rütbe atmosferi: rank-tier-1/2/3
   if (ti !== rankTier) { document.body.classList.remove('rank-tier-1', 'rank-tier-2', 'rank-tier-3'); if (ti) document.body.classList.add('rank-tier-' + ti); rankTier = ti; }
   $('cash').style.color = st.cash < 0 ? 'var(--red)' : '';
   $('day').textContent = 'Gün ' + st.day + (st.gen > 1 ? ' · 🌍#' + st.gen : '');
   const ri = curRank(st);
-  $('rank').textContent = RANK_INFO[ri].icon + ' ' + RANKS[ri][1];
+  $('rank').textContent = RANKS[ri][1];
+  renderCo(ri);
   const p = st.hist.length ? st.hist[st.hist.length - 1].profit : 0;
   void p;
   const rep = Math.round(st.rep);
@@ -4098,13 +4229,15 @@ function renderSectors() {
   let h = goalCard();
   if (st.synergy.length) h += `<div class="card" data-tabgo="holding" data-ht="growth" style="cursor:pointer;padding:8px 12px"><span class="sub">🔗 Aktif sinerjiler: </span>${st.synergy.map(id => `<span class="chip">${SYN[id].icon} ${esc(SYN[id].name)}</span>`).join('')}</div>`;
   const rank = curRank(st);
+  let mineH = '', newH = '', nMine = 0, nOpen = 0;
   for (const s of SECTORS) {
     const sc = st.sectors[s.id];
     const { mine, profit } = sectorSummary(s.id);
     if (!sc.entered) {
       const locked = rank < SECTOR_RANK[s.id];
       const can = !locked && st.cash >= s.C;
-      h += `<div class="card"><div class="row">
+      if (!locked) nOpen++;
+      newH += `<div class="card"><div class="row">
         <div class="sec-icon" style="background:${s.color}22;${locked ? 'filter:grayscale(1);opacity:.6' : ''}">${s.icon}</div>
         <div style="flex:1"><h3>${s.name}</h3><div class="sub">${locked ? '🔒 ' + RANK_INFO[SECTOR_RANK[s.id]].icon + ' ' + RANKS[SECTOR_RANK[s.id]][1] + ' rütbesinde açılır' : 'Şube başına ~' + qty(s.D) + ' ' + s.unit + '/gün talep · birim fiyat ' + money(s.P * st.priceMul)}</div><div class="sub" style="color:var(--gold)">${esc(s.tag)}</div>${supplyLine(s.id)}</div>
         <button class="btn ${can ? 'gold' : ''}" data-a="enter" data-sec="${s.id}" ${can ? '' : 'disabled'}>${locked ? '🔒' : 'Sektöre gir'}<br><span style="font-size:12px">${money(s.C)}</span></button>
@@ -4112,7 +4245,8 @@ function renderSectors() {
     } else {
       const autos = mine.filter(b => b.autoStock && b.autoPrice && b.autoStaff).length;
       const rivals = st.rivals.filter(r => r.sec === s.id).length;
-      h += `<div class="card secCard" data-open="${s.id}" style="cursor:pointer"><div class="row">
+      nMine++;
+      mineH += `<div class="card secCard" data-open="${s.id}" style="cursor:pointer"><div class="row">
         <div class="sec-icon" style="background:${s.color}33">${s.icon}</div>
         <div style="flex:1"><h3>${s.name} <span class="sub">${mine.length} şube</span></h3>
           <div class="sub">${sc.director ? '🧑‍💼 Direktör aktif · ' : ''}${autos}/${mine.length} şube tam otomatik${sc.campaign > 0 ? ' · 📣 kampanya ' + sc.campaign + ' gün' : ''}${rivals ? ' · ⚔️ ' + rivals + ' rakip' : ''}${mine.some(b => b.last.stockout) ? ' · <span class="warn">stok bitti!</span>' : ''}</div>
@@ -4121,6 +4255,9 @@ function renderSectors() {
       </div>${bulkRow(s.id, true)}</div>`;
     }
   }
+  // v24: önce sahip olunan işletmeler, sonra girilebilecek sektörler (masaüstünde ızgara)
+  if (nMine) h += `<div class="secHead"><span>🏢 İşletmelerim</span><span class="sub">${nMine} sektör · ${st.branches.length} şube</span></div><div class="secGrid">${mineH}</div>`;
+  h += `<div class="secHead"><span>🧭 Yeni sektörler</span><span class="sub">${nOpen} sektöre girebilirsin · ${SECTORS.length - nMine - nOpen} kilitli</span></div><div class="secGrid">${newH}</div>`;
   return h;
 }
 
@@ -4745,19 +4882,19 @@ function renderReport() {
   const nw = netWorth(st), p1 = st.hist.length ? st.hist[st.hist.length - 1].profit : 0, p30 = profit30(st);
   // v16: tek günlük kâr vergi ve taksit günlerinde yanıltıcı; ana göstergede son 7 günün ortalaması
   const h7 = st.hist.slice(-7), p7 = h7.length ? h7.reduce((t, x) => t + x.profit, 0) / h7.length : 0;
-  return renderTerminal() + renderEcon() + renderSupply() + `<div class="card"><h3>📊 Kâr özeti</h3>
+  const sup = renderSupply();
+  return `<div class="dash">${renderTerminal()}${renderCharts()}${renderEcon()}${sup ? sup.replace('<div class="card">', '<div class="card s6">') : ''}<div class="card ${sup ? 's6' : ''}"><h3>📊 Kâr özeti</h3>
     <div class="kv" style="margin-top:8px"><span>Dünkü kâr · 7 gün ort.</span><span><span class="${p1 >= 0 ? 'pos' : 'neg'}">${money(p1)}</span> · <span class="${p7 >= 0 ? 'pos' : 'neg'}">${money(p7)}</span></span></div>
     <div class="kv"><span>Son 30 gün kâr</span><span class="${p30 >= 0 ? 'pos' : 'neg'}">${money(p30)}</span></div>
     <div class="kv"><span class="sub">İçinde: tek seferlik kalemler (kart, ceza, reklam, işe alım, prim)</span><span class="${sum30(st, 'x') >= 0 ? 'pos' : 'neg'}">${money(sum30(st, 'x'))}</span></div>
     <div class="kv"><span class="sub">İçinde: kredi faizi</span><span class="neg">${money(-sum30(st, 'i'))}</span></div>
     <div class="kv"><span>Hedef</span><span>${money(WIN_NW)}</span></div><div class="bar"><i style="width:${Math.min(100, nw / WIN_NW * 100)}%;background:var(--gold)"></i></div></div>
-  ${renderCharts()}
-  <div class="card"><h3>Sektörler</h3>
+  <div class="card s6"><h3>Sektörler</h3>
     <table><tr><th>Sektör</th><th>Şube</th><th>Ciro/gün</th><th>Kâr/gün</th></tr>${rows || '<tr><td colspan="4" class="sub">Henüz sektör yok.</td></tr>'}
     <tr><th>Toplam</th><th>${st.branches.length}</th><th>${money(tr)}</th><th class="${tp >= 0 ? 'pos' : 'neg'}">${money(tp)}</th></tr></table></div>
-  <div class="card"><h3>Piyasa</h3><div class="log">${mods}</div>
+  <div class="card s6"><h3>Piyasa</h3><div class="log">${mods}</div>
     <div class="sub" style="margin-top:6px">Maaş endeksi ×${st.wageMul.toFixed(2)} · Fiyat endeksi ×${st.priceMul.toFixed(2)} · Verilen karar: ${st.stats.cards} · Satın alma: ${st.stats.deals}</div></div>
-  <div class="card"><h3>Haberler</h3><div class="log">${st.log.map(l => `<div><span class="sub">Gün ${l.day}</span> · ${esc(l.text)}</div>`).join('')}</div></div>`;
+  <div class="card"><h3>Haberler</h3><div class="log">${st.log.map(l => `<div><span class="sub">Gün ${l.day}</span> · ${esc(l.text)}</div>`).join('')}</div></div></div>`;
 }
 
 // ---- v23: Haber ve Kriz Merkezi ----
@@ -4866,6 +5003,7 @@ function renderPanel() {
   if (st.pending && !st.settings.pauseOnCard) h += `<div class="card decision">${cardHTML(false)}</div>`;
   h += tab === 'sectors' ? renderSectors() : tab === 'holding' ? renderHolding() : tab === 'finance' ? renderFinance() : tab === 'report' ? renderReport() : tab === 'news' ? renderNews() : renderSettings();
   $('panel').innerHTML = h;
+  $('panel').className = 't-' + tab; document.body.dataset.page = tab;
   if (tab === 'report') drawChart();
   // tek seferlik animasyon işaretleri: bir kez çizildikten sonra temizlenir
   freshCards.clear(); flashToggles.clear();
@@ -4951,8 +5089,18 @@ $('prestigeScreen').addEventListener('click', (e) => {
 // ============================ v18: HOLDİNG TERMİNALİ VE GRAFİKLER ============================
 const CH_IN = '#0284c7', CH_OUT = '#ea580c'; // gelir/nakit ve gider/borç: koyu yüzeyde renk körlüğü denetiminden geçen çift
 const avgOf = (a, k) => (a.length ? a.reduce((t, x) => t + (x[k] || 0), 0) / a.length : 0);
-function kpiTile(label, val, cls, sub, tip) {
-  return `<div class="kpi"${tip ? ` data-tip="${esc(tip)}"` : ''}><span class="kl">${label}</span><b class="kv2 ${cls || ''}">${val}</b>${sub ? `<span class="ks">${sub}</span>` : ''}</div>`;
+function kpiTile(label, val, cls, sub, tip, spk) {
+  return `<div class="kpi"${tip ? ` data-tip="${esc(tip)}"` : ''}><span class="kl">${label}</span><b class="kv2 ${cls || ''}">${val}</b>${sub ? `<span class="ks">${sub}</span>` : ''}${spk || ''}</div>`;
+}
+// v24: KPI kartlarında mini eğilim çizgisi (son 30 gün); eksen yok, son nokta işaretli
+function spark(vals, color) {
+  const v = vals.filter(x => x != null && isFinite(x));
+  if (v.length < 3) return '';
+  const W = 120, H = 30, mx = Math.max(...v), mn = Math.min(...v), r = mx - mn || 1;
+  const pts = v.map((x, i) => [i / (v.length - 1) * W, H - 3 - (x - mn) / r * (H - 6)]);
+  const d = pts.map((q, i) => (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join('');
+  const last = pts[pts.length - 1];
+  return `<svg class="spk" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path d="${d}L${W} ${H}L0 ${H}Z" fill="${color}" fill-opacity=".12"/><path d="${d}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/><circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="2.5" fill="${color}"/></svg>`;
 }
 function growthPct(st) { // son 30 günde net değer değişimi
   const h = st.hist; if (h.length < 2) return null;
@@ -4960,34 +5108,40 @@ function growthPct(st) { // son 30 günde net değer değişimi
   return a > 0 ? b / a - 1 : null;
 }
 function renderTerminal() {
-  const ws = wealthSheet(st), h7 = st.hist.slice(-7);
+  const ws = wealthSheet(st), h7 = st.hist.slice(-7), h30 = st.hist.slice(-30);
   const p7 = avgOf(h7, 'profit'), r7 = avgOf(h7, 'r'), g = growthPct(st);
   const debt = loanDebt(st) + Math.max(0, -st.cash) + personalDebt(st);
   const rep = Math.round(st.rep == null ? 50 : st.rep);
   const sg = (v) => (v >= 0 ? '+' : '−') + money(Math.abs(v));
-  const kinds = { bad: 'neg', good: 'pos', lux: 'gold', deal: 'gold', rank: 'gold', unlock: 'gold' };
-  const recent = st.log.slice(0, 6).map(l => `<li class="${kinds[l.kind] || ''}"><span class="d">G${l.day}</span><span>${esc(l.text)}</span></li>`).join('') || '<li><span class="sub">Henüz gelişme yok.</span></li>';
+  const col = (v) => v >= 0 ? 'var(--accent-emerald)' : 'var(--accent-crimson)';
   return `<section class="term" aria-label="Holding terminali">
     <div class="termHead"><span>📈 HOLDİNG TERMİNALİ</span><span>Gün ${st.day} · ${RANK_INFO[curRank(st)].icon} ${RANKS[curRank(st)][1]}</span></div>
     <div class="kpiHero">
-      ${kpiTile('Toplam şirket değeri', money(ws.holdingNet), 'gold', g == null ? '30 günlük değişim için veri yok' : `<span class="${g >= 0 ? 'pos' : 'neg'}">${g >= 0 ? '▲' : '▼'} ${pct(Math.abs(g)).slice(1)}</span> son 30 gün`, 'Kasa + şubeler + yatırımlar − şirket borcu')}
-      ${kpiTile('Günlük net kâr', sg(p7), p7 >= 0 ? 'pos' : 'neg', '7 günlük ortalama', 'Vergi, faiz ve tek seferlik kalemler dahil')}
+      ${kpiTile('Toplam şirket değeri', money(ws.holdingNet), 'gold', g == null ? '30 günlük değişim için veri yok' : `<span class="${g >= 0 ? 'pos' : 'neg'}">${g >= 0 ? '▲' : '▼'} ${pct(Math.abs(g)).slice(1)}</span> son 30 gün`, 'Kasa + şubeler + yatırımlar − şirket borcu', spark(h30.map(x => x.nw), 'var(--accent-gold)'))}
+      ${kpiTile('Günlük net kâr', sg(p7), p7 >= 0 ? 'pos' : 'neg', '7 günlük ortalama', 'Vergi, faiz ve tek seferlik kalemler dahil', spark(h30.map(x => x.profit), col(p7)))}
+      ${kpiTile('Günlük ciro', money(r7), '', '7 günlük ortalama', 'Şubelerin satış hasılatı', spark(h30.map(x => x.r), CH_IN))}
+      ${kpiTile('Şirket kasası', money(st.cash), st.cash < 0 ? 'neg' : '', st.cash < 0 ? 'eksi bakiye, günlük %1 faiz' : 'nakit', 'Şirketin elindeki nakit', spark(h30.map(x => x.c), st.cash < 0 ? 'var(--accent-crimson)' : '#2dd4bf'))}
     </div>
     <div class="kpis">
       ${kpiTile('Kişisel servet', money(ws.personal), '', 'Başkanın cüzdanı')}
-      ${kpiTile('Şirket kasası', money(st.cash), st.cash < 0 ? 'neg' : '', st.cash < 0 ? 'eksi bakiye, günlük %1 faiz' : 'nakit')}
-      ${kpiTile('Günlük ciro', money(r7), '', '7 günlük ortalama')}
       ${kpiTile('Toplam borç', money(debt), debt > 0 ? 'neg' : '', debt > 0 ? 'kredi + eksi bakiye + konut' : 'borç yok')}
       ${kpiTile('İtibar', '⭐ ' + rep, rep >= 60 ? 'pos' : rep >= 35 ? 'gold' : 'neg', rep >= 60 ? 'güçlü' : rep >= 35 ? 'orta' : 'zayıf')}
       ${kpiTile('Büyüme oranı', g == null ? '—' : (g >= 0 ? '+' : '−') + pct(Math.abs(g)).slice(1), g == null ? '' : g >= 0 ? 'pos' : 'neg', '30 günlük net değer')}
       ${st.ipo ? kpiTile('Hisse değeri', money(st.ipo.price), 'gold', IPO_TICKER + ' · piyasa değeri ' + money(st.ipo.price * st.ipo.total), 'Borsada işlem gören hissenin fiyatı') : kpiTile('Hisse değeri', money(marketValue(st)), 'gold', 'Piyasa değerlemesi · halka arz yok', 'Defter değerine her kârlı şubenin ' + VAL_DAYS + ' günlük kârı (itibarla) eklenir, zarar eden şube değer kaybeder. Satın almalarda bu yöntem kullanılır.')}
       ${kpiTile('Net değer', money(ws.total), 'gold', 'şirket + kişisel')}
     </div>
-    <div class="termNews"><div class="tnh">Son gelişmeler</div><ul>${recent}</ul></div>
   </section>`;
 }
+function recentNews() {
+  const kinds = { bad: 'neg', good: 'pos', lux: 'gold', deal: 'gold', rank: 'gold', unlock: 'gold' };
+  const recent = st.log.slice(0, 7).map(l => `<li class="${kinds[l.kind] || ''}"><span class="d">G${l.day}</span><span>${esc(l.text)}</span></li>`).join('') || '<li><span class="sub">Henüz gelişme yok.</span></li>';
+  return `<div class="termNews" style="margin-top:0;border-top:0;padding-top:0"><ul>${recent}</ul></div>`;
+}
 // --- SVG grafik yardımcıları: tek eksen, ince işaretler, ızgara geri planda, her işarette dokun/üzerine gel ipucu ---
-const CW = 340, CHh = 170, PADL = 50, PADB = 22, PADT = 10, PADR = 8;
+let CW = 340, CHh = 170; const PADL = 50, PADB = 22, PADT = 10, PADR = 8;
+// v24: masaüstünde geniş kartlardaki grafikler daha geniş bir çizim alanıyla çizilir (yazılar büyümesin diye)
+const isDesk = () => typeof innerWidth === 'number' && innerWidth >= 1100;
+function wideChart(w, h, fn) { const a = CW, b = CHh; CW = w; CHh = h; try { return fn(); } finally { CW = a; CHh = b; } }
 function yScale(min, max) { if (min === max) { max += 1; min -= 1; } return (v) => PADT + (max - v) / (max - min) * (CHh - PADT - PADB); }
 function yAxis(min, max, y, fmt = money) {
   const ticks = [max, (max + min) / 2, min];
@@ -5091,7 +5245,7 @@ function renderEcon() {
   const chain = secs.map(x => { const c = costIdx(st, x.id) - 1, o = OIL_SHARE[x.id] * (econOil(st) - 1), f = FX_SHARE[x.id] * (realFx(st) - 1);
     return `<tr><td>${x.icon} ${x.name}</td><td class="${c > 0.001 ? 'neg' : c < -0.001 ? 'pos' : ''}">${c >= 0 ? '+' : '−'}${pctTxt(Math.abs(c))}</td><td class="sub">petrol ${o >= 0 ? '+' : '−'}${pctTxt(Math.abs(o))} · kur ${f >= 0 ? '+' : '−'}${pctTxt(Math.abs(f))}</td><td>${(priceIdx(st, x.id) - 1) >= 0 ? '+' : '−'}${pctTxt(Math.abs(priceIdx(st, x.id) - 1))}</td></tr>`; }).join('');
   const h = E.h.slice(-104);
-  const ch = lineChart([{ name: 'Yıllık enflasyon', color: CH_OUT, vals: h.map(x => x.inf) }, { name: 'Politika faizi', color: CH_IN, vals: h.map(x => x.rate) }], h.map(x => x.day), 'Enflasyon ve politika faizi', (v) => pctTxt(v, 0));
+  const ch = (isDesk() ? (f) => wideChart(1100, 220, f) : (f) => f())(() => lineChart([{ name: 'Yıllık enflasyon', color: CH_OUT, vals: h.map(x => x.inf) }, { name: 'Politika faizi', color: CH_IN, vals: h.map(x => x.rate) }], h.map(x => x.day), 'Enflasyon ve politika faizi', (v) => pctTxt(v, 0)));
   const inc = E.taxAdj > 1 ? '<span class="neg">geçici vergi artışı</span>' : E.taxAdj < 1 ? '<span class="pos">geçici vergi indirimi</span>' : 'normal';
   return `<div class="card"><h3>🌍 Ekonomi</h3>
     <div class="kpis" style="margin-top:8px">
@@ -5109,15 +5263,92 @@ function renderEcon() {
     <div class="sub" style="margin-top:8px">Zincir: petrol ↑ → lojistik ve hammadde ↑ → fiyatlar ve enflasyon ↑ → PPK faizi ↑ → kredi pahalanır, talep yavaşlar. Teknoloji ve enerji kârına %30 vergi teşviki. Başkan maaşından gelir vergisi kesilir.</div>
     ${h.length > 1 ? ch : ''}</div>`;
 }
+// v24: nakit akışı tahmini: son 14 günün kasa eğilimi 30 gün ileri taşınır; dalgalanmaya göre olası aralık gölgelenir
+const FC_DAYS = 30, FC_BASE = 14;
+function cashForecast() {
+  const h = st.hist.filter(x => x.c != null);
+  if (h.length < 4) return null;
+  const k = Math.min(FC_BASE, h.length - 1), tail = h.slice(-(k + 1));
+  const deltas = tail.slice(1).map((x, i) => x.c - tail[i].c);
+  const slope = deltas.reduce((t, x) => t + x, 0) / deltas.length;
+  const sd = Math.sqrt(deltas.reduce((t, x) => t + (x - slope) * (x - slope), 0) / deltas.length);
+  const c0 = st.cash, pts = [];
+  for (let t = 1; t <= FC_DAYS; t++) { const m = c0 + slope * t, w = sd * Math.sqrt(t); pts.push({ day: st.day + t, m, lo: m - w, hi: m + w }); }
+  const neg = pts.find(q => q.m < 0), risk = pts.find(q => q.lo < 0);
+  return { h: h.slice(-60), slope, sd, pts, neg, risk };
+}
+function chartForecast() {
+  const F = cashForecast();
+  if (!F) return noData('Tahmin için birkaç günlük kasa verisi gerekir.');
+  const past = F.h, all = past.map(x => x.c).concat(F.pts.flatMap(q => [q.lo, q.hi]));
+  const max = Math.max(0, ...all), min = Math.min(0, ...all), y = yScale(min, max);
+  const d0 = past[0].day, d1 = F.pts[F.pts.length - 1].day, x = (d) => PADL + (d - d0) / Math.max(1, d1 - d0) * (CW - PADL - PADR);
+  const xn = x(st.day);
+  let g = `<rect class="fut" x="${xn.toFixed(1)}" y="${PADT}" width="${(CW - PADR - xn).toFixed(1)}" height="${CHh - PADT - PADB}"/>` + yAxis(min, max, y);
+  const band = F.pts.map(q => x(q.day).toFixed(1) + ' ' + y(q.hi).toFixed(1)).concat(F.pts.slice().reverse().map(q => x(q.day).toFixed(1) + ' ' + y(q.lo).toFixed(1)));
+  g += `<path d="M${xn.toFixed(1)} ${y(st.cash).toFixed(1)}L${band.join('L')}Z" fill="${CH_IN}" fill-opacity=".14"/>`;
+  g += `<path d="${past.map((q, i) => (i ? 'L' : 'M') + x(q.day).toFixed(1) + ' ' + y(q.c).toFixed(1)).join('')}" fill="none" stroke="${CH_IN}" stroke-width="2" stroke-linejoin="round"/>`;
+  const fc = F.pts[F.pts.length - 1];
+  g += `<path d="M${xn.toFixed(1)} ${y(st.cash).toFixed(1)}${F.pts.map(q => 'L' + x(q.day).toFixed(1) + ' ' + y(q.m).toFixed(1)).join('')}" fill="none" stroke="${F.slope >= 0 ? CH_IN : CH_OUT}" stroke-width="2" stroke-dasharray="5 4"/>`;
+  g += `<circle cx="${xn.toFixed(1)}" cy="${y(st.cash).toFixed(1)}" r="4" fill="${CH_IN}" stroke="var(--bg-surface)" stroke-width="2"/>`;
+  g += `<circle cx="${x(fc.day).toFixed(1)}" cy="${y(fc.m).toFixed(1)}" r="4" fill="${F.slope >= 0 ? CH_IN : CH_OUT}" stroke="var(--bg-surface)" stroke-width="2"/>`;
+  g += `<text class="lb val" x="${(x(fc.day) - 6).toFixed(1)}" y="${(y(fc.m) - 8).toFixed(1)}" text-anchor="end">${esc(money(fc.m))}</text>`;
+  g += `<line class="grid" x1="${xn.toFixed(1)}" x2="${xn.toFixed(1)}" y1="${PADT}" y2="${CHh - PADB}" style="stroke-dasharray:3 3;stroke-opacity:.8"/><text class="ax" x="${(xn + 4).toFixed(1)}" y="${PADT + 10}">tahmin →</text>`;
+  const sw = (CW - PADL - PADR) / Math.max(1, d1 - d0);
+  for (const q of past) g += `<rect class="hit" x="${(x(q.day) - sw / 2).toFixed(1)}" y="${PADT}" width="${sw.toFixed(1)}" height="${CHh - PADT - PADB}" data-tip="Gün ${q.day} · kasa ${esc(money(q.c))}"/>`;
+  for (const q of F.pts) g += `<rect class="hit" x="${(x(q.day) - sw / 2).toFixed(1)}" y="${PADT}" width="${sw.toFixed(1)}" height="${CHh - PADT - PADB}" data-tip="Gün ${q.day} (tahmin) · kasa ≈ ${esc(money(q.m))} · olası aralık ${esc(money(q.lo))} – ${esc(money(q.hi))}"/>`;
+  g += `<text class="ax" x="${PADL}" y="${CHh - 6}">G${d0}</text><text class="ax" x="${xn.toFixed(1)}" y="${CHh - 6}" text-anchor="middle">bugün</text><text class="ax" x="${CW - PADR}" y="${CHh - 6}" text-anchor="end">G${d1}</text>`;
+  return legend([['Kasa', CH_IN], ['Tahmin (kesik çizgi) ve olası aralık', F.slope >= 0 ? CH_IN : CH_OUT]]) + svgWrap(g, 'Kasa geçmişi ve 30 günlük nakit akışı tahmini') + forecastNote(F);
+}
+function forecastNote(F) {
+  const losers = st.branches.filter(b => (b.avgProfit == null ? b.last.profit : b.avgProfit) < 0).length;
+  const E = expenseParts(), top = E ? E.parts.slice().sort((a, b) => b.v - a.v)[0] : null;
+  const why = [];
+  if (losers) why.push(losers + ' şube zararda');
+  if (top && E.total > 0) why.push('en büyük gider: ' + top.n + ' (%' + Math.round(top.v / E.total * 100) + ')');
+  if (st.loans.length) why.push('kredi taksitleri sürüyor');
+  const day = (q) => q.day - st.day;
+  if (F.neg) return `<div class="fcRisk neg">⚠️ <b>Bu gidişle kasa ${day(F.neg)} gün sonra eksiye düşer.</b> ${why.length ? 'Neden: ' + esc(why.join(' · ')) + '.' : ''} Zarar eden şubeyi kapat, fiyatı gözden geçir ya da yatırımları ertele.</div>`;
+  if (F.risk) return `<div class="fcRisk">🟠 Kasa artıyor ama dalgalı: kötü bir dönemde ${day(F.risk)} gün içinde eksiye inebilir. ${why.length ? esc(why.join(' · ')) + '.' : ''}</div>`;
+  return `<div class="fcRisk">🟢 Önümüzdeki ${FC_DAYS} günde kasa için risk görünmüyor: günde ortalama <b class="${F.slope >= 0 ? 'pos' : 'neg'}">${esc((F.slope >= 0 ? '+' : '−') + money(Math.abs(F.slope)))}</b>.</div>`;
+}
+// v24: gider dağılımı (dünkü): mal maliyeti ve fire, maaş, kira, kredi faizi, vergi ve diğer
+const EXP_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b']; // koyu yüzeyde renk körlüğü denetiminden geçen sıra
+function expenseParts() {
+  const last = st.hist[st.hist.length - 1];
+  if (!last || last.e == null || !st.branches.length) return null;
+  let wages = 0, rent = 0, goods = 0;
+  for (const b of st.branches) { const w = wagesOf(st, b), r = rentOf(st, b); wages += w; rent += r; goods += Math.max(0, b.last.rev - b.last.profit - w - r); }
+  const fin = Math.max(0, last.i || 0), total = Math.max(last.e, goods + wages + rent + fin);
+  const parts = [{ n: 'Mal maliyeti ve fire', v: goods }, { n: 'Maaşlar', v: wages }, { n: 'Kira', v: rent }, { n: 'Kredi faizi', v: fin }, { n: 'Vergi ve diğer', v: Math.max(0, total - goods - wages - rent - fin) }];
+  return { parts: parts.map((p, i) => Object.assign(p, { c: EXP_COLORS[i] })), total };
+}
+function chartExpense() {
+  const E = expenseParts();
+  if (!E || E.total <= 0) return noData('Gider dağılımı ilk satış gününden sonra oluşur.');
+  const R = 52, C = 2 * Math.PI * R, gap = 2;
+  let off = 0, g = '';
+  for (const p of E.parts) {
+    if (p.v <= 0) continue;
+    const len = p.v / E.total * C;
+    g += `<circle cx="75" cy="75" r="${R}" fill="none" stroke="${p.c}" stroke-width="20" stroke-dasharray="${Math.max(0.5, len - gap).toFixed(2)} ${(C - Math.max(0.5, len - gap)).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 75 75)" data-tip="${esc(p.n + ': ' + money(p.v) + ' · %' + Math.round(p.v / E.total * 100))}"/>`;
+    off += len;
+  }
+  g += `<text x="75" y="72" text-anchor="middle" style="fill:var(--text-muted);font:11px system-ui,sans-serif">günlük gider</text><text x="75" y="90" text-anchor="middle" style="fill:var(--text-primary);font:700 14px ui-monospace,Menlo,monospace">${esc(money(E.total))}</text>`;
+  const rows = E.parts.map(p => `<div><i style="background:${p.c}"></i><span>${p.n}</span><span class="v">${esc(money(p.v))}</span><span class="pc">%${Math.round(p.v / E.total * 100)}</span></div>`).join('');
+  return `<div class="donut"><svg viewBox="0 0 150 150" class="dn" role="img" aria-label="Gider dağılımı">${g}</svg><div class="dl">${rows}</div></div>`;
+}
 function renderCharts() {
-  const card = (t, sub, body) => `<div class="card chCard"><h3>${t}</h3>${sub ? `<div class="sub" style="font-size:12px">${sub}</div>` : ''}${body}</div>`;
-  return `<div class="chGrid">
-    ${card('Son 7 gün: gelir ve gider', 'Gider: mal maliyeti, maaş, kira, faiz, vergi ve tek seferlik giderler', chartIncExp())}
-    ${card('Şirket değeri geçmişi', 'Haftalık, en fazla 10 yıl', chartValue())}
-    ${card('Sektöre göre ciro', 'Dünkü ciro', chartSectorRev())}
-    ${card('Şube karşılaştırma', 'Ortalama günlük kâr (yaklaşık 2 hafta)', chartBranches())}
-    ${card('Kasa ve borç', 'Son 120 gün', chartCashDebt())}
-  </div>`;
+  const card = (t, sub, body, cls) => `<div class="card chCard ${cls || ''}"><h3>${t}</h3>${sub ? `<div class="sub" style="font-size:12px">${sub}</div>` : ''}${body}</div>`;
+  const D = isDesk(), W = (fn) => D ? wideChart(720, 250, fn) : fn(), W6 = (fn) => D ? wideChart(560, 220, fn) : fn();
+  return card('💧 Nakit akışı tahmini', 'Son 60 günün kasası ve sonraki ' + FC_DAYS + ' günün tahmini (son ' + FC_BASE + ' günün eğilimi)', W(chartForecast), 's8')
+    + card('🧾 Gider dağılımı', 'Dünkü giderlerin kalemlere dağılımı', chartExpense(), 's4')
+    + card('Son 7 gün: gelir ve gider', 'Gider: mal maliyeti, maaş, kira, faiz, vergi ve tek seferlik giderler', W(chartIncExp), 's8')
+    + `<div class="card s4"><h3>📰 Son gelişmeler</h3>${recentNews()}</div>`
+    + card('Şirket değeri geçmişi', 'Haftalık, en fazla 10 yıl', W6(chartValue), 's6')
+    + card('Kasa ve borç', 'Son 120 gün', W6(chartCashDebt), 's6')
+    + card('Sektöre göre ciro', 'Dünkü ciro', W6(chartSectorRev), 's6')
+    + card('Şube karşılaştırma', 'Ortalama günlük kâr (yaklaşık 2 hafta)', W6(chartBranches), 's6');
 }
 
 function drawChart() {
@@ -5504,6 +5735,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
+addEventListener('resize', () => { dirty = true; coKey = ''; }); // v24: masaüstü/mobil düzeni değişince grafikler yeni genişlikle çizilir
 
 // ---- başlangıç ----
 (function init() {
