@@ -777,7 +777,7 @@ async function run() {
     await page.evaluate(() => localStorage.clear());
   });
 
-  await test('v5 üst panel: kasa/servet/hız tek satırda, gün/unvan/⭐/❤ ikinci satırda; özet kartı ve GÜNDEM', async () => {
+  await test('v5 üst panel: kasa/servet/hız tek satırda, gün/unvan/⭐/❤ altındaki şirket kartında; özet kartı ve GÜNDEM', async () => {
     await fresh('&auto');
     const r = await page.evaluate(() => {
       const y = (id) => Math.round(document.getElementById(id).getBoundingClientRect().top);
@@ -786,7 +786,7 @@ async function run() {
     });
     assert.ok(!r.nw && !r.daily, 'Net Değer ve Günlük Kâr üst panelden kalktı');
     assert.ok(Math.abs(r.speed - r.cash) < 40 && Math.abs(r.mute - r.cash) < 40, 'hız ve ses kasa satırında');
-    assert.ok(r.day > r.speed + 20 && r.rank === r.day && r.rep === r.day, 'gün/unvan/itibar ikinci satırda');
+    assert.ok(r.day > r.speed + 20 && r.rank > r.speed + 20 && r.rep === r.day, 'gün/unvan/itibar kasa satırının altında, şirket kartında (v24)');
     assert.notEqual(r.border, '0px', 'GÜNDEM etiketinden sonra dikey ayraç');
     await page.click('#cashBox');
     assert.ok(await page.isVisible('#sumCard'));
@@ -1621,7 +1621,7 @@ async function run() {
     assert.equal(await page.locator('.toast', { hasText: 'Bilinmeyen' }).count(), 0, 'rehber düğmesi bilinmeyen eylem uyarısı vermemeli');
   });
 
-  await test('v18 holding terminali: göstergeler, 5 grafik, uzun dönem geçmiş, ipucu, pahalı işlemde onay', async () => {
+  await test('v18 holding terminali: göstergeler, 6 grafik, uzun dönem geçmiş, ipucu, pahalı işlemde onay', async () => {
     await fresh();
     await page.evaluate(() => { G.newGame(18); G.setSpeed(0); const st = G.st; st.tut.off = st.tut.done = true; st.cash = 30e6; st.rankIdx = 3; st.unlockedTabs.holding = st.unlockedTabs.finance = true;
       G.act(st, 'enter', 'bufe'); for (let i = 0; i < 3; i++) G.act(st, 'open', 'bufe'); G.act(st, 'enter', 'kafe'); G.act(st, 'setAll', 'autoStock', true); G.act(st, 'setAll', 'autoPrice', true); G.days(30); });
@@ -1630,7 +1630,7 @@ async function run() {
     await page.click('[data-tab="report"]');
     const t = await page.textContent('#panel');
     for (const k of ['HOLDİNG TERMİNALİ', 'Toplam şirket değeri', 'Kişisel servet', 'Şirket kasası', 'Günlük net kâr', 'Günlük ciro', 'Toplam borç', 'İtibar', 'Hisse değeri', 'Büyüme oranı', 'Son gelişmeler']) assert.ok(t.includes(k), k + ' göstergesi yok');
-    assert.equal(await page.locator('.chCard svg.ch').count(), 5, '5 grafik');
+    assert.equal(await page.locator('.chCard svg.ch').count(), 6, '6 grafik (nakit akışı tahmini dahil)');
     const bar = page.locator('.chCard svg.ch rect[data-tip]').first(); await bar.scrollIntoViewIfNeeded(); await bar.hover();
     assert.ok(await page.isVisible('#chartTip'), 'grafik ipucu görünmeli'); assert.match(await page.textContent('#chartTip'), /Gün \d+/);
     // eski kayıt: hist2 son 120 günden kurulur
@@ -1965,6 +1965,40 @@ async function run() {
     });
     assert.ok(r.n >= 40, r.n + ' şube');
     assert.ok(r.ms / 1000 < 2, 'gün başına ' + (r.ms / 1000).toFixed(3) + ' ms');
+  });
+
+  await test('v24 arayüz: masaüstünde yan menü ve çoklu panel, şirket kartı, nakit akışı tahmini ve gider dağılımı', async () => {
+    const m = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const p = await m.newPage();
+    p.on('pageerror', (e) => errors.push(e.message));
+    await p.goto(FILE + '?fresh&mute&nocards&seed=5&auto'); await p.waitForFunction(() => window.G && G.st);
+    await p.evaluate(() => { G.setSpeed(0); const st = G.st; st.tut.off = st.tut.done = true; st.cash = 3e6; G.act(st, 'enter', 'bufe'); G.act(st, 'enter', 'kafe'); G.act(st, 'setAll', 'autoStock', true); G.act(st, 'setAll', 'autoPrice', true); G.act(st, 'setAll', 'autoStaff', true); G.days(40); });
+    const L = await p.evaluate(() => { const t = document.getElementById('tabs').getBoundingClientRect(), pn = document.getElementById('panel').getBoundingClientRect();
+      return { tabsW: Math.round(t.width), tabsLeft: Math.round(t.left), vertical: [...document.querySelectorAll('#tabs button')].map(b => b.getBoundingClientRect().top).every((y, i, a) => !i || y > a[i - 1]), panelLeft: Math.round(pn.left), panelW: Math.round(pn.width) }; });
+    assert.ok(L.vertical && L.tabsLeft < 40 && L.tabsW < 260, 'sekmeler solda dikey menü olmalı ' + JSON.stringify(L));
+    assert.ok(L.panelLeft >= 230 && L.panelW > 1000, 'içerik geniş alanı kullanmalı ' + JSON.stringify(L));
+    assert.ok(await p.isVisible('#side .brand') && await p.isVisible('#pageHead') && await p.isVisible('#sideGoal'));
+    // şirket kartı: rütbe, net değer ve sıradaki rütbeye ilerleme
+    const co = await p.evaluate(() => ({ rank: document.getElementById('rank').textContent, lvl: document.getElementById('coLvl').textContent, next: document.getElementById('coNext').textContent, w: parseFloat(document.getElementById('coBar').style.width) }));
+    assert.ok(co.rank.length > 2 && /^\d$/.test(co.lvl) && /Sıradaki rütbe/.test(co.next) && co.w >= 0 && co.w <= 100, JSON.stringify(co));
+    await p.click('[data-tab="report"]');
+    assert.equal(await p.textContent('#pageTitle'), 'Panel');
+    const D = await p.evaluate(() => { const c = [...document.querySelectorAll('.dash > .card')].slice(0, 2).map(x => x.getBoundingClientRect()); return { sameRow: Math.abs(c[0].top - c[1].top) < 2, wide: c[0].width > c[1].width, spk: document.querySelectorAll('.kpiHero .spk').length, donut: document.querySelectorAll('.donut circle[data-tip]').length }; });
+    assert.ok(D.sameRow && D.wide, 'tahmin ve gider kartları yan yana olmalı');
+    assert.ok(D.spk >= 3, 'KPI mini grafikleri'); assert.ok(D.donut >= 2, 'gider dağılımı dilimleri');
+    const txt = await p.textContent('#panel');
+    assert.ok(txt.includes('Nakit akışı tahmini') && /kasa için risk görünmüyor|eksiye/.test(txt), 'tahmin ve risk notu');
+    const F = await p.evaluate(() => { G.st.cash = 1000; const h = G.st.hist; for (let i = 1; i <= 14; i++) h[h.length - 1 - i + 1].c = 1000 + i * 500; G.days(0); return document.querySelector('.fcRisk').className; });
+    assert.match(F, /neg/, 'kasa düşüşte risk uyarısı kırmızı olmalı');
+    assert.ok(await p.isHidden('#cityWrap'), 'masaüstü Panel sekmesinde şehir gizli');
+    await p.click('[data-tab="sectors"]');
+    assert.ok(await p.isVisible('#cityWrap'));
+    assert.match(await p.textContent('#panel'), /İşletmelerim[\s\S]*Yeni sektörler/);
+    const cols = await p.evaluate(() => getComputedStyle(document.querySelector('.secGrid')).gridTemplateColumns.split(' ').length);
+    assert.ok(cols >= 2, 'sektör kartları ızgarada ' + cols + ' sütun');
+    const over = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(over <= 1, 'masaüstünde yatay taşma ' + over);
+    await m.close();
   });
 
   await test('telefon: sekmeler altta, dokunma alanları en az 44px', async () => {
