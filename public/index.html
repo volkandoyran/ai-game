@@ -108,6 +108,14 @@
   .sw{width:40px;height:22px;border-radius:12px;background:#3a4560;position:relative;flex:none;transition:background .15s}
   .sw::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
   .sw.on{background:var(--green)} .sw.on::after{left:21px}
+  .alertRow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0}
+  .alertRow + .alertRow{border-top:1px solid rgba(255,213,79,.25)}
+  .alertRow .btn.small{min-height:36px}
+  .alertMore{margin-top:4px}
+  .qLine{margin:4px 0}
+  .lvSeg button{white-space:normal;text-align:left;line-height:1.25}
+  table.payCal td:last-child{text-align:right;white-space:nowrap}
+  .alertHead{padding:2px 0 4px;font-weight:700}
   .tip{background:rgba(255,213,79,.1);border:1px solid rgba(255,213,79,.35);color:#ffe9a8;border-radius:12px;padding:8px 12px;font-size:13px;margin-bottom:10px}
   .warn{color:var(--red);font-weight:700}
   .log{font-size:13px;max-height:260px;overflow:auto}
@@ -576,6 +584,118 @@ function hashNoise(seed, day, key) {
   h = Math.imul(h ^ (h >>> 16), 0x7FEB352D); h = Math.imul(h ^ (h >>> 15), 0x846CA68B); h ^= h >>> 16;
   return (h >>> 0) / 2147483647.5 - 1;
 }
+// v24 (Aşama D): sektöre özgü stratejik kollar. Her kol aynı formül iskeletinde farklı bir ödünleşim yaratır:
+// demand talep · unit birim maliyet · rent kira · wage satış ekibi maaşı · spoil bozulma · vol günlük oynaklık
+// cap ekip kapasitesi · E fiyat duyarlılığı (düşükse müdür fiyatı yükseltebilir) · popT şube itibarının yerleştiği seviye (sadakat)
+// İlk seçim (varsayılan) ücretsizdir; değiştirmek şube başına açılış maliyetinin %8'i (tadilat, yeni sözleşmeler) tutar.
+const LEVER_FEE = 0.08;
+const SEC_LEVERS = {
+  bufe: [
+    { id: 'konum', icon: '📍', name: 'Konum', txt: 'Büfe yerini seçer: cadde kalabalık ama pahalı ve dalgalı, okul önü fiyata hassas.',
+      opts: [
+        { id: 'sokak', name: 'Ara sokak', txt: 'Ucuz kira, sakin ve istikrarlı satış.', fx: {} },
+        { id: 'cadde', name: 'Ana cadde', txt: 'Talep +%28, kira ×3,5, satış daha dalgalı; kalabalığa yetişmek için ekip gerekir.', fx: { demand: 1.28, rent: 3.5, vol: 2 } },
+        { id: 'okul', name: 'Okul / durak önü', txt: 'Talep +%18 ve hızlı satış (ekip kapasitesi +%20), ama müşteri fiyata çok hassas.', fx: { demand: 1.18, cap: 1.2, E: 1.35, rent: 1.2 } },
+      ] },
+  ],
+  kafe: [
+    { id: 'kalite', icon: '☕', name: 'Kahve kalitesi', txt: 'Kalite müşteri sadakatini ve fiyat esnekliğini belirler.',
+      opts: [
+        { id: 'standart', name: 'Standart', txt: 'Dengeli maliyet ve sadakat.', fx: {} },
+        { id: 'nitelikli', name: 'Nitelikli çekirdek', txt: 'Birim maliyet +%50; müşteri fiyata az duyarlı, sadakat yüksek (itibar daha yukarıda yerleşir). Fiyatı yükseltmezsen zarar.', fx: { unit: 1.5, E: 0.8, popT: 0.15 } },
+        { id: 'ekonomik', name: 'Ekonomik', txt: 'Birim maliyet −%20; müşteri fiyata duyarlı, sadakat düşük.', fx: { unit: 0.8, E: 1.2, popT: -0.15 } },
+      ] },
+    { id: 'menu', icon: '🥐', name: 'Menü', txt: 'Geniş menü daha çok müşteri çeker ama daha çok bozulur ve emek ister.',
+      opts: [
+        { id: 'dar', name: 'Sade menü', txt: 'Talep −%8, bozulma −%40.', fx: { demand: 0.92, spoil: 0.6 } },
+        { id: 'orta', name: 'Klasik menü', txt: 'Dengeli.', fx: {} },
+        { id: 'genis', name: 'Geniş menü', txt: 'Talep +%12, bozulma ×2, ekip maaşı +%15.', fx: { demand: 1.12, spoil: 2, wage: 1.15 } },
+      ], def: 1 },
+  ],
+  market: [
+    { id: 'tedarik', icon: '🚛', name: 'Tedarikçi', txt: 'Tek büyük tedarikçi ucuzdur ama aksadığında raflar boşalır; yerel üretici pahalı ama tazedir.',
+      opts: [
+        { id: 'toptanci', name: 'Toptancılar', txt: 'Dengeli maliyet ve güvenilirlik.', fx: {} },
+        { id: 'tek', name: 'Tek büyük tedarikçi', txt: 'Birim maliyet −%6, ama satış ve tedarik çok daha dalgalı.', fx: { unit: 0.94, vol: 5 } },
+        { id: 'yerel', name: 'Yerel üretici', txt: 'Birim maliyet +%6; ürün taze (bozulma −%40), sadakat yüksek.', fx: { unit: 1.06, spoil: 0.6, popT: 0.1 } },
+      ] },
+    { id: 'cesit', icon: '🧺', name: 'Ürün çeşitliliği', txt: 'Çeşit sepeti büyütür ama fire artar.',
+      opts: [
+        { id: 'dar', name: 'Temel ürünler', txt: 'Talep −%10, fire −%40.', fx: { demand: 0.9, spoil: 0.6 } },
+        { id: 'orta', name: 'Standart raf', txt: 'Dengeli.', fx: {} },
+        { id: 'genis', name: 'Geniş çeşit', txt: 'Talep +%15, fire ×1,8, kira +%10 (daha büyük alan).', fx: { demand: 1.15, spoil: 1.8, rent: 1.1 } },
+      ], def: 1 },
+  ],
+  galeri: [
+    { id: 'stok', icon: '🚗', name: 'Araç portföyü', txt: 'Hangi araçları alıp sattığın marjı ve stok riskini belirler.',
+      opts: [
+        { id: 'sifir', name: 'Sıfır km bayi', txt: 'Dengeli marj, öngörülebilir satış.', fx: {} },
+        { id: 'ikinci', name: 'İkinci el', txt: 'Araç alış maliyeti −%6; müşteri pazarlıkçı (fiyata daha duyarlı), satış daha dalgalı.', fx: { unit: 0.94, E: 1.08, vol: 1.4 } },
+        { id: 'luks', name: 'Lüks segment', txt: 'Talep −%30, müşteri fiyata az duyarlı; satışlar çok dalgalı, kira ×1,4.', fx: { demand: 0.7, E: 0.65, vol: 1.6, rent: 1.4 } },
+      ] },
+    { id: 'pazarlik', icon: '🤝', name: 'Satış politikası', txt: 'Pazarlıklı satış daha çok araç satar ama fiyat kırar.',
+      opts: [
+        { id: 'sabit', name: 'Sabit fiyat', txt: 'Dengeli.', fx: {} },
+        { id: 'pazarlik', name: 'Pazarlığa açık', txt: 'Talep +%25, müşteri fiyata daha duyarlı, ekip maaşı +%10 (prim).', fx: { demand: 1.25, E: 1.1, wage: 1.1 } },
+      ] },
+  ],
+  lojistik: [
+    { id: 'filo', icon: '🚚', name: 'Filo', txt: 'Filonun sahipliği maliyet ve esnekliği belirler.',
+      opts: [
+        { id: 'kendi', name: 'Kendi filon', txt: 'Dengeli maliyet.', fx: {} },
+        { id: 'kira', name: 'Kiralık filo', txt: 'Kira ×1,6, ama yoğun dönemde kapasite +%20 ve daha az bakım (oynaklık −%30).', fx: { rent: 1.6, cap: 1.2, vol: 0.7 } },
+        { id: 'yesil', name: 'Elektrikli filo', txt: 'Yakıt payı düşük (birim maliyet −%10), kira ×1,8; çevreci müşteriler sadık.', fx: { unit: 0.9, rent: 1.8, popT: 0.1 } },
+      ] },
+    { id: 'guzergah', icon: '🗺️', name: 'Güzergâh', txt: 'Şehir içi sık ve kısa, şehirlerarası uzun ve yakıt yoğun.',
+      opts: [
+        { id: 'sehir', name: 'Şehir içi', txt: 'Dengeli.', fx: {} },
+        { id: 'uzun', name: 'Şehirlerarası', txt: 'Teslimat başı kapasite +%25, yakıt ve köprü maliyeti +%8, talep dalgalı.', fx: { cap: 1.25, unit: 1.08, vol: 1.5 } },
+      ] },
+  ],
+  tekno: [
+    { id: 'model', icon: '💳', name: 'Gelir modeli', txt: 'Abonelik istikrarlı, lisans satışı dalgalı ama yüksek, Ar-Ge yoğun model geleceğe yatırım.',
+      opts: [
+        { id: 'abonelik', name: 'Abonelik', txt: 'Dengeli ve istikrarlı (oynaklık −%50), müşteri sadık.', fx: { vol: 0.5, popT: 0.05 } },
+        { id: 'lisans', name: 'Lisans satışı', txt: 'Talep +%15, ama satışlar çok dalgalı ve müşteri fiyata duyarlı.', fx: { demand: 1.15, vol: 1.8, E: 1.15 } },
+        { id: 'arge', name: 'Ar-Ge yoğun', txt: 'Mühendis maaşı +%35; ürün üstün (talep +%20, fiyata az duyarlı).', fx: { wage: 1.35, demand: 1.2, E: 0.85 } },
+      ] },
+  ],
+  insaat: [
+    { id: 'sozlesme', icon: '📑', name: 'Sözleşme tipi', txt: 'Maliyet aşımı riskini kimin taşıdığını belirler.',
+      opts: [
+        { id: 'goturu', name: 'Götürü bedel', txt: 'Dengeli marj; maliyet aşımı riski sende (satış dalgalı).', fx: {} },
+        { id: 'maliyet', name: 'Maliyet + kâr', txt: 'Risk işverende: oynaklık −%60, ama marj düşük (birim maliyet +%5).', fx: { vol: 0.4, unit: 1.05 } },
+        { id: 'kamu', name: 'Kamu projeleri', txt: 'Talep +%22 ve istikrarlı, ama fiyat tavanı (müşteri fiyata çok duyarlı) ve itibar riski.', fx: { demand: 1.22, E: 1.25, vol: 0.7, popT: -0.05 } },
+      ] },
+  ],
+  restoran: [
+    { id: 'servis', icon: '🍽️', name: 'Servis modeli', txt: 'Kapasite ile servis kalitesi arasında seçim.',
+      opts: [
+        { id: 'masa', name: 'Masa servisi', txt: 'Dengeli kapasite ve kalite.', fx: {} },
+        { id: 'hizli', name: 'Hızlı servis', txt: 'Ekip kapasitesi +%35, fiyata daha duyarlı müşteri, sadakat düşük.', fx: { cap: 1.35, E: 1.15, popT: -0.1 } },
+        { id: 'fine', name: 'Fine dining', txt: 'Kapasite −%40, birim maliyet +%40; müşteri fiyata az duyarlı, sadakat yüksek. Fiyatı yükseltmeden kâr etmez.', fx: { cap: 0.6, unit: 1.4, E: 0.75, popT: 0.2 } },
+      ] },
+  ],
+};
+const leverOf = (st, sec, L) => { const sc = st.sectors[sec], i = sc && sc.lv && sc.lv[L.id]; return L.opts[i != null && L.opts[i] ? i : (L.def || 0)]; };
+// sıcak yol: çarpanlar sektör başına önbelleğe alınır; kol değişince (setLever/migrate) lvVer artar
+let lvVer = 0;
+const LV_KEYS = ['demand', 'unit', 'rent', 'wage', 'spoil', 'vol', 'cap', 'E', 'popT'];
+const LV_ONE = Object.freeze({ demand: 1, unit: 1, rent: 1, wage: 1, spoil: 1, vol: 1, cap: 1, E: 1, popT: 0 });
+function lvMul(st, sec, k) { return lvAll(st, sec)[k]; }
+function lvAll(st, sec) { // sektörün bütün kol çarpanları (sıcak yolda tek çağrı)
+  const Ls = SEC_LEVERS[sec]; if (!Ls) return LV_ONE;
+  const sc = st.sectors[sec]; let c = sc.__lv; // kayda yazılmayan (sayılamaz) önbellek alanı
+  if (!c || c.v !== lvVer) { // sektörün bütün çarpanları bir kerede hesaplanır
+    c = { v: lvVer }; for (const key of LV_KEYS) c[key] = key === 'popT' ? 0 : 1;
+    for (const L of Ls) { const fx = leverOf(st, sec, L).fx; for (const key in fx) c[key] = key === 'popT' ? c[key] + fx[key] : c[key] * fx[key]; }
+    Object.defineProperty(sc, '__lv', { value: c, writable: true, configurable: true, enumerable: false });
+  }
+  return c;
+}
+function syncLvCap(st, sec) { const c = lvMul(st, sec, 'cap'); for (const b of st.branches) if (!sec || b.sec === sec) { const cc = sec ? c : lvMul(st, b.sec, 'cap'); if (cc !== 1) b.lvCap = cc; else delete b.lvCap; } }
+const leverFee = (st, sec) => SEC[sec].C * LEVER_FEE * st.branches.filter(b => b.sec === sec).length * capexMul(st);
+const secE = (st, sec) => SEC[sec].E * lvMul(st, sec, 'E');
 const rampMul = (st, b) => { const r = SEC[b.sec].ramp; if (!r || b.born == null) return 1; return Math.min(1, 0.5 + 0.5 * Math.max(0, st.day - b.born) / r); };
 const SEC = Object.fromEntries(SECTORS.map(s => [s.id, s]));
 
@@ -1176,10 +1296,11 @@ function createState(seed, meta) {
     unlockedTabs: { finance: false, holding: false },
     goals: { offers: [], active: null, next: GOAL_PERIOD, seq: 1, done: 0, failed: 0 }, priceWar: { until: 0, next: 40 }, supplyDay: {},
     feed: [], press: defPress(), // v23: Haber Merkezi akışı, Kriz Masası
+    alertMute: {}, // v24: susturulan uyarılar (anahtar → bitiş günü)
   };
   st.settings.offline = true;
   if (st.gen > 1) st.unlockedTabs = { finance: true, holding: true }; // Global Holding kuran oyuncu her şeyi zaten bilir
-  for (const s of SECTORS) st.sectors[s.id] = { entered: false, director: false, campaign: 0, spec: null };
+  for (const s of SECTORS) st.sectors[s.id] = { entered: false, director: false, campaign: 0, spec: null, lv: {} };
   initMarket(st);
   return st;
 }
@@ -1193,7 +1314,7 @@ function migrate(s) {
   for (const [k, d] of [['cash', 0], ['day', 0], ['hearts', 3], ['peak', 0], ['rep', 50], ['personalWealth', 0]]) if (k in s && (typeof s[k] !== 'number' || !isFinite(s[k]))) s[k] = d;
   if (s.day < 0) s.day = 0;
   if (!s.sectors || typeof s.sectors !== 'object') s.sectors = {};
-  for (const sec of SECTORS) { s.sectors[sec.id] = Object.assign({ entered: false, director: false, campaign: 0, spec: null, mgr: 1, mode: null }, s.sectors[sec.id]); if (!MGR_TIERS[s.sectors[sec.id].mgr]) s.sectors[sec.id].mgr = 1; if (!MODE[s.sectors[sec.id].mode]) s.sectors[sec.id].mode = null; if (!SPECS[s.sectors[sec.id].spec]) s.sectors[sec.id].spec = null; }
+  for (const sec of SECTORS) { s.sectors[sec.id] = Object.assign({ entered: false, director: false, campaign: 0, spec: null, mgr: 1, mode: null, tpl: null, lv: {} }, s.sectors[sec.id]); { const sc = s.sectors[sec.id]; if (!sc.lv || typeof sc.lv !== 'object') sc.lv = {}; for (const k in sc.lv) { const L = (SEC_LEVERS[sec.id] || []).find(x => x.id === k); if (!L || !L.opts[sc.lv[k]]) delete sc.lv[k]; } } { const t = s.sectors[sec.id].tpl; s.sectors[sec.id].tpl = Array.isArray(t) && t.length === 3 ? t.map(Boolean) : null; } if (!MGR_TIERS[s.sectors[sec.id].mgr]) s.sectors[sec.id].mgr = 1; if (!MODE[s.sectors[sec.id].mode]) s.sectors[sec.id].mode = null; if (!SPECS[s.sectors[sec.id].spec]) s.sectors[sec.id].spec = null; }
   // bozuk ya da eksik şube kayıtları: geçersiz sektör atılır, eksik alanlar güvenli varsayılanla dolar
   s.branches = (Array.isArray(s.branches) ? s.branches : []).filter(b => b && SEC[b.sec]).map(b => {
     const S = SEC[b.sec], x = Object.assign({ lvl: 1, pop: 1, cashiers: 1, price: S.P, stock: 0, invested: S.C, autoStock: false, autoPrice: false, autoStaff: false, avgSales: S.D * 0.5 }, b);
@@ -1292,6 +1413,9 @@ function migrate(s) {
   s.feed = s.feed.filter(f => f && typeof f.t === 'string').slice(0, FEED_MAX); for (const f of s.feed) if (!FEED_CATS[f.c]) f.c = 'sirket';
   if (!s.press || typeof s.press !== 'object') s.press = defPress();
   s.press = Object.assign(defPress(), s.press); if (!s.press.cd || typeof s.press.cd !== 'object') s.press.cd = {}; if (!Array.isArray(s.press.hist)) s.press.hist = [];
+  if (!s.alertMute || typeof s.alertMute !== 'object' || Array.isArray(s.alertMute)) s.alertMute = {}; // v24
+  lvVer++; syncLvCap(s);
+  for (const k in s.alertMute) if (typeof s.alertMute[k] !== 'number') delete s.alertMute[k];
   if (s.press.open && !PRESS[s.press.open.k]) { s.mods = (s.mods || []).filter(m => m.press !== s.press.open.id); s.press.open = null; }
   s.v = SAVE_VERSION;
   return s;
@@ -1350,14 +1474,14 @@ function unitCost(st, sec) { return unitCostBase(st, sec) * (1 - supplyDisc(st, 
 function unitCostBase(st, sec) {
   let um = modMul(st, sec, 'unit');
   if (um > 1) um = 1 + (um - 1) * (1 - 0.1 * csl(st, 'coo'));
-  return SEC[sec].U * st.priceMul * costIdx(st, sec) * um * (1 - 0.04 * pk(st, 'supply')) * (megaDone(st, 'enerjiag') ? 0.92 : 1) * (specOf(st, sec) ? specOf(st, sec).unit : 1) * (1 - 0.02 * csl(st, 'prod'));
+  return SEC[sec].U * lvMul(st, sec, 'unit') * st.priceMul * costIdx(st, sec) * um * (1 - 0.04 * pk(st, 'supply')) * (megaDone(st, 'enerjiag') ? 0.92 : 1) * (specOf(st, sec) ? specOf(st, sec).unit : 1) * (1 - 0.02 * csl(st, 'prod'));
 }
 // v6: şubenin bulunduğu bölgedeki günlük tedarik dalgası
 const branchUnit = (st, b) => unitCost(st, b.sec) * ((st.supplyDay && st.supplyDay[b.reg]) || 1);
 
 const megaDemand = (st, sec) => (megaDone(st, 'teknokent') ? (sec === 'tekno' ? 1.06 * 1.15 : 1.06) : 1) * (1 + 0.04 * csl(st, 'cmo')) * (sec === 'tekno' || sec === 'medya' || sec === 'telekom' ? 1 + 0.03 * csl(st, 'cto') : 1);
 const maxCashiers = (b) => 2 + 2 * b.lvl;
-const rentOf = (st, b) => SEC[b.sec].R * (st.priceMul || 1) * (1 + 0.4 * (b.lvl - 1)) * modMul(st, b.sec, 'rent') * (megaDone(st, 'enerjiag') ? 0.92 : 1) * regOf(b).cm * ((regRule(b.reg) && regRule(b.reg).rent) || 1);
+const rentOf = (st, b) => SEC[b.sec].R * lvMul(st, b.sec, 'rent') * (st.priceMul || 1) * (1 + 0.4 * (b.lvl - 1)) * modMul(st, b.sec, 'rent') * (megaDone(st, 'enerjiag') ? 0.92 : 1) * regOf(b).cm * ((regRule(b.reg) && regRule(b.reg).rent) || 1);
 const leaderMul = (st, b) => (st.regions.leaders && st.regions.leaders[b.reg]) ? LEADER_BONUS : 1;
 // v8: gayrimenkul. Kira bölgeye göre değişir; boş mülk kira getirmez ama bakım ve emlak vergisi sürer.
 // Durgunlukta ve ayı piyasasında kiracı kaybı artar, değer düşer; satış fiyatı piyasaya ve doluluğa bağlıdır.
@@ -1388,17 +1512,17 @@ function propTick(st) { // günlük: kira, giderler, kiracı kaybı, değer değ
   }
   return net;
 }
-const capacity = (b) => b.cashiers * SEC[b.sec].K * (b.capMul || 1); // capMul: sektör uzmanlaşması
+const capacity = (b) => b.cashiers * SEC[b.sec].K * (b.capMul || 1) * (b.lvCap || 1); // capMul: sektör uzmanlaşması · lvCap: v24 sektör kolu
 function secModDemand(st, sec) { // v20: savunmacı sektörlerde genel (tüm sektör) talep şokları yumuşar
   const d = DEFENSIVE[sec]; if (!d) return modMul(st, sec, 'demand');
   let g = 1, own = 1; for (const md of st.mods) if (md.demand) { if (!md.secs) g *= md.demand; else if (md.secs.includes(sec)) own *= md.demand; }
   return modMul(st, sec, 'demand') / g * (1 + d * (g - 1));
 }
-function demandAt(st, b, price) { return demandCore(st, b) * regDemand(st, b, price) * Math.pow(refPrice(st, b.sec) / price, SEC[b.sec].E); }
+function demandAt(st, b, price) { return demandCore(st, b) * regDemand(st, b, price) * Math.pow(refPrice(st, b.sec) / price, secE(st, b.sec)); }
 function demandCore(st, b) { // fiyattan bağımsız kısım (yönetici fiyat taramasında bir kez hesaplanır)
   const s = SEC[b.sec];
   const camp = st.sectors[b.sec].campaign > 0 ? 1.35 : 1;
-  return s.D * Math.pow(lvlMul(b.lvl), s.G) * rampMul(st, b) * (hasMgr(b) ? mgrTier(st, b.sec).eff : 1) * b.pop * camp * secModDemand(st, b.sec) * repMul(st) * (1 + 0.05 * pk(st, 'demand')) * rivalPressure(st, b.sec) * megaDemand(st, b.sec) * regOf(b).dm * (DEFENSIVE[b.sec] ? 1 + DEFENSIVE[b.sec] * (econDemand(st) - 1) : econDemand(st)) * secDemandMul(st, b.sec) * holdSecMul(st, b.sec);
+  return s.D * lvMul(st, b.sec, 'demand') * Math.pow(lvlMul(b.lvl), s.G) * rampMul(st, b) * (hasMgr(b) ? mgrTier(st, b.sec).eff : 1) * b.pop * camp * secModDemand(st, b.sec) * repMul(st) * (1 + 0.05 * pk(st, 'demand')) * rivalPressure(st, b.sec) * megaDemand(st, b.sec) * regOf(b).dm * (DEFENSIVE[b.sec] ? 1 + DEFENSIVE[b.sec] * (econDemand(st) - 1) : econDemand(st)) * secDemandMul(st, b.sec) * holdSecMul(st, b.sec);
 }
 // v6: bölge kuralının talebe etkisi (sektör bonusu, kalite duyarlılığı, fiyat savaşı)
 function regDemand(st, b, price) {
@@ -1412,7 +1536,7 @@ function regDemand(st, b, price) {
 const wageMulOf = (st, sec) => st.wageMul * modMul(st, sec, 'wage');
 function wagesOf(st, b) {
   const s = SEC[b.sec];
-  return wageMulOf(st, b.sec) * (b.cashiers * s.Wc * (1 - 0.03 * csl(st, 'hr')) + mgrMul(st) * ((b.autoStock ? s.Wd : 0) + (hasMgr(b) ? s.Wm * mgrTier(st, b.sec).wage : 0)));
+  return wageMulOf(st, b.sec) * (b.cashiers * s.Wc * lvMul(st, b.sec, 'wage') * (1 - 0.03 * csl(st, 'hr')) + mgrMul(st) * ((b.autoStock ? s.Wd : 0) + (hasMgr(b) ? s.Wm * mgrTier(st, b.sec).wage : 0)));
 }
 const directorWage = (st, sec) => SEC[sec].Wdir * wageMulOf(st, sec) * mgrMul(st) * (1 - 0.05 * csl(st, 'ceo'));
 const regOf = (b) => REG[b.reg] || REGIONS[0];
@@ -1523,7 +1647,9 @@ const TUT = [
   { id: 'look', icon: '🔎', t: 'Gelir ve giderini incele', x: 'Sektör kartına dokun. Şube kartında günlük ciro, maaş ve kira yazar; kâr = ciro − ürün maliyeti − maaş − kira.', ok: (st, f) => f.view, cta: { open: 'bufe', l: 'Büfeye git' }, r: 5e3 },
   { id: 'stock', icon: '📦', t: 'Stok al', x: 'Stok biterse satış durur. Stok azalınca şube kartında 📦 Stok al ya da sektör sayfasında Toplu Stok Siparişi kullan.', ok: (st, f) => f.stock || st.branches.some(b => b.autoStock), r: 5e3 },
   { id: 'price', icon: '🏷️', t: 'Fiyatı ayarla', x: 'Ucuz fiyat çok müşteri, pahalı fiyat yüksek marj getirir. Fiyat ± ile dene ya da Yardımcı modda öneriyi uygula.', ok: (st, f) => f.price || st.branches.some(b => b.autoPrice), r: 5e3 },
-  { id: 'staff', icon: '👥', t: 'Satış ekibini büyüt', x: 'Kuyruk varsa müşteri kaçar. Ekip + ile kapasiteyi artır; maaşı kârı geçmesin.', ok: (st, f) => f.staff || st.branches.some(b => b.cashiers >= 2), r: 10e3 },
+  { id: 'staff', icon: '👥', t: 'Satış ekibini büyüt', x: 'Kuyruk varsa müşteri kaçar. Ekip + ile kapasiteyi artır; maaşı kârı geçmesin.',
+    xf: (st) => { const b = st.branches.find(x => lostProfit(st, x) >= 1); return b ? SEC[b.sec].name + ' #' + b.id + ' günde ' + qty(b.last.demand) + ' müşteri görüyor ama ekibi ' + qty(capacity(b)) + ' kişiye yetişiyor: günde ~' + money(lostProfit(st, b)) + ' kâr kaçıyor. Şube kartında Ekip + ile bir satış ekibi ekle.' : null; },
+    ok: (st) => st.branches.some(b => b.cashiers >= 2 || b.autoStaff) && !st.branches.some(b => !b.autoStaff && b.cashiers < maxCashiers(b) && lostProfit(st, b) > SEC[b.sec].Wc * wageMulOf(st, b.sec)), r: 10e3 },
   { id: 'grow', icon: '📈', t: 'İlk büyüme kararı', x: 'İkinci şubeyi aç ya da mevcut şubeyi yükselt. Yükseltme talebi, yeni şube toplam kapasiteyi artırır.', ok: (st) => st.branches.length >= 2 || st.branches.some(b => b.lvl >= 2), r: 20e3 },
   { id: 'auto', icon: '🤖', t: 'Otomasyonu dene (isteğe bağlı)', x: 'Sektör sayfasında Yönetim seviyesini Yarı ya da Tam otomatik yap. Yöneticiler maaş alır ama sen yokken de çalışırlar.', ok: (st, f) => f.auto || st.branches.some(b => b.autoStock || b.autoPrice || b.autoStaff), r: 10e3 },
   { id: 'fin', icon: '🏦', t: 'Finans sekmesini aç', x: '250 Bin ₺ net değerde banka, borsa, gayrimenkul ve ihaleler açılır.', ok: (st) => st.unlockedTabs.finance, r: 25e3 },
@@ -1543,7 +1669,7 @@ function tutTick(st) { // sıradaki adımlar tamamlandıysa ödül verir (birden
   }
   if (TUT.every(x => x.id in T.got)) { T.done = true; if (!T.off) log(st, '🎓 Başlangıç Rehberi bitti. Artık holding senin: Pazarlar, ihaleler, mega projeler seni bekliyor.', 'unlock'); }
 }
-const TUT_FLAG = { stock: 'stock', stockAll: 'stock', price: 'price', applyTip: 'price', staff: 'staff', setMode: 'auto', toggle: 'auto', setAll: 'auto' };
+const TUT_FLAG = { stock: 'stock', stockAll: 'stock', price: 'price', applyTip: 'price', staff: 'staff', setMode: 'auto', toggle: 'auto', setAll: 'auto', setTpl: 'auto' };
 function checkUnlocks(st) {
   const nw = netWorth(st), u = st.unlockedTabs;
   if (!u.finance && (nw >= UNLOCK_FIN_NW || st.peak >= UNLOCK_FIN_NW)) { u.finance = true; log(st, '🔓 Finans sekmesi açıldı: banka, borsa, gayrimenkul ve İhale Masası.', 'unlock'); if (typeof onUnlock === 'function') onUnlock('finance'); }
@@ -1773,19 +1899,46 @@ function policyPick(st, c, p, pol) {
 }
 const POLICY_WHO = { safe: 'danışman güvenli seçeneği seçti', rep: 'politika: itibarı koru', cash: 'politika: nakdi koru' };
 
-function newBranch(st, sec, cost, reg) {
+// v24: yeni şubenin otomasyonu tek, görünür bir kurala bağlıdır. Öncelik sırası:
+//  1) şube açarken oyuncunun seçtiği kaynak şube ("#3'ten kopyala")
+//  2) sektörün yönetim seviyesi (Manuel / Yardımcı / Yarı / Tam otomatik)
+//  3) sektörün yeni şube ayarı (bir şubeden "Yeni şubeler böyle açılsın" ile kaydedilir)
+//  4) holding varsayılanı (Ayarlar) ve sektörde en son açılan şubede açık olanlar (PR 31)
+// Kural yalnızca açılış anında uygulanır; sonradan bir şubede yapılan değişiklik başka şubeye dokunmaz.
+const AUTO_KEYS = ['autoStock', 'autoPrice', 'autoStaff'];
+const AUTO_LBL = { autoStock: 'stok', autoPrice: 'fiyat', autoStaff: 'kadro' };
+function autoTxt(set) { const on = AUTO_KEYS.filter((k, i) => set[i]).map(k => AUTO_LBL[k]); return on.length ? 'otomatik ' + on.join(', ') : 'otomasyon kapalı'; }
+function newBranchAuto(st, sec, copyFrom) {
+  const src = copyFrom != null ? st.branches.find(x => x.id === copyFrom) : null;
+  if (src) return { set: AUTO_KEYS.map(k => !!src[k]), why: SEC[src.sec].name + ' #' + src.id + ' şubesinden kopyalandı', src: 'copy' };
+  const sc = st.sectors[sec] || {}, M = MODE[sc.mode];
+  if (M) return { set: M.set.slice(), why: 'sektörün yönetim seviyesi (' + M.name + ')', src: 'mode' };
+  if (Array.isArray(sc.tpl)) return { set: AUTO_KEYS.map((k, i) => !!sc.tpl[i]), why: 'sektörün yeni şube ayarı', src: 'tpl' };
+  const sib = st.branches.filter(x => x.sec === sec).pop();
+  const set = AUTO_KEYS.map(k => !!(st.settings[k] || (sib && sib[k])));
+  const fromSib = sib && AUTO_KEYS.some((k, i) => set[i] && !st.settings[k]);
+  return { set, why: fromSib ? 'son açılan #' + sib.id + ' şubesinin ayarları' : 'holding varsayılanı (Ayarlar)', src: fromSib ? 'sibling' : 'holding' };
+}
+// Sektör seviyesi seçiliyken bir şube ondan ayrılırsa seviye "Karma"ya döner; yeni şube kuralı seviyenin ayarı olarak korunur.
+function modeCheck(st, sec) {
+  const sc = st.sectors[sec], M = sc && MODE[sc.mode]; if (!M) return;
+  if (st.branches.some(b => b.sec === sec && AUTO_KEYS.some((k, i) => !!b[k] !== M.set[i]))) { sc.tpl = M.set.slice(); sc.mode = null; }
+}
+function newBranch(st, sec, cost, reg, copyFrom) {
   const s = SEC[sec];
+  const A = newBranchAuto(st, sec, copyFrom);
   const b = {
     id: st.nextId++, sec, reg: reg || st.regions.expand || 'mahalle', lvl: 1, pop: 1, cashiers: 1,
     price: basePrice(st, sec), stock: s.D * 4, invested: cost,
-    autoStock: st.settings.autoStock, autoPrice: st.settings.autoPrice, autoStaff: st.settings.autoStaff,
+    autoStock: A.set[0], autoPrice: A.set[1], autoStaff: A.set[2],
     avgSales: s.D * 0.5, avgProfit: 0,
     last: { demand: 0, sold: 0, rev: 0, profit: 0, stockout: false, restocked: 0 }, born: st.day,
   };
   const sp = specOf(st, sec); if (sp) b.capMul = sp.cap;
-  const M = MODE[st.sectors[sec] && st.sectors[sec].mode]; if (M) [b.autoStock, b.autoPrice, b.autoStaff] = M.set; // v10: sektör seviyesine uyar
+  { const lc = lvMul(st, sec, 'cap'); if (lc !== 1) b.lvCap = lc; } // v24: sektör kolu
   st.branches.push(b);
   st.cash -= cost;
+  newBranch.why = A.why; // yalnızca açılış günlüğü için (kayda yazılmaz)
   return b;
 }
 
@@ -1793,6 +1946,46 @@ function newBranch(st, sec, cost, reg) {
 const STOCK_DAYS = [3, 5, 7, 14], LOW_STOCK_DAYS = 1.5;
 const stockDaily = (b) => Math.max(b.avgSales, SEC[b.sec].D * 0.5);
 const stockDaysLeft = (b) => (b.avgSales > 0 ? b.stock / b.avgSales : 99);
+// v24: uyarı merkezi. Uyarılar her gün şube durumundan yeniden hesaplanır: sorun çözülünce kendiliğinden kaybolur.
+// Aynı türdeki uyarılar birleşir; oyuncu bir uyarıyı 10 gün susturabilir. Susturma, uyarının şube kümesine bağlıdır:
+// başka bir şubede aynı sorun çıkarsa uyarı yeniden görünür.
+const ALERT_MUTE_DAYS = 10, LOSS_ALERT_DAYS = 14, PRICE_HI = 1.6;
+const ALERT_DEF = {
+  out:      { sev: 4, icon: '📦', one: 'stoğu bitti, müşteri kaçıyor', many: 'şubede stok bitti', fix: 'Stok al ya da otomatik stoğu aç.' },
+  autoOut:  { sev: 4, icon: '💸', one: 'otomatik stok için kasada nakit yok', many: 'şubede otomatik stok nakit bulamadı', fix: 'Kasaya nakit gir (Finans) ya da zarar eden şubeyi gözden geçir.' },
+  queue:    { sev: 3, icon: '👥', one: 'kuyruk var, satış ekibi yetmiyor', many: 'şubede kuyruk var', fix: 'Satış ekibi ekle ya da otomatik kadroyu aç.' },
+  low:      { sev: 2, icon: '📦', one: 'stoğu 1,5 günden az', many: 'şubede stok azalıyor', fix: 'Toplu stok siparişi ver.' },
+  priceLo:  { sev: 2, icon: '🏷️', one: 'maliyetinin altında satıyor', many: 'şube maliyetin altında satıyor', fix: 'Fiyatı artır ya da otomatik fiyatı aç.' },
+  queueMax: { sev: 1, icon: '⬆️', one: 'en kalabalık ekiple bile yetişemiyor', many: 'şube kapasitesinin sınırında', fix: 'Şubeyi yükselt: kapasite ve ekip sınırı artar.' },
+  priceHi:  { sev: 1, icon: '🏷️', one: 'fiyatı çok yüksek, itibarı düşüyor', many: 'şubede fiyat çok yüksek', fix: 'Fiyatı düşür ya da otomatik fiyatı aç.' },
+  loss:     { sev: 1, icon: '📉', one: 'iki haftadır zarar ediyor', many: 'şube iki haftadır zarar ediyor', fix: 'Fiyat, ekip ve stoğu gözden geçir; düzelmezse sat.' },
+};
+// v24 (Aşama E): kuyruk yüzünden kaçan günlük kâr (talep − kapasite) × birim marj. Oyuncuya kadronun değerini rakamla gösterir.
+function lostProfit(st, b) { const L = b.last || {}, gap = Math.max(0, (L.demand || 0) - capacity(b)); return gap * Math.max(0, b.price * leaderMul(st, b) - branchUnit(st, b)); }
+function branchIssues(st, b) {
+  const L = b.last || {}, out = [];
+  if (L.stockout) out.push(b.autoStock ? 'autoOut' : 'out');
+  else if (!b.autoStock && b.avgSales > 0 && stockDaysLeft(b) < LOW_STOCK_DAYS) out.push('low');
+  if (st.day > 2 && L.demand > capacity(b) * 1.15) { if (b.cashiers >= maxCashiers(b)) out.push('queueMax'); else if (!b.autoStaff) out.push('queue'); }
+  if (!b.autoPrice) { if (b.price > refPrice(st, b.sec) * PRICE_HI) out.push('priceHi'); else if (b.price < branchUnit(st, b)) out.push('priceLo'); }
+  if (!L.stockout && b.avgProfit < 0 && st.day - (b.born || 0) > (SEC[b.sec].ramp || 0) + LOSS_ALERT_DAYS) out.push('loss');
+  return out;
+}
+function alertsOf(st, all) {
+  const by = {};
+  for (const b of st.branches) for (const k of branchIssues(st, b)) (by[k] = by[k] || []).push(b);
+  const mute = st.alertMute || {}, list = [];
+  for (const k in by) {
+    const D = ALERT_DEF[k], bs = by[k], key = k + ':' + bs.map(b => b.id).sort((x, y) => x - y).join(',');
+    const name = (b) => SEC[b.sec].name + ' #' + b.id;
+    let text = bs.length === 1 ? name(bs[0]) + ' ' + D.one : bs.length + ' ' + D.many + ' (' + bs.slice(0, 3).map(name).join(', ') + (bs.length > 3 ? '…' : '') + ')';
+    if (k === 'queue' || k === 'queueMax') { const lp = bs.reduce((x, b) => x + lostProfit(st, b), 0); if (lp >= 1) text += ' · günde ~' + money(lp) + ' kâr kaçıyor'; }
+    const muted = (mute[key] || 0) > st.day;
+    if (muted && !all) continue;
+    list.push({ k, key, sev: D.sev, icon: D.icon, text, fix: D.fix, ids: bs.map(b => b.id), sec: bs[0].sec, muted });
+  }
+  return list.sort((a, b) => b.sev - a.sev || b.ids.length - a.ids.length);
+}
 function stockAllPlan(st, sec, days) {
   const items = []; let cost = 0;
   for (const b of st.branches) {
@@ -1816,12 +2009,12 @@ function tipPlan(st, b) { const pl = managerPlan(st, Object.assign({}, b, { auto
 function managerPlan(st, b) {
   const s = SEC[b.sec], P0 = refPrice(st, b.sec), u = branchUnit(st, b), wc = s.Wc * wageMulOf(st, b.sec), lm = leaderMul(st, b);
   let best = { p: b.price, n: b.cashiers, v: -Infinity };
-  const nMin = b.autoStaff ? 1 : b.cashiers, nMax = b.autoStaff ? maxCashiers(b) : b.cashiers, core = demandCore(st, b);
+  const nMin = b.autoStaff ? 1 : b.cashiers, nMax = b.autoStaff ? maxCashiers(b) : b.cashiers, core = demandCore(st, b), E = secE(st, b.sec), K = s.K * (b.capMul || 1) * (b.lvCap || 1);
   for (let f = 0.6; f <= 1.6001; f += 0.05) {
     const p = b.autoPrice ? P0 * f : b.price;
-    const d = core * regDemand(st, b, p) * Math.pow(P0 / p, s.E);
+    const d = core * regDemand(st, b, p) * Math.pow(P0 / p, E);
     for (let n = nMin; n <= nMax; n++) {
-      const v = Math.min(d, n * s.K) * (p * lm - u) - n * wc; // Pazar Lideri cirosu dahil
+      const v = Math.min(d, n * K) * (p * lm - u) - n * wc; // Pazar Lideri cirosu dahil (v24: kapasite kolu ve uzmanlaşma dahil)
       if (v > best.v) best = { p, n, v };
     }
     if (!b.autoPrice) break;
@@ -1835,7 +2028,7 @@ function simDay(st) {
   econTick(st); // v19: makroekonomi günün maliyet, fiyat ve talebini belirler
   supplyTick(st); // v20: iç tedarik zinciri
   let dayProfit = 0;
-  const report = { restocks: [], lowStock: [], sales: {}, loanPaid: 0, loanInt: 0, tax: 0, wages: 0, brRent: 0, bySec: {}, xtra: 0, xtraBy: {}, rev: 0, revBySec: {} };
+  const report = { restocks: [], lowStock: [], stockOut: [], sales: {}, loanPaid: 0, loanInt: 0, tax: 0, wages: 0, brRent: 0, bySec: {}, xtra: 0, xtraBy: {}, rev: 0, revBySec: {} };
   // v17: önceki günün kapanışından bu yana işlenen tek seferlik kalemler bugünün kâr/zararına yazılır
   if (st.xtra && st.xtra.sum) { dayProfit += st.xtra.sum; report.xtra = st.xtra.sum; report.xtraBy = st.xtra.by; }
   st.xtra = { sum: 0, by: {} };
@@ -1850,14 +2043,15 @@ function simDay(st) {
     const u = branchUnit(st, b);
     // v11: oyuncu yokken müdürü/direktörü olmayan şube kepenk kapatır: satış ve personel maaşı yok, kira sürer
     const closed = st.offlineSim && !(b.autoPrice || b.autoStaff || st.sectors[b.sec].director);
-    const d = closed ? 0 : demandAt(st, b, b.price) * (1 + s.vol * hashNoise(st.seed, st.day, b.id)); // v8: sektöre özgü günlük dalgalanma
+    const lv = lvAll(st, b.sec); // v24: sektör kolu çarpanları
+    const d = closed ? 0 : demandAt(st, b, b.price) * (1 + Math.min(0.9, s.vol * lv.vol) * hashNoise(st.seed, st.day, b.id)); // v8: sektöre özgü günlük dalgalanma
     const cap = capacity(b) * (1 - Math.min(LOAD_MAX, loadBySec[b.sec] || 0)); // v12: sözleşme işi şube kapasitesini bağlar
     const sold = Math.min(d, cap, b.stock);
     const rev = sold * b.price * leaderMul(st, b); // Pazar Lideri bölgelerde ciro +%15
     b.stock -= sold;
     const wages = closed ? 0 : wagesOf(st, b), rent = rentOf(st, b);
     st.cash += rev - wages - rent; report.wages += wages; report.brRent += rent;
-    const waste = closed ? 0 : b.stock * s.spoil * (1 - 0.1 * csl(st, 'logi')); b.stock -= waste; // v8: taze ürün bozulur; fazla stok tutmak maliyetlidir
+    const waste = closed ? 0 : b.stock * s.spoil * lv.spoil * (1 - 0.1 * csl(st, 'logi')); b.stock -= waste; // v8: taze ürün bozulur; fazla stok tutmak maliyetlidir
     const profit = rev - sold * u - waste * u - wages - rent;
     dayProfit += profit; report.bySec[b.sec] = (report.bySec[b.sec] || 0) + profit;
     report.rev += rev; report.revBySec[b.sec] = (report.revBySec[b.sec] || 0) + rev; // v18: panel grafikleri için ciro
@@ -1869,7 +2063,7 @@ function simDay(st) {
     const stockoutFrac = d > 0 ? Math.max(0, served - sold) / d : 0;
     const capFrac = d > 0 ? Math.max(0, d - cap) / d : 0;
     const pr = b.price / refPrice(st, b.sec);
-    b.pop += 0.02 * (1.25 - b.pop) - 0.25 * stockoutFrac - 0.05 * capFrac - (pr > 1.6 ? 0.1 * (pr - 1.6) : 0);
+    b.pop += 0.02 * (1.25 + lv.popT - b.pop) - 0.25 * stockoutFrac - 0.05 * capFrac - (pr > 1.6 ? 0.1 * (pr - 1.6) : 0);
     b.pop = Math.max(0.3, Math.min(1.5, b.pop));
 
     b.last = { demand: d, sold, rev, profit, stockout: stockoutFrac > 0.01, restocked: 0 };
@@ -1880,6 +2074,8 @@ function simDay(st) {
       const q = buyStockQty(st, b, b.avgSales * 5 - b.stock, (b.avgProfit == null ? b.last.profit : b.avgProfit) > 0 ? supFloor : 0);
       if (q > 0) { b.last.restocked = q; report.restocks.push(b.id); }
     }
+    // v24: stok bittiğinde (otomatik stokta nakit yetmediğinde de) bir kez bildir; stok gelince yeniden kurulur
+    if (b.last.stockout && !b.outWarn) { b.outWarn = true; report.stockOut.push(b.id); } else if (!b.last.stockout && b.stock > 0) b.outWarn = false;
     // v9: elle stoklanan şubede stok azalınca bir kez uyar (stok toparlanınca uyarı yeniden kurulur)
     if (!b.autoStock) {
       const left = stockDaysLeft(b);
@@ -2024,6 +2220,7 @@ function simDay(st) {
     st.nextEvent = st.day + 24 + Math.floor(rnd(st) * 24);
   }
   // karar kartları
+  if (st.pending && !CARD[st.pending.id]) st.pending = null; // v24: tanımı kalmamış kart oyunu durdurmasın
   if (st.pending && st.day >= st.pending.deadline) resolveCard(st, CARD[st.pending.id].def, 'süre doldu, güvenli seçenek uygulandı');
   else if (!st.pending && st.day >= st.nextCard && st.branches.length) {
     spawnCard(st);
@@ -2464,6 +2661,7 @@ function resolveCard(st, idx, who) {
   const p = st.pending; if (!p) return 'Bekleyen karar yok.';
   const c = CARD[p.id], o = c && c.opts[idx]; if (!o) return 'Geçersiz seçenek.';
   st.pending = null; st.stats.cards++;
+  const before = { cash: st.cash, rep: st.rep, hearts: st.hearts, n: st.branches.length, mods: st.mods.length, wage: st.wageMul };
   log(st, c.icon + ' ' + c.title + ': "' + o.label + '"' + (who ? ' (' + who + ')' : ''), 'card');
   applyFx(st, o.fx, p, c.title);
   if (o.risk) {
@@ -2471,6 +2669,18 @@ function resolveCard(st, idx, who) {
     if (rnd(st) < prob) { log(st, '⚠️ ' + o.risk.badText, 'bad'); applyFx(st, o.risk.bad, p, c.title); }
     else { log(st, '✅ ' + o.risk.goodText, 'good'); applyFx(st, o.risk.good, p, c.title); }
   }
+  // v24 (Aşama E): kararın sonucu tek satırda, rakamla
+  const parts = [], dc = st.cash - before.cash, dr = st.rep - before.rep;
+  if (Math.abs(dc) >= 1) parts.push((dc > 0 ? '💰 +' : '💸 ') + money(dc));
+  if (Math.abs(dr) >= 0.5) parts.push('⭐ ' + (dr > 0 ? '+' : '') + Math.round(dr));
+  if (st.hearts < before.hearts) parts.push('❤ −' + (before.hearts - st.hearts));
+  if (st.branches.length < before.n) parts.push('🏪 ' + (before.n - st.branches.length) + ' şube devredildi');
+  if (Math.abs(st.wageMul / before.wage - 1) > 1e-6) parts.push('👥 maaşlar ' + (st.wageMul > before.wage ? '+' : '') + Math.round((st.wageMul / before.wage - 1) * 100) + '% (kalıcı)');
+  for (const m of st.mods.slice(before.mods)) { const bits = []; if (m.demand) bits.push('talep ' + (m.demand > 1 ? '+' : '') + Math.round((m.demand - 1) * 100) + '%'); if (m.unit) bits.push('maliyet ' + (m.unit > 1 ? '+' : '') + Math.round((m.unit - 1) * 100) + '%'); if (bits.length) parts.push('📊 ' + bits.join(', ') + ' · ' + m.days + ' gün'); }
+  if (o.fx && o.fx.price) parts.push('🏷️ fiyatlar ' + (o.fx.price > 1 ? '+' : '') + Math.round((o.fx.price - 1) * 100) + '%');
+  if (o.fx && o.fx.campaign) parts.push('📣 10 günlük kampanya');
+  st.lastOutcome = { day: st.day, title: c.title, parts };
+  log(st, '↳ Sonuç: ' + (parts.length ? parts.join(' · ') : 'görünür bir değişiklik yok'), dc < 0 || dr < 0 || st.hearts < before.hearts ? 'bad' : 'good');
   return true;
 }
 
@@ -2896,6 +3106,9 @@ function creditRoom(st) {
   return Math.max(0, lim * crisisMul(st, 'credit') - loanDebt(st) - Math.max(0, -st.cash)); // v14: krizde banka limiti daraltır
 }
 function loanLimit(st) { return bankOpen(st) ? creditRoom(st) : 0; }
+// Esnaf kredisi: Banka açılmadan önce, aktif kredin yokken tek seferde küçük bir başlangıç kredisi (90 gün, sabit faiz).
+const STARTER_LOAN = 50e3, STARTER_TERM = 1;
+const starterLoan = (st) => (bankOpen(st) || st.loans.length ? 0 : Math.min(STARTER_LOAN, Math.floor(creditRoom(st) / 1000) * 1000));
 // v7: tedarikçi vadesi. Otomatik stok, kasa geçici olarak eksiye düşse de kârlı şubeleri günde en çok 3 günlük satışla besleyebilir;
 // toplam eksi bakiye şirket varlıklarının %60'ını (kredi borcu düşülmüş) aşamaz: kredi limitini delmenin yolu değildir.
 // Eksi bakiyenin güven (❤) cezası aynen sürer; vade yalnızca kârlı şubelerin stoksuz kalıp batma sarmalını keser.
@@ -2910,6 +3123,73 @@ const propPrice = (st, type) => PROP[type].price * st.priceMul * capexMul(st) * 
 const periodTax = (st, profit) => bracketTax(profit) * (1 - 0.04 * csl(st, 'cfo'));
 const loanRate = (st, t) => LOAN_TERMS[t].rate * (1 + (50 - st.rep) / 100) * (1 - 0.2 * pk(st, 'bank')) * (1 - 0.08 * csl(st, 'cfo')) * (megaDone(st, 'banka') ? 0.6 : 1) * crisisMul(st, 'rate') * rateIdx(st);
 
+// v24 (Aşama B): finans ekranının hesapları. Ekran ve kredi eylemi aynı teklif hesabını kullanır.
+const LOAN_MIN = 10e3, LOAN_MAX_N = 3;
+function loanQuote(st, amount, term, variable) {
+  const t = LOAN_TERMS[term]; if (!t) return null;
+  const rate = loanRate(st, term) * (variable ? LOAN_VAR_DISC : 1), total = amount * (1 + rate), daily = total / t.days;
+  const base = Math.max(0, cashStatus(st).profitDay); // son 30 günün ortalama günlük kârı (faiz gideri düşülmüş)
+  const share = base > 0 ? daily / base : Infinity; // taksit, son 30 günün ortalama günlük kârının ne kadarı
+  const risk = share <= 0.25 ? 'low' : share <= 0.6 ? 'mid' : 'high';
+  return { amount, term, days: t.days, rate, total, interest: total - amount, daily, share, risk, variable: !!variable };
+}
+const RISK_TXT = { low: ['🟢', 'Düşük risk'], mid: ['🟡', 'Orta risk'], high: ['🔴', 'Yüksek risk'] };
+// Kredi neden çekilemiyor? Boş dizi = çekilebilir. Her madde oyuncunun ne yapabileceğini de söyler.
+function creditBlockers(st) {
+  const out = [];
+  if (st.restructuringDays > 0) out.push('⚖️ Kayyum sürecinde yeni kredi verilmez. Kasayı artıya çevirip kayyumdan çık.');
+  if (!bankOpen(st)) {
+    if (st.loans.length) out.push('🤝 Esnaf kredin sürüyor. Kapatınca yenisini çekebilirsin; büyük krediler ' + RANKS[BANK_RANK][1] + ' rütbesinde (' + money(RANKS[BANK_RANK][0]) + ' net değer) açılır.');
+    else if (starterLoan(st) < LOAN_MIN) out.push('📉 Esnaf kredisi için şirket varlıkların yetmiyor: limit ' + money(creditRoom(st)) + ' (en az ' + money(LOAN_MIN) + ' gerekir). Borcunu azalt ya da şirket değerini artır.');
+    return out;
+  }
+  if (st.loans.length >= LOAN_MAX_N) out.push('🏦 Aynı anda en fazla ' + LOAN_MAX_N + ' kredi kullanılabilir. Birini kapatınca yeni kredi çekebilirsin.');
+  const lim = loanLimit(st);
+  if (lim < LOAN_MIN) {
+    const debt = loanDebt(st), neg = Math.max(0, -st.cash);
+    out.push('📉 Kredi limitin ' + money(lim) + ': limit şirket varlıklarının %60\'ı' + (crisisMul(st, 'credit') < 1 ? ', krizde %' + Math.round((1 - crisisMul(st, 'credit')) * 100) + ' daraltılmış' : '') + '; ' + (debt ? money(debt) + ' kredi borcu ' : '') + (neg ? (debt ? 've ' : '') + money(neg) + ' eksi kasa ' : '') + 'düşülüyor.');
+  }
+  return out;
+}
+// Son 30 günün nakit tablosu: kâr, kasa değişimi, faiz, borç ve dayanma süresi
+function cashStatus(st) {
+  const h = st.hist || [], n = Math.min(30, h.length), H = h.slice(h.length - n);
+  let profit = 0, interest = 0; for (const x of H) { profit += x.profit || 0; interest += x.i || 0; }
+  const c0 = n ? (n < h.length ? h[h.length - n - 1].c : (H[0].c != null ? H[0].c - (H[0].profit || 0) : st.cash)) : st.cash;
+  const flowDay = n ? (st.cash - (c0 != null ? c0 : st.cash)) / n : 0, profitDay = n ? profit / n : 0;
+  let inst = 0; for (const l of st.loans) inst += Math.min(l.daily, l.left);
+  const debt = loanDebt(st) + (st.taxDebt || 0) + Math.max(0, -st.cash);
+  const runway = flowDay < 0 ? Math.max(0, st.cash) / -flowDay : Infinity;
+  return { days: n, profitDay, flowDay, interest, inst, debt, loanDebt: loanDebt(st), taxDebt: st.taxDebt || 0, runway };
+}
+// Önümüzdeki günlerin bilinen şirket ödemeleri (kredi taksitleri, kurumlar vergisi, ruhsat harcı)
+function payCalendar(st, days) {
+  days = days || 30; const items = [];
+  for (const l of st.loans) {
+    const left = Math.ceil(l.left / Math.max(1e-9, l.daily)), n = Math.min(days, left);
+    if (n > 0) items.push({ day: st.day + 1, until: st.day + n, kind: 'loan', text: '🏦 Kredi taksiti (' + money(l.amount) + ', ' + left + ' gün kaldı)', amt: Math.min(l.left, l.daily * n), daily: l.daily });
+    if (left <= days) items.push({ day: st.day + left, kind: 'loanEnd', text: '✅ Kredi biter (' + money(l.amount) + ')', amt: 0 });
+  }
+  for (let d = (Math.floor(st.day / TAX_PERIOD) + 1) * TAX_PERIOD; d <= st.day + days; d += TAX_PERIOD) {
+    const est = d === (Math.floor(st.day / TAX_PERIOD) + 1) * TAX_PERIOD ? periodTax(st, Math.max(0, st.taxAcc + Math.max(0, cashStatus(st).profitDay) * (d - st.day))) * econOf(st).taxAdj : periodTax(st, Math.max(0, cashStatus(st).profitDay * TAX_PERIOD)) * econOf(st).taxAdj;
+    if (est > 0) items.push({ day: d, kind: 'tax', text: '🧾 Kurumlar vergisi (tahmini)', amt: est });
+    let lic = 0; for (const b of st.branches) lic += rentOf(st, b);
+    if (lic > 0) items.push({ day: d, kind: 'license', text: '🏛️ Belediye ve ruhsat harçları', amt: lic });
+  }
+  if (st.taxDebt > 0.5) items.push({ day: st.day + 1, kind: 'taxDebt', text: '🧾 Vergi borcu (kasa artıdayken kendiliğinden ödenir)', amt: st.taxDebt });
+  return items.sort((a, b) => a.day - b.day);
+}
+// Borçsuz finansman seçenekleri: kişisel servetten sermaye, tedarikçi vadesi, atıl ya da zarar eden varlık satışı
+function altFinance(st) {
+  const out = [];
+  if (st.personalWealth >= 1000) out.push({ k: 'inject', text: '👛 Sermaye artırımı: kişisel servetinden (' + money(st.personalWealth) + ') şirkete faizsiz aktar.', amt: st.personalWealth });
+  const sl = supplierLine(st); if (sl > 0) out.push({ k: 'supplier', text: '🚚 Tedarikçi vadesi: otomatik stoklu kârlı şubeler kasa eksiye düşse de ' + money(sl) + ' kadar stok alabilir (eksi kasa günlük faiz ve ❤ riski taşır).', amt: sl });
+  const weak = st.branches.filter(b => b.avgProfit < 0 && st.day - (b.born || 0) > (SEC[b.sec].ramp || 0) + LOSS_ALERT_DAYS).sort((a, b) => a.avgProfit - b.avgProfit)[0];
+  if (weak && st.branches.length > 1) out.push({ k: 'sell', id: weak.id, text: '📉 Zarar eden ' + SEC[weak.sec].name + ' #' + weak.id + ' (günde ' + money(weak.avgProfit) + '): satarsan ' + money(weak.invested * 0.5) + ' nakit.', amt: weak.invested * 0.5 });
+  const pv = portfolioValue(st); if (pv > 0) out.push({ k: 'stocks', text: '📈 Borsadaki hisselerin: ' + money(pv) + ' (Finans › Borsa).', amt: pv });
+  return out;
+}
+
 // Oyuncu eylemleri. Her biri başarılıysa true, değilse hata metni döndürür.
 const ACTIONS = {
   enter(st, sec) {
@@ -2918,20 +3198,21 @@ const ACTIONS = {
     if (curRank(st) < SECTOR_RANK[sec]) return s.name + ' sektörü ' + RANKS[SECTOR_RANK[sec]][1] + ' rütbesinde açılır.';
     if (st.cash < s.C) return 'Yeterli nakit yok.';
     sc.entered = true;
-    newBranch(st, sec, s.C);
-    log(st, s.icon + ' ' + s.name + ' sektörüne girdin! İlk şuben açıldı.', 'open');
+    const b = newBranch(st, sec, s.C);
+    log(st, s.icon + ' ' + s.name + ' sektörüne girdin! İlk şuben açıldı (' + autoTxt(AUTO_KEYS.map(k => b[k])) + ' · ' + newBranch.why + ').', 'open');
     refreshSynergy(st);
     return true;
   },
-  open(st, sec) {
+  open(st, sec, copyFrom) {
     const s = SEC[sec];
     if (!st.sectors[sec].entered) return 'Önce sektöre gir.';
+    if (copyFrom != null && !st.branches.some(x => x.id === copyFrom)) return 'Ayarları kopyalanacak şube bulunamadı.';
     const ro = regionOpen(st, st.regions.expand); if (ro !== true) return ro;
     if (secRegCount(st, sec) >= MAX_BRANCHES) return REG[st.regions.expand].name + ' bölgesinde bu sektörden en fazla ' + MAX_BRANCHES + ' şube olabilir. Pazarlar\'dan yeni bir bölge seç.';
     const c = openCost(st, sec);
     if (st.cash < c) return 'Yeterli nakit yok.';
-    newBranch(st, sec, c);
-    log(st, s.icon + ' Yeni ' + s.name + ' şubesi açıldı.', 'open');
+    const b = newBranch(st, sec, c, null, copyFrom);
+    log(st, s.icon + ' Yeni ' + s.name + ' şubesi açıldı: #' + b.id + ' · ' + autoTxt(AUTO_KEYS.map(k => b[k])) + ' (' + newBranch.why + ').', 'open');
     return true;
   },
   upgrade(st, id) {
@@ -2981,11 +3262,37 @@ const ACTIONS = {
     if (!['autoStock', 'autoPrice', 'autoStaff'].includes(key)) return 'Geçersiz ayar.';
     b[key] = !b[key];
     if (key === 'autoStaff' && b[key] && b.cashiers < 1) b.cashiers = 1;
+    modeCheck(st, b.sec); // v24: bu şube sektör seviyesinden ayrıldıysa etiket "Karma" olur; diğer şubeler değişmez
+    return true;
+  },
+  setTpl(st, sec, fromId) { // v24: sektörün yeni şube ayarı (null: kaldır, holding varsayılanına döner)
+    const sc = st.sectors[sec]; if (!sc) return 'Geçersiz sektör.';
+    if (fromId == null) { sc.tpl = null; return true; }
+    const b = st.branches.find(x => x.id === fromId); if (!b || b.sec !== sec) return 'Şube bulunamadı.';
+    sc.tpl = AUTO_KEYS.map(k => !!b[k]); sc.mode = null;
+    log(st, SEC[sec].icon + ' ' + SEC[sec].name + ' sektöründe yeni şubeler #' + b.id + ' gibi açılacak: ' + autoTxt(sc.tpl) + '.');
+    return true;
+  },
+  setLever(st, sec, id, i) { // v24 (Aşama D): sektöre özgü strateji kolu
+    const L = (SEC_LEVERS[sec] || []).find(x => x.id === id); if (!L || !L.opts[i]) return 'Geçersiz seçim.';
+    const sc = st.sectors[sec]; if (!sc.lv) sc.lv = {};
+    if (leverOf(st, sec, L) === L.opts[i]) return true;
+    const fee = leverFee(st, sec); if (st.cash < fee) return 'Geçiş için nakit yok (' + money(fee) + ').';
+    if (fee > 0) xItem(st, -fee, 'lever');
+    sc.lv[id] = i; lvVer++; syncLvCap(st, sec);
+    log(st, SEC[sec].icon + ' ' + SEC[sec].name + ' · ' + L.name + ': ' + L.opts[i].name + '. ' + L.opts[i].txt + (fee > 0 ? ' (geçiş ' + money(fee) + ')' : ''), '');
+    return true;
+  },
+  muteAlert(st, key) { // v24: uyarıyı 10 gün sustur; aynı şubelerde sorun sürerse 10 gün sonra yeniden görünür
+    if (typeof key !== 'string' || !key) return 'Geçersiz uyarı.';
+    const m = st.alertMute || (st.alertMute = {});
+    for (const k in m) if (m[k] <= st.day) delete m[k];
+    m[key] = st.day + ALERT_MUTE_DAYS;
     return true;
   },
   setMode(st, sec, mode) { // v10: sektörün yönetim seviyesi
     const M = MODE[mode]; if (!M || !SEC[sec]) return 'Geçersiz seviye.';
-    st.sectors[sec].mode = mode;
+    st.sectors[sec].mode = mode; st.sectors[sec].tpl = null;
     for (const b of st.branches) if (b.sec === sec) { [b.autoStock, b.autoPrice, b.autoStaff] = M.set; if (b.autoStaff && b.cashiers < 1) b.cashiers = 1; }
     return true;
   },
@@ -3005,6 +3312,7 @@ const ACTIONS = {
   setAll(st, key, on, sec) { // tüm şubelerde (ya da bir sektörde) bir otomasyonu aç/kapat
     if (!['autoStock', 'autoPrice', 'autoStaff'].includes(key)) return 'Geçersiz ayar.';
     for (const b of st.branches) if (!sec || b.sec === sec) { b[key] = !!on; if (key === 'autoStaff' && on && b.cashiers < 1) b.cashiers = 1; }
+    for (const s of SECTORS) if (!sec || s.id === sec) modeCheck(st, s.id);
     return true;
   },
   setDefault(st, key, on) {
@@ -3041,17 +3349,22 @@ const ACTIONS = {
   },
   decide(st, idx) { return resolveCard(st, idx, ''); },
   loan(st, amount, term, variable) {
-    if (!bankOpen(st)) return 'Banka & Kredi ' + RANKS[BANK_RANK][1] + ' rütbesinde açılır.';
+    const starter = !bankOpen(st);
+    if (starter) {
+      if (st.loans.length) return 'Esnaf kredisini kapatmadan yenisini çekemezsin. Banka & Kredi ' + RANKS[BANK_RANK][1] + ' rütbesinde açılır.';
+      if (Math.floor(amount) > starterLoan(st)) return 'Esnaf kredisi en fazla ' + money(STARTER_LOAN) + '. Daha büyük krediler ' + RANKS[BANK_RANK][1] + ' rütbesinde açılır.';
+      term = STARTER_TERM; variable = false;
+    }
     const t = LOAN_TERMS[term]; if (!t) return 'Geçersiz vade.';
     if (st.loans.length >= 3) return 'Aynı anda en fazla 3 kredi kullanabilirsin.';
     amount = Math.floor(amount);
     if (!(amount >= 10e3)) return 'Kredi tutarı çok düşük.';
-    if (amount > loanLimit(st) + 1) return 'Kredi limitini aşıyor.';
-    const rate = loanRate(st, term) * (variable ? LOAN_VAR_DISC : 1), total = amount * (1 + rate);
+    if (!starter && amount > loanLimit(st) + 1) return 'Kredi limitini aşıyor.';
+    const Q = loanQuote(st, amount, term, variable), rate = Q.rate, total = Q.total;
     st.loans.push({ id: st.loanSeq++, amount, left: total, daily: total / t.days, days: t.days, missed: 0, day: st.day, p: amount, r: rate,
       v: !!variable, r0: variable ? rate / (rateIdx(st) * crisisMul(st, 'rate')) : undefined });
     st.cash += amount; st.stats.loans++;
-    log(st, '🏦 ' + money(amount) + ' kredi çektin. ' + t.days + ' gün boyunca günlük ' + money(total / t.days) + ' taksit.', 'loan');
+    log(st, '🏦 ' + money(amount) + ' kredi çektin. ' + t.days + ' gün boyunca günlük ' + money(total / t.days) + ' taksit; toplam geri ödeme ' + money(total) + ' (faiz ' + money(total - amount) + ')' + (isFinite(Q.share) ? ', taksit günlük kârının %' + Math.round(Q.share * 100) + '\'i' : '') + '.', 'loan');
     return true;
   },
   repay(st, id) {
@@ -3676,9 +3989,13 @@ function loadMeta() {
 }
 function saveMeta() { try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch (e) { /* yok */ } }
 
+const toastSeen = new Map();
 function onLog(text, kind) {
   if (!st || botRunning) return;
   if (kind === 'rank') return;                       // terfi kendi ekranıyla kutlanır
+  if (!kind && !inAction) return;                    // v24: arka plandaki nötr kayıtlar yalnızca günlüğe ve habere yazılır
+  const now = performance.now(), key = String(text).slice(0, 48);
+  if (toastSeen.get(key) > now - 8000) return; toastSeen.set(key, now); if (toastSeen.size > 60) toastSeen.clear(); // v24: aynı bildirim üst üste gelmez
   toast(text, kind === 'syn' || kind === 'deal' || kind === 'open' || kind === 'loan' || kind === 'lux' || kind === 'unlock' ? 'good' : kind);
   if (inAction) return;                              // oyuncu eylemlerinin sesi doAction'da
   if (kind === 'bad') SFX.bad(); else if (kind === 'good') SFX.good();
@@ -3984,7 +4301,12 @@ function goalCard() {
   let t, g, pr;
   if (!st.unlockedTabs.finance) { t = 'Net değerini ' + money(UNLOCK_FIN_NW) + '\'ye çıkar'; g = '🏦 Finans sekmesi açılır: banka, borsa, gayrimenkul, ihaleler'; pr = nw / UNLOCK_FIN_NW; }
   else if (!st.unlockedTabs.holding) { t = money(UNLOCK_HOLD_NW) + ' net değer ya da 2. sektör'; g = '🏛️ Holding sekmesi açılır: Yönetim Kurulu, C-Level, 🗺️ Pazarlar'; pr = Math.max(nw / UNLOCK_HOLD_NW, ownedSecs(st).length >= 2 ? 1 : 0); }
-  else return crisisBanner();
+  else {
+    const ri = curRank(st), nx = RANKS[ri + 1];
+    if (!nx || st.crisis && st.crisis.ph) return crisisBanner();
+    t = RANKS[ri + 1][1] + ' ol (' + money(nx[0]) + ' net değer)'; g = RANK_INFO[ri + 1].icon + ' Açılanlar: ' + RANK_INFO[ri + 1].unlock + ' · şu an ' + money(nw);
+    pr = Math.max(0, Math.log(Math.max(1, nw) / Math.max(1, RANKS[ri][0] || 1)) / Math.log(nx[0] / Math.max(1, RANKS[ri][0] || 1)));
+  }
   return `<div class="card goal"><h3>🎯 Sıradaki hedef: ${t}</h3><div class="sub" style="margin:4px 0">${g}</div>
     <div class="bar"><i style="width:${Math.min(100, pr * 100)}%;background:var(--gold)"></i></div></div>`;
 }
@@ -3996,7 +4318,7 @@ function tutCard() {
   const cta = x.cta ? (x.cta.open ? `<button class="btn gold" style="width:100%;margin-top:6px" data-open="${x.cta.open}">${x.cta.l}</button>` : '') : '';
   return `<div class="card goal" aria-live="polite"><div class="row between"><h3>🎓 ${phase} · ${i + 1}/${n}</h3><button class="btn small" data-a="tutOff" aria-label="Rehberi gizle">Gizle</button></div>
     <div style="margin-top:4px"><b>${x.icon} ${esc(x.t)}</b>${x.r ? ` <span class="chip gold">+${money(x.r)}</span>` : ''}</div>
-    <div class="sub" style="margin:4px 0">${esc(x.x)}</div>
+    <div class="sub" style="margin:4px 0">${esc((x.xf && x.xf(st)) || x.x)}</div>
     <div class="bar"><i style="width:${i / n * 100}%;background:var(--gold)"></i></div>${cta}</div>`;
 }
 // ---- çizimler ----
@@ -4071,18 +4393,23 @@ function renderTop() {
 function tipText() {
   if (st.restructuringDays > 0) return '';
   if (!st.branches.length) return '';
-  if (st.cash < 0) return '⚠️ Borçtasın! 10 gün üst üste borçta kalırsan güven (❤) gider. Gerekirse şube sat.';
-  if (st.loans.some(l => l.missed > 0)) return '🏦 Kredi taksidi ödenemiyor! ' + LOAN_MISS_DAYS + ' gün üst üste ödenmezse ❤ gider. Nakit yarat ya da krediyi kapat.';
-  const out = st.branches.find(b => b.last.stockout && !b.autoStock);
-  if (out) return '📦 ' + SEC[out.sec].name + ' #' + out.id + ' şubesinin stoğu bitti. Elle <b>Stok al</b> ya da <b>Otomatik stok</b>\'u aç.';
-  const queue = st.branches.find(b => b.last.demand > capacity(b) * 1.15 && !b.autoStaff && b.cashiers < maxCashiers(b));
-  if (queue && st.day > 2) return '👥 ' + SEC[queue.sec].name + ' #' + queue.id + ' şubesinde kuyruk var. Satış ekibi ekle ya da <b>Otomatik kadro</b>\'yu aç.';
+  const head = st.cash < 0 ? '⚠️ Borçtasın (' + st.debtDays + '/' + DEBT_DAYS_PER_HEART + ' gün)! ' + DEBT_DAYS_PER_HEART + ' gün üst üste borçta kalırsan güven (❤) gider. Finans\'tan kredi ya da şube satışı düşün.'
+    : st.loans.some(l => l.missed > 0) ? '🏦 Kredi taksidi ödenemiyor! ' + LOAN_MISS_DAYS + ' gün üst üste ödenmezse ❤ gider. Nakit yarat ya da krediyi kapat.' : '';
+  const al = alertsOf(st); // v24: uyarı merkezi (birleşik, susturulabilir, çözülünce kaybolur)
+  if (head || al.length) return (head ? '<div class="alertHead">' + head + '</div>' : '') + alertHTML(al);
   if (st.day > 20 && st.branches.length === 1) return '🏪 İkinci şubeni açmayı ya da yeni bir sektöre girmeyi düşün. Büfe + Kafe birlikte <b>Sokak Lezzetleri</b> sinerjisini açar.';
   if (st.day > 40 && !Object.values(st.sectors).some(s => s.director) && st.branches.length >= 3)
     return '🧑‍💼 Bir sektöre <b>direktör</b> atarsan şube açma ve yükseltme işini o üstlenir (Ayarlar\'dan her şeyi elle de yönetebilirsin).';
   return '';
 }
 
+let alertsOpen = false;
+function alertHTML(al) {
+  const row = (a) => `<div class="alertRow" data-alert="${a.k}"><span>${a.icon} <b>${esc(a.text)}</b><br><span class="sub">${esc(a.fix)}</span></span>
+    <span class="row"><button class="btn small" data-open="${a.sec}" ${view === a.sec ? 'disabled' : ''}>Git</button><button class="btn small" data-a="muteAlert" data-k="${esc(a.key)}" title="${ALERT_MUTE_DAYS} gün gösterme; sorun başka şubeye yayılırsa yeniden çıkar">Sustur</button></span></div>`;
+  const shown = alertsOpen ? al : al.slice(0, 1);
+  return shown.map(row).join('') + (al.length > 1 ? `<button class="btn small alertMore" data-a="alertsOpen">${alertsOpen ? 'Daha az göster' : '+' + (al.length - 1) + ' uyarı daha'}</button>` : '');
+}
 function cardHTML(modal) {
   const p = st.pending, c = CARD[p.id];
   const opts = c.opts.map((o, i) => {
@@ -4155,6 +4482,7 @@ function branchCard(b, compact) {
       <div class="kv"><span>Satış</span><span>${qty(b.last.sold)} ${s.unit}</span></div>
       <div class="kv"><span>Satış ekibi</span><span>${b.cashiers} / ${maxCashiers(b)}</span></div>
     </div>
+    ${(() => { const lp = lostProfit(st, b); return lp >= 1 ? `<div class="sub neg" data-lost style="margin-top:6px">👥 Kuyruk: günde ~${money(lp)} kâr kaçıyor. ${b.cashiers < maxCashiers(b) ? 'Bir satış ekibi ' + money(SEC[b.sec].Wc * wageMulOf(st, b.sec)) + '/gün; kapasiteyi ' + qty(SEC[b.sec].K * (b.capMul || 1) * (b.lvCap || 1)) + ' artırır.' : 'Ekip sınırındasın: şubeyi yükselt.'}</div>` : ''; })()}
     <div class="row wrap" style="margin-top:10px">
       <button class="btn small" data-a="stock" data-id="${b.id}">📦 Stok al</button>
       <button class="btn small" data-a="price" data-id="${b.id}" data-d="-1" ${b.autoPrice ? 'disabled' : ''}>Fiyat −</button>
@@ -4168,6 +4496,7 @@ function branchCard(b, compact) {
       ${tg('autoStock', '📦 Otomatik stok', 'Stok sorumlusu stoğu yeniler', s.Wd)}
       ${tg('autoPrice', '🏷️ Otomatik fiyat', mgrTier(st, b.sec).icon + ' ' + mgrTier(st, b.sec).name + ' müdür fiyatı ayarlar', s.Wm * mgrTier(st, b.sec).wage)}
       ${tg('autoStaff', '👥 Otomatik kadro', 'Müdür satış ekibini ayarlar (müdür maaşı bir kez ödenir)', s.Wm * mgrTier(st, b.sec).wage)}
+      ${(() => { const sc = st.sectors[b.sec], same = Array.isArray(sc.tpl) && AUTO_KEYS.every((k, i) => !!b[k] === sc.tpl[i]); return `<button class="btn small" data-a="setTpl" data-sec="${b.sec}" data-id="${b.id}" ${same ? 'disabled' : ''} title="Bu sektörde açılacak yeni şubeler bu şubenin otomasyon ayarlarıyla başlar">${same ? '⭐ Yeni şubeler bu ayarlarla açılıyor' : '⭐ Yeni şubeler böyle açılsın'}</button>`; })()}
     </div>
     <div class="row between" style="margin-top:8px"><span class="sub">Gider: maaş ${money(wagesOf(st, b))} + kira ${money(rentOf(st, b))} /gün</span>
       <button class="btn small red" data-a="sell" data-id="${b.id}">Sat (${money(b.invested * 0.5)})</button></div>
@@ -4262,6 +4591,11 @@ function renderSectorDetail(sid) {
   const cfgOpen = mine.length < 3 || secCfgOpen.has(sid), M0 = MODE[secMode(st, sid)] || { icon: '🔧', name: 'Karma (şubeye göre)' }, T0 = mgrTier(st, sid);
   const cfgHead = mine.length < 3 ? '' : `<button class="btn small cfgHead" data-a="seccfg" data-sec="${sid}" aria-expanded="${cfgOpen}" style="width:100%;margin-top:10px;text-align:left">⚙️ Yönetim ve strateji <span class="sub">· ${M0.icon} ${esc(M0.name)} · ${T0.icon} ${esc(T0.name)}${sc.director ? ' · 🧑‍💼 direktör' : ''}${sc.spec ? ' · ' + SPECS[sc.spec].icon + ' ' + esc(SPECS[sc.spec].name) : ''}</span><span style="float:right">${cfgOpen ? '▴' : '▾'}</span></button>`;
   const opts = REGIONS.filter(x => regionOpen(st, x.id) === true).map(x => `<option value="${x.id}" ${x.id === st.regions.expand ? 'selected' : ''}>${x.icon} ${esc(x.name)} (${secRegCount(st, sid, x.id)}/${MAX_BRANCHES})</option>`).join('');
+  if (copySel[sid] && !mine.some(b => String(b.id) === String(copySel[sid]))) copySel[sid] = '';
+  const A0 = newBranchAuto(st, sid, copySel[sid] ? +copySel[sid] : null);
+  const copyRow = `<div class="row wrap" style="margin-top:8px;align-items:center"><span class="sub">⚙️ Yeni şubenin otomasyonu:</span>
+      ${mine.length >= 2 ? `<select class="regSel cpSel" data-sel="copyFrom" data-sec="${sid}" aria-label="Yeni şubenin otomasyon ayarları"><option value="">Kurala göre</option>${mine.map(b => `<option value="${b.id}" ${String(copySel[sid]) === String(b.id) ? 'selected' : ''}>#${b.id} şubesinden kopyala</option>`).join('')}</select>` : ''}
+      <span class="sub" data-newauto>${esc(autoTxt(A0.set))} · ${esc(A0.why)}</span></div>`;
   let h = `<button class="btn small" data-a="back" style="margin-bottom:10px">‹ Tüm sektörler</button>
   <div class="card"><div class="row">
     <div class="sec-icon" style="background:${s.color}33">${s.icon}</div>
@@ -4270,7 +4604,7 @@ function renderSectorDetail(sid) {
     <div class="row wrap" style="margin-top:10px">
       <button class="btn gold" data-a="open" data-sec="${sid}" ${full || st.cash < oc ? 'disabled' : ''}>＋ Şube aç ${R.icon} ${full ? '(bölge dolu)' : money(oc)}</button>
       <button class="btn" data-a="campaign" data-sec="${sid}" ${sc.campaign > 0 || st.cash < campaignCost(st, sid) ? 'disabled' : ''}>📣 Reklam ${sc.campaign > 0 ? '(' + sc.campaign + ' gün)' : money(campaignCost(st, sid))}</button>
-    </div>
+    </div>${copyRow}
     ${REGIONS.filter(x => regionOpen(st, x.id) === true).length < 2 && st.regions.expand === 'mahalle' ? '' : `<div class="row wrap" style="margin-top:8px;align-items:center"><span class="sub">📍 Yeni şube bölgesi:</span>
       <select class="regSel" data-sel="region" aria-label="Genişleme bölgesi">${opts}</select>
       <span class="sub">${inReg}/${MAX_BRANCHES} bu bölgede · talep ×${R.dm} · maliyet ×${R.cm}${st.regions.leaders[R.id] ? ' · 🏅 lider +%15' : ''}</span></div>`}
@@ -4281,6 +4615,7 @@ function renderSectorDetail(sid) {
       ${modeCard(sid)}
     </div>
   </div>`;
+  if (SEC_LEVERS[sid] && (mine.length >= 2 || st.day >= 30)) h += leverCard(sid); // v24: sektöre özgü kararlar ikinci şubeden ya da 30. günden sonra tanıtılır
   if (cfgOpen && (mine.some(b => b.lvl >= 2) || st.sectors[sid].spec)) h += specCard(sid, mine); // v13: uzmanlaşma ilk yükseltmeden sonra tanıtılır
   // v7: bölge filtresi ve görünüm anahtarı (8+ şubede kompakt varsayılan)
   const regs = REGIONS.filter(x => mine.some(b => b.reg === x.id));
@@ -4298,13 +4633,21 @@ function renderSectorDetail(sid) {
   for (const b of list) h += compact && !brOpen.has(b.id) ? branchRow(b) : branchCard(b, compact);
   return h + '</div>';
 }
+// v24 (Aşama D): sektöre özgü strateji kolları
+function leverCard(sid) {
+  const fee = leverFee(st, sid);
+  return `<div class="card" id="levers"><h3>🎯 ${esc(SEC[sid].name)} stratejisi</h3><p class="sub" style="margin:4px 0">Bu sektöre özgü kararlar. Değiştirmek ${fee > 0 ? money(fee) + ' tadilat ve sözleşme bedeli' : 'ücretsiz'}; etkisi bütün ${esc(SEC[sid].name)} şubelerine uygulanır.</p>
+    ${SEC_LEVERS[sid].map(L => { const cur = leverOf(st, sid, L); return `<div style="margin-top:8px"><b>${L.icon} ${esc(L.name)}</b> <span class="sub">${esc(L.txt)}</span>
+      <div class="seg lvSeg" role="radiogroup" aria-label="${esc(L.name)}" style="margin-top:4px">${L.opts.map((o, i) => `<button class="${o === cur ? 'on' : ''}" data-a="setLever" data-sec="${sid}" data-k="${L.id}" data-i="${i}" role="radio" aria-checked="${o === cur}" ${o !== cur && st.cash < fee ? 'disabled' : ''}>${esc(o.name)}<br><span class="sub">${esc(o.txt)}</span></button>`).join('')}</div></div>`; }).join('')}</div>`;
+}
 // v10: yönetim seviyesi ve müdür kademesi seçimi
 function modeCard(sid) {
   const cur = secMode(st, sid), T = mgrTier(st, sid), M = MODE[cur];
   const modes = MODES.map(m => `<button class="${m.id === cur ? 'on' : ''}" data-a="setMode" data-sec="${sid}" data-k="${m.id}" role="radio" aria-checked="${m.id === cur}">${m.icon} ${m.name}</button>`).join('');
   const tiers = MGR_TIERS.map(t => { const fee = mgrHireFee(st, sid, t.id); return `<button class="${t.id === T.id ? 'on' : ''}" data-a="setMgr" data-sec="${sid}" data-k="${t.id}" role="radio" aria-checked="${t.id === T.id}" ${t.id !== T.id && st.cash < fee ? 'disabled' : ''}>${t.icon} ${t.name}<br><span class="sub">maaş ×${t.wage}${fee ? ' · ' + money(fee) : ''}</span></button>`; }).join('');
   return `<div><span class="sub">Yönetim seviyesi</span><div class="seg" role="radiogroup" aria-label="Yönetim seviyesi" style="margin-top:4px">${modes}</div>
-    <div class="sub" style="margin-top:4px">${M ? esc(M.txt) : 'Özel: şubelerde farklı anahtarlar açık.'}</div></div>
+    <div class="sub" style="margin-top:4px">${M ? esc(M.txt) : 'Karma: şubelerde farklı anahtarlar açık. Bir şubedeki değişiklik yalnızca o şubeyi etkiler.'}</div>
+    ${(() => { const A = newBranchAuto(st, sid); return `<div class="row between" style="margin-top:4px"><span class="sub">🆕 Yeni şubeler: <b>${esc(autoTxt(A.set))}</b> · ${esc(A.why)}</span>${A.src === 'tpl' ? `<button class="btn small" data-a="setTpl" data-sec="${sid}">Kaldır</button>` : ''}</div>`; })()}</div>
     <div><span class="sub">Müdür kademesi · ${esc(T.txt)}</span><div class="seg" role="radiogroup" aria-label="Müdür kademesi" style="margin-top:4px">${tiers}</div></div>`;
 }
 let brFilter = 'all', brView = null, stockDaysSel = 5; const brOpen = new Set();
@@ -4342,6 +4685,7 @@ function specCard(sid, mine) {
 
 // ---- Holding sekmesi: rütbe merdiveni, itibar, sinerji ağacı, Kurucu Vizyonu ----
 let holdTab = 'board';
+const copySel = {}; // v24: sektör → yeni şubede ayarları kopyalanacak şube (yalnızca arayüz durumu)
 const secCfgOpen = new Set(); // v16: açık bırakılan sektör ayar panelleri (oturum içi)
 const HOLD_TABS = [['board', '🏛️', 'Yönetim'], ['career', '🎖️', 'Kariyer'], ['growth', '🏗️', 'Büyüme'], ['personal', '👛', 'Kişisel'], ['markets', '🗺️', 'Pazarlar']];
 function renderHolding() {
@@ -4803,22 +5147,83 @@ function renderTurnarounds() {
     ${deals || act ? '' : '<div class="sub" style="margin-top:6px">Şu an batık şirket yok. Fırsatlar 1-2 ayda bir çıkar.</div>'}</div>${act}${deals}`;
 }
 // ---- Banka: kredi, vergi, rakip satın alma ----
+// v24 (Aşama B): kredi teklifinin tek satırlık özeti: toplam geri ödeme, faiz, taksit ve taksitin kâra oranı
+function quoteLine(Q) {
+  const R = RISK_TXT[Q.risk];
+  return `<div class="sub qLine" data-quote="${Q.amount}">${money(Q.amount)} → ${Q.days} günde toplam <b>${money(Q.total)}</b> (faiz ${money(Q.interest)}) · günlük ${money(Q.daily)} · ${isFinite(Q.share) ? 'taksit günlük kârının %' + Math.round(Q.share * 100) + '\'i' : 'şu an kâr yok, taksit kasadan çıkar'} · ${R[0]} ${R[1]}</div>`;
+}
+function renderCashCard() {
+  const F = cashStatus(st), cal = payCalendar(st, 30);
+  // rehber: kredi mantıklı mı? Son açılan şubenin sektöründe yeni bir şubenin geri dönüşünü kredi vadesiyle karşılaştırır
+  let advice;
+  if (st.cash < 0) advice = '⚠️ Kasa eksi (' + st.debtDays + '/' + DEBT_DAYS_PER_HEART + ' gün). ' + DEBT_DAYS_PER_HEART + ' gün üst üste eksi kalırsan ❤ gider. Önce kasayı artıya çevir: aşağıdaki borçsuz seçeneklere bak ya da kısa vadeli kredi çek.';
+  else if (!F.days) advice = '📒 Henüz geçmiş yok. Birkaç gün sonra nakit akışın burada görünecek.';
+  else if (F.profitDay <= 0) advice = '📉 Son ' + F.days + ' günde şirket ortalama günde ' + money(F.profitDay) + ' zarar etti. Borçla büyümeden önce zarar eden şubeyi düzelt; kredi yalnızca zararı büyütür.';
+  else {
+    const last = st.branches[st.branches.length - 1];
+    if (last) {
+      const sec = last.sec, mine = st.branches.filter(b => b.sec === sec), per = mine.reduce((x, b) => x + Math.max(0, b.avgProfit || 0), 0) / mine.length, oc = openCost(st, sec);
+      const pb = per > 0 ? Math.ceil(oc / per) : Infinity, term = LOAN_TERMS[STARTER_TERM].days;
+      advice = '🧭 Yeni bir ' + SEC[sec].name + ' şubesi (' + money(oc) + ') bugünkü şube başına kârla (' + money(per) + '/gün) ' + (isFinite(pb) ? '~' + pb + ' günde kendini öder. ' : 'kendini ödemiyor. ') +
+        (pb <= term * 0.6 ? 'Bu, ' + term + ' günlük kredi vadesinden kısa: kredi büyümeyi hızlandırabilir, taksitin kâra oranına dikkat et.' : 'Bu, kredi vadesine yakın ya da uzun: borçlanmak yerine nakit biriktirmek daha güvenli.');
+    } else advice = '🧭 Henüz şuben yok.';
+  }
+  const rows = cal.slice(0, 8).map(it => `<tr><td>${it.until ? 'Gün ' + it.day + '–' + it.until : 'Gün ' + it.day}</td><td>${esc(it.text)}${it.daily ? '<div class="sub">günde ' + money(it.daily) + '</div>' : ''}</td><td>${it.amt ? money(it.amt) : ''}</td></tr>`).join('');
+  const due30 = cal.reduce((x, it) => x + (it.kind === 'taxDebt' ? 0 : it.amt), 0);
+  return `<div class="card" id="cashCard"><h3>💼 Nakit durumu</h3>
+    <div class="grid2" style="margin-top:8px">
+      <div class="kv"><span>Şirket kasası</span><span class="${st.cash < 0 ? 'neg' : ''}">${money(st.cash)}</span></div>
+      <div class="kv"><span>Ortalama günlük kâr${F.days ? ' (' + F.days + ' gün)' : ''}</span><span class="${F.profitDay >= 0 ? 'pos' : 'neg'}">${money(F.profitDay)}</span></div>
+      <div class="kv"><span>Kasa değişimi / gün</span><span class="${F.flowDay >= 0 ? 'pos' : 'neg'}">${money(F.flowDay)}</span></div>
+      <div class="kv"><span>Dayanma süresi</span><span class="${F.runway < 30 ? 'neg' : ''}" data-runway>${isFinite(F.runway) ? Math.floor(F.runway) + ' gün' : 'Kasa artıyor'}</span></div>
+      <div class="kv"><span>Kredi borcu (anapara)</span><span>${money(F.loanDebt)}</span></div>
+      <div class="kv"><span>Günlük taksit</span><span>${money(F.inst)}</span></div>
+      <div class="kv"><span>Faiz gideri (${F.days || 0} gün)</span><span>${money(F.interest)}</span></div>
+      ${F.taxDebt > 0.5 ? `<div class="kv"><span>Vergi borcu</span><span class="neg">${money(F.taxDebt)}</span></div>` : `<div class="kv"><span>30 günlük ödemeler</span><span>${money(due30)}</span></div>`}
+    </div>
+    <p class="sub" style="margin:8px 0 0" data-advice>${advice}</p>
+    <h4 style="margin:10px 0 4px">📅 Önümüzdeki 30 gün</h4>
+    ${rows ? `<table class="payCal"><tr><th>Ne zaman</th><th>Kalem</th><th>Tutar</th></tr>${rows}</table>` : '<div class="sub">Önümüzdeki 30 günde bilinen ödeme yok.</div>'}
+  </div>`;
+}
+function renderAltFinance() {
+  const alt = altFinance(st); if (!alt.length) return '';
+  const btn = (x) => x.k === 'inject' ? `<button class="btn small" data-a="inject" data-f="0.5">%50 aktar</button><button class="btn small" data-a="inject" data-f="1">Tümünü aktar</button>`
+    : x.k === 'sell' ? `<button class="btn small red" data-a="sell" data-id="${x.id}">Şubeyi sat</button>`
+    : x.k === 'stocks' ? `<button class="btn small" data-a="fintab" data-t="stocks">Borsaya git</button>` : '';
+  return `<div class="card" id="altFin"><h3>🧩 Borçsuz seçenekler</h3><p class="sub" style="margin:4px 0">Kredi çekmeden önce bunlara bak: faiz ödemezsin, güven (❤) riski almazsın.</p>
+    ${alt.map(x => `<div class="row between alertRow" data-alt="${x.k}"><span class="sub" style="flex:1">${esc(x.text)}</span><span class="row">${btn(x)}</span></div>`).join('')}</div>`;
+}
 function renderBank() {
   const ri = curRank(st);
   let bank;
-  if (!bankOpen(st)) bank = `<div class="lock">🔒 Banka & Kredi ${RANK_INFO[BANK_RANK].icon} ${RANKS[BANK_RANK][1]} rütbesinde açılır (${money(RANKS[BANK_RANK][0])} net değer).</div>`;
+  const blk = creditBlockers(st), blkHTML = blk.length ? `<div class="lock" data-blockers>${blk.map(esc).join('<br>')}</div>` : '';
+  if (!bankOpen(st)) {
+    const sl = starterLoan(st), sd = LOAN_TERMS[STARTER_TERM].days, nw = netWorth(st), goal = RANKS[BANK_RANK][0];
+    const Q = loanQuote(st, sl >= LOAN_MIN ? sl : STARTER_LOAN, STARTER_TERM, false);
+    bank = `<div class="lock">🔒 Büyük krediler ${RANK_INFO[BANK_RANK].icon} ${RANKS[BANK_RANK][1]} rütbesinde açılır (${money(goal)} net değer, şu an ${money(nw)}, %${Math.min(99, Math.floor(nw / goal * 100))}).</div>
+      <div class="kv" style="margin-top:8px"><span>🤝 Esnaf kredisi</span><span>${money(STARTER_LOAN)} · ${sd} gün · %${(Q.rate * 100).toFixed(1)} faiz</span></div>
+      <div class="sub">Banka açılana kadar kullanabileceğin küçük başlangıç kredisi: sabit faiz, aynı anda tek kredi. Stok, yeni şube ya da zor bir ay için.</div>
+      ${quoteLine(Q)}${blkHTML}
+      <div class="row wrap"><button class="btn small ${sl >= LOAN_MIN ? 'gold' : ''}" data-a="starterLoan" data-amt="${sl}" ${sl < LOAN_MIN || blk.length ? 'disabled' : ''}>${money(sl >= LOAN_MIN ? sl : STARTER_LOAN)} çek</button></div>`;
+    const rows0 = st.loans.map(l => `<tr><td>${money(l.amount)}</td><td>${money(l.left)}<div class="sub">anapara ${money(loanPrin(l))}</div></td><td>${money(l.daily)}</td><td>${Math.ceil(l.left / l.daily)} gün${l.missed ? ' <span class="warn">⚠️' + l.missed + '</span>' : ''}</td><td><button class="btn small" data-a="repay" data-id="${l.id}" ${st.cash < loanPayoff(l) ? 'disabled' : ''}>Kapat<br><span class="sub">${money(loanPayoff(l))}</span></button></td></tr>`).join('');
+    if (rows0) bank += `<table><tr><th>Çekilen</th><th>Kalan</th><th>Taksit</th><th>Süre</th><th></th></tr>${rows0}</table>`;
+  }
   else {
     const lim = loanLimit(st);
     const terms = LOAN_TERMS.map((t, i) => `<button class="${i === loanTerm ? 'on' : ''}" data-a="term" data-t="${i}">${t.days} gün<br><span class="sub">%${(loanRate(st, i) * 100).toFixed(1)} faiz</span></button>`).join('');
-    const amts = [0.25, 0.5, 1].map(f => { const a = Math.floor(lim * f / 1000) * 1000; return `<button class="btn small ${a >= 10e3 ? 'gold' : ''}" data-a="loan" data-amt="${a}" ${a < 10e3 || st.loans.length >= 3 ? 'disabled' : ''}>${money(a)} çek</button>`; }).join('');
+    const opts = [0.25, 0.5, 1].map(f => Math.floor(lim * f / 1000) * 1000);
+    const amts = opts.map(a => `<button class="btn small ${a >= LOAN_MIN ? 'gold' : ''}" data-a="loan" data-amt="${a}" ${a < LOAN_MIN || blk.length ? 'disabled' : ''}>${money(a)} çek</button>`).join('');
+    const quotes = opts.filter(a => a >= LOAN_MIN).map(a => quoteLine(loanQuote(st, a, loanTerm, loanVar))).join('');
     const rows = st.loans.map(l => `<tr><td>${money(l.amount)}${l.v ? '<div class="sub">📉 değişken</div>' : ''}</td><td>${money(l.left)}<div class="sub">anapara ${money(loanPrin(l))}</div></td><td>${money(l.daily)}</td><td>${Math.ceil(l.left / l.daily)} gün${l.missed ? ' <span class="warn">⚠️' + l.missed + '</span>' : ''}</td><td><button class="btn small" data-a="repay" data-id="${l.id}" ${st.cash < loanPayoff(l) ? 'disabled' : ''} title="Kalan anapara + %${Math.round(LOAN_EARLY_FEE * 100)} komisyon">Kapat<br><span class="sub">${money(loanPayoff(l))}</span></button></td></tr>`).join('');
     bank = `<div class="kv"><span>Kullanılabilir limit</span><span>${money(lim)}</span></div>
       <div class="sub">Limit şirket varlıklarının %60'ıdır; kredi borcu ve eksi kasa düşülür. Kişisel servetin ve koleksiyonun sayılmaz.</div>
       <div class="kv"><span>Politika faizi</span><span>${pctTxt(econOf(st).rate, 2)} <span class="sub">· PPK ${Math.max(0, econOf(st).nextMpk - st.day)} gün sonra</span></span></div>
+      ${blkHTML}
       <div class="seg">${terms}</div>
       <div class="seg" style="margin-top:6px"><button class="${!loanVar ? 'on' : ''}" data-a="loanVar" data-k="0">🔒 Sabit faiz<br><span class="sub">taksit değişmez</span></button><button class="${loanVar ? 'on' : ''}" data-a="loanVar" data-k="1">📉 Değişken faiz<br><span class="sub">bugün %${Math.round((1 - LOAN_VAR_DISC) * 100)} ucuz, PPK ile değişir</span></button></div>
-      <div class="row wrap">${amts}</div>
-      <p class="sub" style="margin:6px 0">Taksitler her gün kasadan otomatik düşer. Nakit yetmezse gecikme faizi eklenir; ${LOAN_MISS_DAYS} gün üst üste ödenmezse ❤ kaybedersin. Faiz itibarına göre değişir. En fazla 3 kredi.</p>
+      <div class="row wrap">${amts}</div>${quotes}
+      <p class="sub" style="margin:6px 0">Taksitler her gün kasadan otomatik düşer. Nakit yetmezse gecikme faizi eklenir; ${LOAN_MISS_DAYS} gün üst üste ödenmezse ❤ kaybedersin. Faiz itibarına göre değişir. En fazla ${LOAN_MAX_N} kredi. Risk etiketi: taksit günlük kârının %25'inden azsa düşük, %60'ından fazlaysa yüksek.</p>
       ${rows ? `<table><tr><th>Çekilen</th><th>Kalan</th><th>Taksit</th><th>Süre</th><th></th></tr>${rows}</table>` : '<div class="sub">Aktif kredin yok.</div>'}`;
   }
   const nextTax = (Math.floor(st.day / TAX_PERIOD) + 1) * TAX_PERIOD;
@@ -4837,7 +5242,7 @@ function renderBank() {
       <div class="buyRow"><button class="btn ${fits && st.cash >= r.price ? 'gold' : ''}" data-a="buyRival" data-id="${r.id}" ${fits && st.cash >= r.price ? '' : 'disabled'}>Satın Al · ${money(r.price)}${fits ? '' : ' (yer yok)'}</button>
       ${negoBtn('rival', r.id, !fits || st.cash < r.price * (1 - NEGO_FLOOR_MAX))}</div></div>`;
   }).join('');
-  return `<div class="card"><h3>🏦 Banka & Kredi</h3><div style="margin-top:8px">${bank}</div></div>
+  return `${renderCashCard()}<div class="card"><h3>🏦 Banka & Kredi</h3><div style="margin-top:8px">${bank}</div></div>${renderAltFinance()}
   <div class="card"><h3>🧾 Vergi</h3>
     <div class="kv" style="margin-top:6px"><span>Kurumlar vergisi</span><span>Kademeli dilim, ${TAX_PERIOD} günde bir</span></div>
     <div class="kv"><span>Dilimler (dönem kârı)</span><span style="text-align:right">${TAX_BRACKETS.map(([hi, r], i) => (i ? money(TAX_BRACKETS[i - 1][0]) : '₺0') + (isFinite(hi) ? '–' + money(hi) : '+') + ' %' + r * 100).join(' · ')}</span></div>
@@ -4942,6 +5347,7 @@ function renderSettings() {
   };
   return `<div class="card"><h3>Otomasyon</h3>
     <p class="sub">Otomasyon zorunlu değil. Her şubede stok, fiyat ve kadroyu elle de yönetebilirsin; açtığın her otomasyonun günlük bir maaşı vardır.</p>
+    <p class="sub">Yeni şube şu sırayla ayarlanır: şube açarken seçtiğin <b>kopya kaynağı</b> › sektörün <b>yönetim seviyesi</b> › sektörün <b>yeni şube ayarı</b> (şube kartında ⭐) › buradaki <b>holding varsayılanları</b> (sektördeki son şubede açık olanlar da eklenir). Sonradan bir şubede yaptığın değişiklik diğer şubelere dokunmaz.</p>
     <div style="display:grid;gap:6px">
       ${def('autoStock', '📦 Yeni şubelerde otomatik stok', 'Yeni açılan şubeler stok sorumlusuyla başlasın')}
       ${def('autoPrice', '🏷️ Yeni şubelerde otomatik fiyat', 'Yeni açılan şubelerde müdür fiyatı ayarlasın')}
@@ -5486,9 +5892,14 @@ function panelClick(e) {
   if (CONFIRM_A.has(a) && !el.disabled && el.dataset.confirm !== '1') { el.dataset.confirm = '1'; el.textContent = 'Emin misin? Tekrar dokun'; holdUntil = performance.now() + 3000; SFX.click(); return; }
   switch (a) {
     case 'back': view = null; SFX.click(); renderAll(true); return;
+    case 'muteAlert': doAction('muteAlert', el.dataset.k); return;
+    case 'setLever': doAction('setLever', el.dataset.sec, el.dataset.k, +el.dataset.i); return;
+    case 'alertsOpen': alertsOpen = !alertsOpen; SFX.click(); renderAll(true); return;
+    case 'setTpl': doAction('setTpl', el.dataset.sec, el.dataset.id ? +el.dataset.id : null); return;
     case 'tutOff': st.tut.off = true; SFX.click(); renderAll(true); save(); return;
     case 'tutToggle': if (!st.tut.done || st.tut.off) { if (st.tut.off) { st.tut.done = false; tutTick(st); st.tut.off = false; } else st.tut.off = true; } /* açarken geçilmiş adımlar ödülsüz işaretlenir */ SFX.click(); renderAll(true); save(); return;
-    case 'enter': case 'open': case 'campaign': case 'director': doAction(a, el.dataset.sec); return;
+    case 'open': { const c = copySel[el.dataset.sec]; doAction('open', el.dataset.sec, c ? +c : null); return; }
+    case 'enter': case 'campaign': case 'director': doAction(a, el.dataset.sec); return;
     case 'upgrade': doAction(a, id); return;
     case 'stock': doAction(a, id, stockDaysSel); return;
     case 'stockDays': stockDaysSel = +el.dataset.k; SFX.click(); renderAll(true); return;
@@ -5541,6 +5952,7 @@ function panelClick(e) {
       doAction('fireC', el.dataset.k); return;
     }
     case 'loan': doAction('loan', +el.dataset.amt, loanTerm, loanVar); return;
+    case 'starterLoan': doAction('loan', +el.dataset.amt, STARTER_TERM, false); return;
     case 'loanVar': loanVar = el.dataset.k === '1'; SFX.click(); renderAll(true); return;
     case 'repay': case 'buyRival': doAction(a, id); return;
     case 'perk': { const r = buyPerk(meta, el.dataset.k); if (r === true) { saveMeta(); SFX.coin(); } else { SFX.error(); toast(r, 'bad'); } renderAll(true); return; }
@@ -5569,6 +5981,7 @@ function panelClick(e) {
   }
 }
 $('panel').addEventListener('click', panelClick);
+$('tip').addEventListener('click', panelClick); // v24: uyarı merkezi düğmeleri
 // v18: grafik ve gösterge ipuçları: fareyle üzerine gelince ya da dokununca
 function showTip(e) {
   const el = e.target.closest && e.target.closest('[data-tip]'); const tip = $('chartTip');
@@ -5582,7 +5995,10 @@ $('panel').addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse
 document.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') showTip(e); });
 $('panel').addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') $('chartTip').classList.add('hidden'); });
 window.addEventListener('scroll', () => $('chartTip').classList.add('hidden'), { passive: true });
-$('panel').addEventListener('change', (e) => { const el = e.target.closest('[data-sel="region"]'); if (el && st) doAction('setRegion', el.value); });
+$('panel').addEventListener('change', (e) => {
+  const el = e.target.closest('[data-sel="region"]'); if (el && st) doAction('setRegion', el.value);
+  const cp = e.target.closest('[data-sel="copyFrom"]'); if (cp && st) { copySel[cp.dataset.sec] = cp.value; renderAll(true); } // v24
+});
 $('cardModal').addEventListener('click', panelClick);
 $('negoModal').addEventListener('click', panelClick);
 $('panel').addEventListener('input', (e) => { const el = e.target.closest('[data-tm]'); if (el) tenderSlide(el); });
@@ -5691,6 +6107,8 @@ function tickDays(n, ui) {
         toast('📦 ' + (b ? SEC[b.sec].icon + ' ' + SEC[b.sec].name + ' #' + b.id : 'Şube') + ' stoğu azaldı' + (rep.lowStock.length > 1 ? ' (+' + (rep.lowStock.length - 1) + ' şube)' : '') + '. Toplu sipariş için sektör sayfasına bak.', 'bad');
         if (st.settings.lowStockPause) { speed = 0; renderTop(); break; }
       }
+      const autoOut = rep.stockOut.map(id => st.branches.find(x => x.id === id)).filter(b => b && b.autoStock);
+      if (ui && autoOut.length) toast('💸 ' + SEC[autoOut[0].sec].icon + ' ' + SEC[autoOut[0].sec].name + ' #' + autoOut[0].id + (autoOut.length > 1 ? ' ve ' + (autoOut.length - 1) + ' şube' : '') + ': otomatik stok için kasada nakit yok, stok bitti.', 'bad'); // v24
 
     }
   }
@@ -5733,10 +6151,12 @@ addEventListener('resize', () => { dirty = true; coKey = ''; }); // v24: masaüs
 // ============================ TEST / HATA AYIKLAMA ============================
 window.G = {
   get st() { return st; },
+  alertsOf, branchIssues, ALERT_DEF, lostProfit, resolveCard, onLog, newBranchAuto, autoTxt, modeCheck, AUTO_KEYS, // v24
+  loanQuote, creditBlockers, cashStatus, payCalendar, altFinance, LOAN_TERMS,
   get meta() { return meta; },
   SECTORS, SEC, EVENTS, CARDS, SYNERGIES, PERKS, RANKS, createState, simDay, act, netWorth, demandAt, managerPlan, botRun, money,
-  STOCKS, PROPS, LUX, offlineSummary, applyOffline, checkOffline, simulateOffline, offlineDays, PROFILES, applyProfile, skyAt, spawnPops, portfolioValue, propsValue, rebuildTicker,
-  migrate, curRank, loanLimit, visionFor, companyValue, marketShare, upgradeAllPlan, staffPlan, bracketTax, periodTax, profit30, divPool,
+  SEC_LEVERS, lvMul, leverFee, STOCKS, PROPS, LUX, offlineSummary, applyOffline, checkOffline, simulateOffline, offlineDays, PROFILES, applyProfile, skyAt, spawnPops, portfolioValue, propsValue, rebuildTicker,
+  migrate, curRank, loanLimit, starterLoan, STARTER_LOAN, visionFor, companyValue, marketShare, upgradeAllPlan, staffPlan, bracketTax, periodTax, profit30, divPool,
   REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick, triggerEvent, directorRegion, marketTick, goalsTick, regionRulesTick, GOAL_KINDS, REG_RULES, SPECS, refPrice, capacity, SELLERS, negoSeller, SECTOR_PROFILE, hashNoise, rampMul, propTick, propNet, propSellMul, marketHeat, STOCK_DAYS, stockAllPlan, DAY_SEC, MGR_TIERS, MODES, secMode, mgrHireFee, tipPlan, tenderBeat, tenderQual, tenderReady, tenderLoad, secLoad, turnCheck, TUT, tutStep, tutTick, creditRoom, supplierLine, turnDebtTotal,
   homeTick, wealthSheet, personalNet, HOMES, homesValue, personalDebt,
   execTick, ipoTick, ipoCheck, ipoReqs, ipoConfTarget, ownShare, stockFund, execOf, holdAbsorb, IPO_SHARES, IPO_CONTROL, CSU,

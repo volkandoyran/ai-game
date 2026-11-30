@@ -278,6 +278,47 @@ async function run() {
     assert.equal(await page.evaluate(() => G.act(G.st, 'enter', 'restoran')), true);
   });
 
+  await test('yeni şube sektördeki şubenin açık otomasyonlarını devralır', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const st = G.createState(7); st.cash = 1e6; st.nextCard = 1e9; G.act(st, 'enter', 'bufe');
+      const a = st.branches[0]; ['autoStock', 'autoPrice', 'autoStaff'].forEach(k => G.act(st, 'toggle', a.id, k));
+      G.act(st, 'open', 'bufe'); const b = st.branches[1], b0 = [b.autoStock, b.autoPrice, b.autoStaff];
+      G.act(st, 'enter', 'kafe'); const k = st.branches.find(x => x.sec === 'kafe'); // başka sektör etkilenmez
+      G.act(st, 'toggle', b.id, 'autoPrice'); G.act(st, 'open', 'bufe'); const c = st.branches[st.branches.length - 1];
+      return { b: b0, k: [k.autoStock, k.autoPrice, k.autoStaff], c: [c.autoStock, c.autoPrice, c.autoStaff], mode: st.sectors.bufe.mode };
+    });
+    assert.deepEqual(r.b, [true, true, true], 'ikinci şube ilk şubenin otomasyonunu almalı');
+    assert.deepEqual(r.k, [false, false, false], 'yeni sektörün ilk şubesi Ayarlar varsayılanıyla açılır');
+    assert.deepEqual(r.c, [true, false, true], 'en son açılan şubeyi örnek almalı');
+    assert.ok(r.mode == null, 'sektör seviyesi elle seçilmedikçe değişmemeli');
+  });
+
+  await test('esnaf kredisi: banka açılmadan önce tek küçük kredi çekilebilir, arayüzden de', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const a = G.createState(8); a.cash = 801;
+      const lim = G.starterLoan(a), big = G.act(a, 'loan', 100e3, 2, true), ok = G.act(a, 'loan', 50e3, 2, true);
+      const l = a.loans[0], again = G.act(a, 'loan', 50e3, 1);
+      return { lim, big, ok, cash: a.cash, days: l.days, v: l.v, again, after: G.starterLoan(a) };
+    });
+    assert.equal(r.lim, 50e3); assert.equal(typeof r.big, 'string'); assert.equal(r.ok, true);
+    assert.equal(r.cash, 50801); assert.equal(r.days, 90, 'esnaf kredisi 90 gün'); assert.equal(r.v, false, 'sabit faizli');
+    assert.equal(typeof r.again, 'string', 'aynı anda ikinci esnaf kredisi yok'); assert.equal(r.after, 0);
+    // arayüz: Finans açılınca kilitli bankada çekilebilir düğme ve hedef görünür
+    await page.click('#btnNew');
+    await page.evaluate(() => { G.setSpeed(0); G.act(G.st, 'enter', 'bufe'); G.st.cash = 801; G.st.unlockedTabs.finance = true; G.days(0); });
+    await page.click('[data-tab="finance"]');
+    const btn = page.locator('[data-a="starterLoan"]');
+    assert.ok(await btn.isEnabled(), 'esnaf kredisi düğmesi açık olmalı');
+    assert.match(await page.locator('#panel').innerText(), /Semt Tüccarı/);
+    await btn.click();
+    const u = await page.evaluate(() => ({ cash: G.st.cash, n: G.st.loans.length }));
+    assert.equal(u.n, 1); assert.equal(u.cash, 50801);
+    assert.ok(await page.locator('[data-a="starterLoan"]').isDisabled(), 'ikinci kredi düğmesi kapalı');
+    assert.ok(await page.locator('[data-a="repay"]').count() === 1, 'aktif kredi tablosu görünür');
+  });
+
   await test('kredi: rütbe kilidi, çekme, ödenmeyen taksit kalp götürür, erken kapatma', async () => {
     await fresh();
     const r = await page.evaluate(() => {
@@ -2136,6 +2177,293 @@ async function run() {
     });
     assert.deepEqual(r.bad, []);
     assert.ok(Number.isFinite(r.cash) && r.hearts === 3 && r.day === 20 && r.rep <= 100, JSON.stringify(r));
+  });
+
+  // ---- v24 Aşama A: otomasyon önceliği, şubeden kopyalama, uyarı merkezi ----
+  await test('A otomasyon: aynı sektörde farklı ayarlı üç şube; bir şubedeki değişiklik diğerlerine dokunmaz', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      G.setSpeed(0); const st = G.st; st.cash = 5e6;
+      G.act(st, 'enter', 'bufe'); G.act(st, 'setMode', 'bufe', 'full');
+      G.act(st, 'open', 'bufe'); G.act(st, 'open', 'bufe');
+      const [a, b, c] = st.branches; const flags = (x) => G.AUTO_KEYS.map(k => x[k]);
+      const before = [flags(a), flags(b), flags(c)];
+      G.act(st, 'toggle', b.id, 'autoStock'); G.act(st, 'toggle', c.id, 'autoPrice'); G.act(st, 'toggle', c.id, 'autoStaff');
+      const after = [flags(a), flags(b), flags(c)];
+      const mode = st.sectors.bufe.mode, tpl = st.sectors.bufe.tpl, sm = G.secMode(st, 'bufe');
+      G.act(st, 'open', 'bufe'); const d = st.branches[3];
+      G.days(5);
+      return { before, after, mode, tpl, sm, d: flags(d), log: st.log.slice(0, 3).map(l => l.text || l.t || String(l)).join(' | ') };
+    });
+    assert.deepEqual(r.before, [[true, true, true], [true, true, true], [true, true, true]]);
+    assert.deepEqual(r.after, [[true, true, true], [false, true, true], [true, false, false]], 'yalnızca dokunulan şube değişmeli');
+    assert.equal(r.mode, null, 'şube seviyeden ayrılınca sektör seviyesi Karma olmalı');
+    assert.equal(r.sm, 'custom');
+    assert.deepEqual(r.tpl, [true, true, true], 'yeni şube kuralı eski seviyenin ayarı olarak korunmalı');
+    assert.deepEqual(r.d, [true, true, true], 'dördüncü şube sektörün yeni şube ayarıyla açılmalı');
+    await page.evaluate(() => { G.st.unlockedTabs.finance = true; });
+    await page.click('[data-tab="sectors"]'); await page.click('[data-open="bufe"]');
+    assert.match(await page.textContent('#panel'), /Karma/);
+    assert.match(await page.textContent('#panel'), /Yeni şubeler: otomatik stok, fiyat, kadro · sektörün yeni şube ayarı/);
+  });
+
+  await test('A otomasyon: yeni şubeye holding varsayılanı, sektör ayarı ve seçilen şubeden kopya uygulanır', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      G.setSpeed(0); const st = G.st; st.cash = 5e6; const flags = (x) => G.AUTO_KEYS.map(k => x[k]);
+      G.act(st, 'setDefault', 'autoStock', true);
+      G.act(st, 'enter', 'bufe'); const a = st.branches[0];
+      const first = flags(a), why1 = G.newBranchAuto(st, 'kafe').why;
+      G.act(st, 'toggle', a.id, 'autoPrice');            // #1: stok + fiyat
+      G.act(st, 'open', 'bufe'); const b = st.branches[1];  // PR 31: son şubede açık olanlar eklenir
+      G.act(st, 'toggle', b.id, 'autoStock'); G.act(st, 'toggle', b.id, 'autoPrice'); G.act(st, 'toggle', b.id, 'autoStaff'); // #2: yalnızca kadro
+      G.act(st, 'setTpl', 'bufe', b.id);
+      G.act(st, 'open', 'bufe'); const c = st.branches[2];  // sektör ayarı: yalnızca kadro
+      G.act(st, 'open', 'bufe', a.id); const d = st.branches[3]; // #1'den kopya
+      const bad = G.act(st, 'open', 'bufe', 999);
+      G.act(st, 'setTpl', 'bufe', null);
+      return { first, why1, b0: [true, true, false], c: flags(c), d: flags(d), bad, tplAfter: st.sectors.bufe.tpl, log: st.log.slice(0, 6).map(l => l.text).join(' | ') };
+    });
+    assert.deepEqual(r.first, [true, false, false], 'holding varsayılanı (yalnızca stok) uygulanmalı');
+    assert.match(r.why1, /holding varsayılanı/);
+    assert.deepEqual(r.c, [false, false, true], 'sektörün yeni şube ayarı holding varsayılanını ezmeli');
+    assert.deepEqual(r.d, [true, true, false], 'seçilen şubeden kopya her şeyi ezmeli');
+    assert.match(r.bad, /bulunamadı/);
+    assert.equal(r.tplAfter, null);
+    assert.match(r.log, /#1 şubesinden kopyalandı/);
+    // arayüz: kopya kaynağı seçilip şube açılır, ne uygulandığı hemen görünür
+    await page.click('[data-tab="sectors"]'); await page.click('[data-open="bufe"]');
+    await page.selectOption('[data-sel="copyFrom"]', String(await page.evaluate(() => G.st.branches[1].id)));
+    assert.match(await page.textContent('[data-newauto]'), /otomatik kadro · Büfe #\d+ şubesinden kopyalandı/);
+    const n0 = await page.evaluate(() => G.st.branches.length);
+    await page.click('[data-a="open"][data-sec="bufe"]');
+    const nb = await page.evaluate(() => { const b = G.st.branches.at(-1); return [b.autoStock, b.autoPrice, b.autoStaff, G.st.branches.length]; });
+    assert.deepEqual(nb, [false, false, true, n0 + 1]);
+  });
+
+  await test('A uyarı: stok bitince uyarı çıkar, susturulur, başka şubeye yayılınca yeniden çıkar, çözülünce kaybolur', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      G.setSpeed(0); const st = G.st; st.cash = 1e6;
+      G.act(st, 'enter', 'bufe'); G.act(st, 'open', 'bufe');
+      const [a, b] = st.branches; b.stock = 1e6; // #2 bol stoklu
+      let d = 0; while (!a.last.stockout && d < 30) { G.simDay(st); d++; }
+      const al1 = G.alertsOf(st).map(x => x.key);
+      const key = G.alertsOf(st).find(x => x.k === 'out').key;
+      G.act(st, 'muteAlert', key);
+      const al2 = G.alertsOf(st).filter(x => x.k === 'out').length, al2all = G.alertsOf(st, true).find(x => x.k === 'out').muted;
+      b.stock = 0; G.simDay(st); // ikinci şube de bitti → küme değişti, uyarı geri gelir
+      const al3 = G.alertsOf(st).find(x => x.k === 'out');
+      G.act(st, 'stockAll', 'bufe', 5); G.simDay(st);
+      const al4 = G.alertsOf(st).filter(x => x.k === 'out' || x.k === 'low').length;
+      return { d, al1, al2, al2all, al3: al3 && al3.text, al3n: al3 && al3.ids.length, al4 };
+    });
+    assert.ok(r.d < 30, 'elle stoklanan şubede stok bitmeli');
+    assert.ok(r.al1.some(k => k.startsWith('out:')), JSON.stringify(r.al1));
+    assert.equal(r.al2, 0, 'susturulan uyarı görünmemeli'); assert.equal(r.al2all, true);
+    assert.equal(r.al3n, 2); assert.match(r.al3, /2 şubede stok bitti/);
+    assert.equal(r.al4, 0, 'stok gelince uyarı kaybolmalı');
+  });
+
+  await test('A uyarı: otomatik stok nakit bulamayınca ayrı uyarı ve arayüzde Sustur düğmesi', async () => {
+    await fresh('&auto');
+    await page.evaluate(() => { G.setSpeed(0); const st = G.st; G.act(st, 'enter', 'bufe'); const b = st.branches[0]; G.act(st, 'toggle', b.id, 'autoStock'); b.avgProfit = -1; b.stock = 0; st.cash = 0; G.days(1); });
+    const al = await page.evaluate(() => G.alertsOf(G.st).map(x => x.k));
+    assert.ok(al.includes('autoOut'), JSON.stringify(al));
+    assert.ok(await page.isVisible('#tip [data-a="muteAlert"]'));
+    assert.match(await page.textContent('#tip'), /otomatik stok için kasada nakit yok/);
+    await page.click('#tip [data-a="muteAlert"]');
+    assert.ok(!(await page.textContent('#tip')).includes('otomatik stok için kasada nakit yok'));
+  });
+
+  await test('A kayıt: eski kayıtta bozuk şube şablonu, susturma listesi ve silinmiş kart güvenle aktarılır', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      G.setSpeed(0); G.act(G.st, 'enter', 'bufe'); G.days(2);
+      const s = JSON.parse(JSON.stringify(G.st));
+      delete s.alertMute; s.sectors.bufe.tpl = 'bozuk'; s.sectors.kafe.tpl = [1, 0, 1]; s.pending = { id: 'yok-artik', day: 1, deadline: 3, secs: ['bufe'], scale: 1e4 };
+      const m = G.migrate(s);
+      const live = G.createState(5); G.act(live, 'enter', 'bufe'); live.pending = { id: 'yok-artik', day: 0, deadline: 1, secs: ['bufe'], scale: 1e4 };
+      let err = null; try { G.simDay(live); G.simDay(live); } catch (e) { err = e.message; }
+      return { mute: m.alertMute, tb: m.sectors.bufe.tpl, tk: m.sectors.kafe.tpl, p: m.pending, v: m.v, err, lp: live.pending };
+    });
+    assert.deepEqual(r.mute, {}); assert.equal(r.tb, null); assert.deepEqual(r.tk, [true, false, true]);
+    assert.equal(r.p, null); assert.equal(r.err, null); assert.equal(r.lp, null); assert.equal(r.v, 20);
+  });
+
+  // ---- v24 Aşama B: finans ekranı ----
+  await test('B finans: kredi kullanılamıyorsa nedeni gösterilir (esnaf kredisi sürüyor, 3 kredi, kayyum, düşük limit)', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      G.setSpeed(0); const st = G.st; G.act(st, 'enter', 'bufe'); G.days(3);
+      const open0 = G.creditBlockers(st).length;
+      const ok = G.act(st, 'loan', G.starterLoan(st), 1, false);
+      const b1 = G.creditBlockers(st).join(' ');
+      st.rankIdx = 1; st.peak = 1e6; st.cash = 5e6; // banka açık
+      const lim = () => G.loanLimit(st);
+      G.act(st, 'loan', 20e3, 0); G.act(st, 'loan', 20e3, 0);
+      const b2 = G.creditBlockers(st).join(' ');
+      st.loans = []; st.cash = -1e9; const b3 = G.creditBlockers(st).join(' ');
+      st.cash = 1e5; st.restructuringDays = 10; const b4 = G.creditBlockers(st).join(' '); st.restructuringDays = 0;
+      return { open0, ok, b1, b2, b3, b4, curRank: G.curRank(st) };
+    });
+    assert.equal(r.open0, 0, 'başta esnaf kredisi çekilebilmeli'); assert.equal(r.ok, true);
+    assert.match(r.b1, /Esnaf kredin sürüyor/);
+    assert.match(r.b2, /en fazla 3 kredi/);
+    assert.match(r.b3, /Kredi limitin .*eksi kasa/);
+    assert.match(r.b4, /Kayyum/);
+    // arayüz: esnaf kredisi sürerken Finans açılınca neden görünür ve düğme kapalı
+    await page.evaluate(() => { const st = G.st; st.rankIdx = 0; st.peak = 300e3; st.cash = 40e3; st.loans = [{ id: 99, amount: 50e3, left: 57e3, daily: 633, days: 90, missed: 0, day: 0, p: 50e3, r: 0.14 }]; st.unlockedTabs.finance = true; G.days(0); });
+    assert.equal(await page.evaluate(() => G.curRank(G.st)), 0, 'banka kapalı olmalı');
+    await page.click('[data-tab="finance"]');
+    assert.match(await page.textContent('[data-blockers]'), /Esnaf kredin sürüyor/);
+    assert.ok(await page.isDisabled('[data-a="starterLoan"]'));
+    assert.ok(await page.isVisible('#cashCard'));
+  });
+
+  await test('B finans: borç, faiz ve geri ödeme hesapları teklif, kredi, takvim ve erken kapatmada tutarlı', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      G.setSpeed(0); const st = G.st; G.act(st, 'enter', 'bufe'); G.days(10);
+      st.rankIdx = 1; st.peak = 1e6; st.cash = 2e6;
+      const Q = G.loanQuote(st, 100e3, 1, false);
+      const r1 = G.act(st, 'loan', 100e3, 1, false); const l = st.loans[0];
+      const cal = G.payCalendar(st, 30), loanRow = cal.find(x => x.kind === 'loan'), taxRow = cal.find(x => x.kind === 'tax');
+      const day0 = st.day, left0 = l.left; G.days(5);
+      const paid = left0 - l.left, prin = l.p;
+      const payoff = Math.round(prin * 1.01), c0 = st.cash; G.act(st, 'repay', l.id);
+      return { Q, r1, lAmount: l.amount, lLeft0: left0, lDaily: l.daily, lr: l.r, loanRow, taxDay: taxRow && taxRow.day, day0, paid, prin, payoff, spent: c0 - st.cash, loans: st.loans.length };
+    });
+    assert.equal(r.r1, true);
+    assert.ok(Math.abs(r.Q.total - 100e3 * (1 + r.Q.rate)) < 1e-6); assert.ok(Math.abs(r.Q.daily - r.Q.total / 90) < 1e-6);
+    assert.ok(Math.abs(r.Q.interest - (r.Q.total - 100e3)) < 1e-6);
+    assert.ok(Math.abs(r.lLeft0 - r.Q.total) < 1e-6 && Math.abs(r.lr - r.Q.rate) < 1e-12, 'çekilen kredi teklifle aynı olmalı');
+    assert.ok(['low', 'mid', 'high'].includes(r.Q.risk));
+    assert.ok(Math.abs(r.loanRow.amt - r.lDaily * 30) < 1, 'takvim 30 günlük taksiti göstermeli');
+    assert.equal(r.taxDay, Math.ceil((r.day0 + 1) / 30) * 30);
+    assert.ok(Math.abs(r.paid - r.lDaily * 5) < 1, '5 günde 5 taksit ödenmeli');
+    assert.ok(r.prin < 100e3 && r.prin > 90e3, 'anapara taksitlerle azalmalı: ' + r.prin);
+    assert.equal(r.spent, r.payoff); assert.equal(r.loans, 0);
+  });
+
+  await test('B finans: nakit durumu, dayanma süresi ve borçsuz seçenekler (sermaye artırımı arayüzden)', async () => {
+    await fresh('&auto');
+    await page.evaluate(() => { G.setSpeed(0); const st = G.st; G.act(st, 'enter', 'bufe'); G.days(12); st.personalWealth = 80e3; st.unlockedTabs.finance = true; G.days(0); });
+    const F = await page.evaluate(() => G.cashStatus(G.st));
+    assert.equal(F.days, 12); assert.ok(Number.isFinite(F.profitDay) && Number.isFinite(F.flowDay));
+    await page.click('[data-tab="finance"]');
+    assert.ok(await page.isVisible('#altFin [data-alt="inject"]'));
+    assert.match(await page.textContent('[data-advice]'), /Büfe|zarar|Kasa/);
+    const c0 = await page.evaluate(() => G.st.cash);
+    await page.click('#altFin [data-a="inject"][data-f="1"]');
+    const r = await page.evaluate(() => ({ c: G.st.cash, pw: G.st.personalWealth }));
+    assert.equal(r.pw, 0); assert.ok(Math.abs(r.c - c0 - 80e3) < 1);
+    // zarar eden ve kasası eriyen şirkette dayanma süresi sınırlı görünür
+    const run = await page.evaluate(() => { const st = G.st; st.hist = Array.from({ length: 30 }, (_, i) => ({ day: i, profit: -1000, c: 50e3 - 1000 * i, i: 0 })); st.cash = 20e3; return G.cashStatus(st); });
+    assert.ok(run.flowDay < 0 && run.runway > 0 && run.runway < 40, JSON.stringify(run));
+  });
+
+  // ---- v24 Aşama D: sektöre özgü kararlar ----
+  await test('D sektör kolları: seçim ücretli, etkisi şubelere işler, varsayılan eski davranışla aynı, eski kayıt temizlenir', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      G.setSpeed(0); const st = G.st; st.cash = 10e6; st.rankIdx = 1; st.peak = 1e6;
+      const base = { d: G.demandAt(st, { sec: 'bufe', lvl: 1, pop: 1, reg: 'mahalle', cashiers: 1, born: -100 }, G.SEC.bufe.P) };
+      G.act(st, 'enter', 'bufe'); G.act(st, 'open', 'bufe'); const b = st.branches[0];
+      const free0 = G.leverFee(st, 'bufe'), c0 = st.cash, d0 = G.demandAt(st, b, b.price), rent0 = G.lvMul(st, 'bufe', 'rent');
+      const ok = G.act(st, 'setLever', 'bufe', 'konum', 1);
+      const paid = c0 - st.cash, d1 = G.demandAt(st, b, b.price), rent1 = G.lvMul(st, 'bufe', 'rent');
+      G.act(st, 'setLever', 'bufe', 'konum', 2); const cap = b.lvCap;
+      G.act(st, 'open', 'bufe'); const capNew = st.branches.at(-1).lvCap;
+      const bad = G.act(st, 'setLever', 'bufe', 'yok', 0);
+      // restoran: fine dining kapasiteyi düşürür, fiyat duyarlılığını azaltır
+      G.act(st, 'enter', 'restoran'); const r0 = st.branches.at(-1); const capR0 = G.capacity(r0); G.act(st, 'setLever', 'restoran', 'servis', 2); const capR1 = G.capacity(r0);
+      const s = JSON.parse(JSON.stringify(st)); s.sectors.bufe.lv = { konum: 9, yok: 1 }; s.sectors.kafe.lv = 'bozuk'; const m = G.migrate(s);
+      return { free0, ok, paid, up: d1 / d0, rent0, rent1, cap, capNew, bad, capRatio: capR1 / capR0, mb: m.sectors.bufe.lv, mk: m.sectors.kafe.lv, mcap: m.branches[0].lvCap };
+    });
+    assert.equal(r.ok, true);
+    assert.ok(Math.abs(r.paid - r.free0) < 1 && r.paid > 0, 'geçiş bedeli alınmalı');
+    assert.ok(Math.abs(r.up - 1.28) < 0.01, 'cadde talebi +%28: ' + r.up);
+    assert.equal(r.rent0, 1); assert.equal(r.rent1, 3.5);
+    assert.equal(r.cap, 1.2); assert.equal(r.capNew, 1.2, 'yeni şube kolun kapasitesiyle açılmalı');
+    assert.match(r.bad, /Geçersiz/);
+    assert.ok(Math.abs(r.capRatio - 0.6) < 1e-9);
+    assert.deepEqual(r.mb, {}); assert.deepEqual(r.mk, {}); assert.equal(r.mcap, undefined, 'geçersiz kol temizlenince kapasite çarpanı kalkmalı');
+    // arayüz: 2+ şubede kart görünür, dokununca seçilir
+    await page.click('[data-tab="sectors"]'); await page.click('[data-open="bufe"]');
+    assert.ok(await page.isVisible('#levers'));
+    await page.click('[data-a="setLever"][data-k="konum"][data-i="0"]');
+    assert.equal(await page.evaluate(() => G.st.sectors.bufe.lv.konum), 0);
+  });
+
+  await test('D sektör kolları: her seçenek bir oyun tarzında öne çıkar, hiçbiri tam otomatikte %30\'dan fazla baskın değil', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      const out = {};
+      for (const sec of Object.keys(G.SEC_LEVERS)) for (const L of G.SEC_LEVERS[sec]) {
+        const ps = L.opts.map((o, i) => { let sum = 0; for (const seed of [3, 11]) {
+          const st = G.createState(seed); st.cash = G.SEC[sec].C * 5; st.rankIdx = 6; st.nextCard = 1e9; st.nextEvent = 1e9;
+          st.settings.autoStock = st.settings.autoPrice = st.settings.autoStaff = true;
+          G.act(st, 'enter', sec); G.act(st, 'setLever', sec, L.id, i); const b = st.branches[0];
+          for (let d = 1; d <= 120; d++) { G.simDay(st); if (d > 60) sum += b.last.profit; } } return sum / 120; });
+        const def = ps[L.def || 0]; out[sec + '.' + L.id] = ps.map(p => +(p / def).toFixed(2));
+      }
+      return out;
+    });
+    for (const [k, v] of Object.entries(r)) for (const x of v) assert.ok(x > 0.7 && x < 1.3, k + ' ' + JSON.stringify(v));
+  });
+
+  // ---- v24 Aşama E: ilk 200 gün, sonuçların görünmesi, bildirimler ----
+  await test('E kadro: kuyruktaki şubede kaçan kâr gösterilir, rehber adımı ancak kuyruk çözülünce geçer', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      G.setSpeed(0); const st = G.st; G.act(st, 'enter', 'bufe'); const b = st.branches[0]; st.tut.got = { open: 1, look: 1, stock: 1, price: 1 };
+      G.days(6); for (let i = 0; i < 4; i++) G.act(st, 'stock', b.id, 5);
+      const lp = G.lostProfit(st, b), step1 = G.tutStep(st).id, al = G.alertsOf(st).find(x => x.k === 'queue');
+      G.act(st, 'staff', b.id, -1); G.act(st, 'staff', b.id, 1); const stepAfterNoop = G.tutStep(st).id; // ekip − / + ile adım geçilmez
+      while (b.cashiers < 4 && G.lostProfit(st, b) > 0) { G.act(st, 'staff', b.id, 1); G.days(1); }
+      return { lp, step1, al: al && al.text, stepAfterNoop, step2: G.tutStep(st) && G.tutStep(st).id, lp2: G.lostProfit(st, b) };
+    });
+    assert.ok(r.lp > 0, 'tek ekipli büfede kuyruk olmalı');
+    assert.equal(r.step1, 'staff'); assert.match(r.al, /kâr kaçıyor/);
+    assert.equal(r.stepAfterNoop, 'staff', 'ekip sayısı değişmeden adım geçmemeli');
+    assert.notEqual(r.step2, 'staff');
+    await page.click('[data-tab="sectors"]'); await page.click('[data-open="bufe"]');
+    if (r.lp2 > 0) assert.ok(await page.isVisible('[data-lost]'));
+  });
+
+  await test('E kart sonucu: karar sonrası nakit, itibar ve etkiler tek satırda; eksik kart verisi hata vermez', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      G.setSpeed(0); const st = G.st; G.act(st, 'enter', 'bufe'); G.days(3);
+      const res = [];
+      for (const c of G.CARDS.slice(0, 12)) for (let i = 0; i < c.opts.length; i++) {
+        st.pending = { id: c.id, day: st.day, deadline: st.day + 6, secs: ['bufe'], scale: 1e4 };
+        const ok = G.act(st, 'decide', i); res.push({ ok, out: st.lastOutcome, log: st.log[0].text });
+        if (st.over) break;
+      }
+      st.pending = { id: 'olmayan', day: st.day, deadline: st.day + 6, secs: ['bufe'], scale: 1e4 };
+      const bad = G.act(st, 'decide', 0);
+      return { res: res.slice(0, 20), bad };
+    });
+    for (const x of r.res) { assert.equal(x.ok, true); assert.match(x.log, /^↳ Sonuç: /); assert.ok(Array.isArray(x.out.parts)); }
+    assert.ok(r.res.some(x => x.out.parts.length > 0), 'en az bir kartın görünür sonucu olmalı');
+    assert.equal(typeof r.bad, 'string');
+  });
+
+  await test('E hedef ve bildirim: sekmeler açıldıktan sonra sıradaki rütbe hedefi görünür; arka plan kayıtları bildirim yağdırmaz', async () => {
+    await fresh('&auto');
+    await page.evaluate(() => { G.setSpeed(0); const st = G.st; G.act(st, 'enter', 'bufe'); st.tut.off = true; st.unlockedTabs.finance = st.unlockedTabs.holding = true; st.cash = 2e6; G.days(1); });
+    await page.click('[data-tab="sectors"]');
+    assert.match(await page.textContent('.card.goal'), /Sıradaki hedef: .* ol \(/);
+    const t = await page.evaluate(() => {
+      const box = document.getElementById('toasts'); box.innerHTML = '';
+      G.onLog('🧾 Kurumlar vergisi tahakkuk etti', ''); const neutral = box.children.length;
+      G.onLog('📦 Büfe #1 stoğu azaldı', 'bad'); G.onLog('📦 Büfe #1 stoğu azaldı', 'bad'); const dup = box.children.length;
+      return { neutral, dup };
+    });
+    assert.equal(t.neutral, 0, 'nötr arka plan kaydı bildirim olmamalı');
+    assert.equal(t.dup, 1, 'aynı uyarı üst üste iki kez çıkmamalı');
   });
 
   await test('konsolda hata yok', async () => {
