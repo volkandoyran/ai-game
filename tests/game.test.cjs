@@ -1551,6 +1551,20 @@ async function run() {
     assert.deepEqual(r.mig, [20, true, 0]);
   });
 
+  await test('karma otomasyonlu 3+ şubeli sektör detayı hatasız açılır', async () => {
+    await fresh();
+    const errs = []; const on = (e) => errs.push(e.message); page.on('pageerror', on);
+    await page.evaluate(() => { G.newGame(17); G.setSpeed(0); const st = G.st; st.tut.off = st.tut.done = true; st.cash = 5e6;
+      G.act(st, 'enter', 'bufe'); for (let i = 0; i < 2; i++) G.act(st, 'open', 'bufe');
+      st.branches[0].autoStock = true; delete st.sectors.bufe.mode; G.days(1); }); // bir şube otomatik, diğerleri elle: secMode 'custom'
+    await page.click('[data-tab="sectors"]');
+    await page.click('[data-open="bufe"]', { position: { x: 30, y: 20 } });
+    page.off('pageerror', on);
+    assert.deepEqual(errs, [], 'sayfa hatası olmamalı');
+    assert.ok(await page.isVisible('[data-a="seccfg"]'), 'katlı yönetim başlığı görünmeli');
+    assert.match(await page.textContent('[data-a="seccfg"]'), /Karma/);
+  });
+
   await test('v16 arayüz: Holding 5 konuya ayrıldı, sektör listesi sade, sektör ayarları 3+ şubede katlanır', async () => {
     await fresh();
     await page.evaluate(() => { G.newGame(16); G.setSpeed(0); const st = G.st; st.tut.off = st.tut.done = true; st.cash = 30e6; st.rankIdx = 2; st.unlockedTabs.holding = st.unlockedTabs.finance = true;
