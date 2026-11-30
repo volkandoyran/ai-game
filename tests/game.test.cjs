@@ -2179,6 +2179,118 @@ async function run() {
     assert.ok(Number.isFinite(r.cash) && r.hearts === 3 && r.day === 20 && r.rep <= 100, JSON.stringify(r));
   });
 
+  // ---- v24 Aşama A: otomasyon önceliği, şubeden kopyalama, uyarı merkezi ----
+  await test('A otomasyon: aynı sektörde farklı ayarlı üç şube; bir şubedeki değişiklik diğerlerine dokunmaz', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      G.setSpeed(0); const st = G.st; st.cash = 5e6;
+      G.act(st, 'enter', 'bufe'); G.act(st, 'setMode', 'bufe', 'full');
+      G.act(st, 'open', 'bufe'); G.act(st, 'open', 'bufe');
+      const [a, b, c] = st.branches; const flags = (x) => G.AUTO_KEYS.map(k => x[k]);
+      const before = [flags(a), flags(b), flags(c)];
+      G.act(st, 'toggle', b.id, 'autoStock'); G.act(st, 'toggle', c.id, 'autoPrice'); G.act(st, 'toggle', c.id, 'autoStaff');
+      const after = [flags(a), flags(b), flags(c)];
+      const mode = st.sectors.bufe.mode, tpl = st.sectors.bufe.tpl, sm = G.secMode(st, 'bufe');
+      G.act(st, 'open', 'bufe'); const d = st.branches[3];
+      G.days(5);
+      return { before, after, mode, tpl, sm, d: flags(d), log: st.log.slice(0, 3).map(l => l.text || l.t || String(l)).join(' | ') };
+    });
+    assert.deepEqual(r.before, [[true, true, true], [true, true, true], [true, true, true]]);
+    assert.deepEqual(r.after, [[true, true, true], [false, true, true], [true, false, false]], 'yalnızca dokunulan şube değişmeli');
+    assert.equal(r.mode, null, 'şube seviyeden ayrılınca sektör seviyesi Karma olmalı');
+    assert.equal(r.sm, 'custom');
+    assert.deepEqual(r.tpl, [true, true, true], 'yeni şube kuralı eski seviyenin ayarı olarak korunmalı');
+    assert.deepEqual(r.d, [true, true, true], 'dördüncü şube sektörün yeni şube ayarıyla açılmalı');
+    await page.evaluate(() => { G.st.unlockedTabs.finance = true; });
+    await page.click('[data-tab="sectors"]'); await page.click('[data-open="bufe"]');
+    assert.match(await page.textContent('#panel'), /Karma/);
+    assert.match(await page.textContent('#panel'), /Yeni şubeler: otomatik stok, fiyat, kadro · sektörün yeni şube ayarı/);
+  });
+
+  await test('A otomasyon: yeni şubeye holding varsayılanı, sektör ayarı ve seçilen şubeden kopya uygulanır', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      G.setSpeed(0); const st = G.st; st.cash = 5e6; const flags = (x) => G.AUTO_KEYS.map(k => x[k]);
+      G.act(st, 'setDefault', 'autoStock', true);
+      G.act(st, 'enter', 'bufe'); const a = st.branches[0];
+      const first = flags(a), why1 = G.newBranchAuto(st, 'kafe').why;
+      G.act(st, 'toggle', a.id, 'autoPrice');            // #1: stok + fiyat
+      G.act(st, 'open', 'bufe'); const b = st.branches[1];  // PR 31: son şubede açık olanlar eklenir
+      G.act(st, 'toggle', b.id, 'autoStock'); G.act(st, 'toggle', b.id, 'autoPrice'); G.act(st, 'toggle', b.id, 'autoStaff'); // #2: yalnızca kadro
+      G.act(st, 'setTpl', 'bufe', b.id);
+      G.act(st, 'open', 'bufe'); const c = st.branches[2];  // sektör ayarı: yalnızca kadro
+      G.act(st, 'open', 'bufe', a.id); const d = st.branches[3]; // #1'den kopya
+      const bad = G.act(st, 'open', 'bufe', 999);
+      G.act(st, 'setTpl', 'bufe', null);
+      return { first, why1, b0: [true, true, false], c: flags(c), d: flags(d), bad, tplAfter: st.sectors.bufe.tpl, log: st.log.slice(0, 6).map(l => l.text).join(' | ') };
+    });
+    assert.deepEqual(r.first, [true, false, false], 'holding varsayılanı (yalnızca stok) uygulanmalı');
+    assert.match(r.why1, /holding varsayılanı/);
+    assert.deepEqual(r.c, [false, false, true], 'sektörün yeni şube ayarı holding varsayılanını ezmeli');
+    assert.deepEqual(r.d, [true, true, false], 'seçilen şubeden kopya her şeyi ezmeli');
+    assert.match(r.bad, /bulunamadı/);
+    assert.equal(r.tplAfter, null);
+    assert.match(r.log, /#1 şubesinden kopyalandı/);
+    // arayüz: kopya kaynağı seçilip şube açılır, ne uygulandığı hemen görünür
+    await page.click('[data-tab="sectors"]'); await page.click('[data-open="bufe"]');
+    await page.selectOption('[data-sel="copyFrom"]', String(await page.evaluate(() => G.st.branches[1].id)));
+    assert.match(await page.textContent('[data-newauto]'), /otomatik kadro · Büfe #\d+ şubesinden kopyalandı/);
+    const n0 = await page.evaluate(() => G.st.branches.length);
+    await page.click('[data-a="open"][data-sec="bufe"]');
+    const nb = await page.evaluate(() => { const b = G.st.branches.at(-1); return [b.autoStock, b.autoPrice, b.autoStaff, G.st.branches.length]; });
+    assert.deepEqual(nb, [false, false, true, n0 + 1]);
+  });
+
+  await test('A uyarı: stok bitince uyarı çıkar, susturulur, başka şubeye yayılınca yeniden çıkar, çözülünce kaybolur', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      G.setSpeed(0); const st = G.st; st.cash = 1e6;
+      G.act(st, 'enter', 'bufe'); G.act(st, 'open', 'bufe');
+      const [a, b] = st.branches; b.stock = 1e6; // #2 bol stoklu
+      let d = 0; while (!a.last.stockout && d < 30) { G.simDay(st); d++; }
+      const al1 = G.alertsOf(st).map(x => x.key);
+      const key = G.alertsOf(st).find(x => x.k === 'out').key;
+      G.act(st, 'muteAlert', key);
+      const al2 = G.alertsOf(st).filter(x => x.k === 'out').length, al2all = G.alertsOf(st, true).find(x => x.k === 'out').muted;
+      b.stock = 0; G.simDay(st); // ikinci şube de bitti → küme değişti, uyarı geri gelir
+      const al3 = G.alertsOf(st).find(x => x.k === 'out');
+      G.act(st, 'stockAll', 'bufe', 5); G.simDay(st);
+      const al4 = G.alertsOf(st).filter(x => x.k === 'out' || x.k === 'low').length;
+      return { d, al1, al2, al2all, al3: al3 && al3.text, al3n: al3 && al3.ids.length, al4 };
+    });
+    assert.ok(r.d < 30, 'elle stoklanan şubede stok bitmeli');
+    assert.ok(r.al1.some(k => k.startsWith('out:')), JSON.stringify(r.al1));
+    assert.equal(r.al2, 0, 'susturulan uyarı görünmemeli'); assert.equal(r.al2all, true);
+    assert.equal(r.al3n, 2); assert.match(r.al3, /2 şubede stok bitti/);
+    assert.equal(r.al4, 0, 'stok gelince uyarı kaybolmalı');
+  });
+
+  await test('A uyarı: otomatik stok nakit bulamayınca ayrı uyarı ve arayüzde Sustur düğmesi', async () => {
+    await fresh('&auto');
+    await page.evaluate(() => { G.setSpeed(0); const st = G.st; G.act(st, 'enter', 'bufe'); const b = st.branches[0]; G.act(st, 'toggle', b.id, 'autoStock'); b.avgProfit = -1; b.stock = 0; st.cash = 0; G.days(1); });
+    const al = await page.evaluate(() => G.alertsOf(G.st).map(x => x.k));
+    assert.ok(al.includes('autoOut'), JSON.stringify(al));
+    assert.ok(await page.isVisible('#tip [data-a="muteAlert"]'));
+    assert.match(await page.textContent('#tip'), /otomatik stok için kasada nakit yok/);
+    await page.click('#tip [data-a="muteAlert"]');
+    assert.ok(!(await page.textContent('#tip')).includes('otomatik stok için kasada nakit yok'));
+  });
+
+  await test('A kayıt: eski kayıtta bozuk şube şablonu, susturma listesi ve silinmiş kart güvenle aktarılır', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      G.setSpeed(0); G.act(G.st, 'enter', 'bufe'); G.days(2);
+      const s = JSON.parse(JSON.stringify(G.st));
+      delete s.alertMute; s.sectors.bufe.tpl = 'bozuk'; s.sectors.kafe.tpl = [1, 0, 1]; s.pending = { id: 'yok-artik', day: 1, deadline: 3, secs: ['bufe'], scale: 1e4 };
+      const m = G.migrate(s);
+      const live = G.createState(5); G.act(live, 'enter', 'bufe'); live.pending = { id: 'yok-artik', day: 0, deadline: 1, secs: ['bufe'], scale: 1e4 };
+      let err = null; try { G.simDay(live); G.simDay(live); } catch (e) { err = e.message; }
+      return { mute: m.alertMute, tb: m.sectors.bufe.tpl, tk: m.sectors.kafe.tpl, p: m.pending, v: m.v, err, lp: live.pending };
+    });
+    assert.deepEqual(r.mute, {}); assert.equal(r.tb, null); assert.deepEqual(r.tk, [true, false, true]);
+    assert.equal(r.p, null); assert.equal(r.err, null); assert.equal(r.lp, null); assert.equal(r.v, 20);
+  });
+
   await test('konsolda hata yok', async () => {
     assert.deepEqual(errors, []);
   });
