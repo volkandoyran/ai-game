@@ -112,6 +112,8 @@
   .alertRow + .alertRow{border-top:1px solid rgba(255,213,79,.25)}
   .alertRow .btn.small{min-height:36px}
   .alertMore{margin-top:4px}
+  .qLine{margin:4px 0}
+  table.payCal td:last-child{text-align:right;white-space:nowrap}
   .alertHead{padding:2px 0 4px;font-weight:700}
   .tip{background:rgba(255,213,79,.1);border:1px solid rgba(255,213,79,.35);color:#ffe9a8;border-radius:12px;padding:8px 12px;font-size:13px;margin-bottom:10px}
   .warn{color:var(--red);font-weight:700}
@@ -2987,6 +2989,73 @@ const propPrice = (st, type) => PROP[type].price * st.priceMul * capexMul(st) * 
 const periodTax = (st, profit) => bracketTax(profit) * (1 - 0.04 * csl(st, 'cfo'));
 const loanRate = (st, t) => LOAN_TERMS[t].rate * (1 + (50 - st.rep) / 100) * (1 - 0.2 * pk(st, 'bank')) * (1 - 0.08 * csl(st, 'cfo')) * (megaDone(st, 'banka') ? 0.6 : 1) * crisisMul(st, 'rate') * rateIdx(st);
 
+// v24 (Aşama B): finans ekranının hesapları. Ekran ve kredi eylemi aynı teklif hesabını kullanır.
+const LOAN_MIN = 10e3, LOAN_MAX_N = 3;
+function loanQuote(st, amount, term, variable) {
+  const t = LOAN_TERMS[term]; if (!t) return null;
+  const rate = loanRate(st, term) * (variable ? LOAN_VAR_DISC : 1), total = amount * (1 + rate), daily = total / t.days;
+  const base = Math.max(0, cashStatus(st).profitDay); // son 30 günün ortalama günlük kârı (faiz gideri düşülmüş)
+  const share = base > 0 ? daily / base : Infinity; // taksit, son 30 günün ortalama günlük kârının ne kadarı
+  const risk = share <= 0.25 ? 'low' : share <= 0.6 ? 'mid' : 'high';
+  return { amount, term, days: t.days, rate, total, interest: total - amount, daily, share, risk, variable: !!variable };
+}
+const RISK_TXT = { low: ['🟢', 'Düşük risk'], mid: ['🟡', 'Orta risk'], high: ['🔴', 'Yüksek risk'] };
+// Kredi neden çekilemiyor? Boş dizi = çekilebilir. Her madde oyuncunun ne yapabileceğini de söyler.
+function creditBlockers(st) {
+  const out = [];
+  if (st.restructuringDays > 0) out.push('⚖️ Kayyum sürecinde yeni kredi verilmez. Kasayı artıya çevirip kayyumdan çık.');
+  if (!bankOpen(st)) {
+    if (st.loans.length) out.push('🤝 Esnaf kredin sürüyor. Kapatınca yenisini çekebilirsin; büyük krediler ' + RANKS[BANK_RANK][1] + ' rütbesinde (' + money(RANKS[BANK_RANK][0]) + ' net değer) açılır.');
+    else if (starterLoan(st) < LOAN_MIN) out.push('📉 Esnaf kredisi için şirket varlıkların yetmiyor: limit ' + money(creditRoom(st)) + ' (en az ' + money(LOAN_MIN) + ' gerekir). Borcunu azalt ya da şirket değerini artır.');
+    return out;
+  }
+  if (st.loans.length >= LOAN_MAX_N) out.push('🏦 Aynı anda en fazla ' + LOAN_MAX_N + ' kredi kullanılabilir. Birini kapatınca yeni kredi çekebilirsin.');
+  const lim = loanLimit(st);
+  if (lim < LOAN_MIN) {
+    const debt = loanDebt(st), neg = Math.max(0, -st.cash);
+    out.push('📉 Kredi limitin ' + money(lim) + ': limit şirket varlıklarının %60\'ı' + (crisisMul(st, 'credit') < 1 ? ', krizde %' + Math.round((1 - crisisMul(st, 'credit')) * 100) + ' daraltılmış' : '') + '; ' + (debt ? money(debt) + ' kredi borcu ' : '') + (neg ? (debt ? 've ' : '') + money(neg) + ' eksi kasa ' : '') + 'düşülüyor.');
+  }
+  return out;
+}
+// Son 30 günün nakit tablosu: kâr, kasa değişimi, faiz, borç ve dayanma süresi
+function cashStatus(st) {
+  const h = st.hist || [], n = Math.min(30, h.length), H = h.slice(h.length - n);
+  let profit = 0, interest = 0; for (const x of H) { profit += x.profit || 0; interest += x.i || 0; }
+  const c0 = n ? (n < h.length ? h[h.length - n - 1].c : (H[0].c != null ? H[0].c - (H[0].profit || 0) : st.cash)) : st.cash;
+  const flowDay = n ? (st.cash - (c0 != null ? c0 : st.cash)) / n : 0, profitDay = n ? profit / n : 0;
+  let inst = 0; for (const l of st.loans) inst += Math.min(l.daily, l.left);
+  const debt = loanDebt(st) + (st.taxDebt || 0) + Math.max(0, -st.cash);
+  const runway = flowDay < 0 ? Math.max(0, st.cash) / -flowDay : Infinity;
+  return { days: n, profitDay, flowDay, interest, inst, debt, loanDebt: loanDebt(st), taxDebt: st.taxDebt || 0, runway };
+}
+// Önümüzdeki günlerin bilinen şirket ödemeleri (kredi taksitleri, kurumlar vergisi, ruhsat harcı)
+function payCalendar(st, days) {
+  days = days || 30; const items = [];
+  for (const l of st.loans) {
+    const left = Math.ceil(l.left / Math.max(1e-9, l.daily)), n = Math.min(days, left);
+    if (n > 0) items.push({ day: st.day + 1, until: st.day + n, kind: 'loan', text: '🏦 Kredi taksiti (' + money(l.amount) + ', ' + left + ' gün kaldı)', amt: Math.min(l.left, l.daily * n), daily: l.daily });
+    if (left <= days) items.push({ day: st.day + left, kind: 'loanEnd', text: '✅ Kredi biter (' + money(l.amount) + ')', amt: 0 });
+  }
+  for (let d = (Math.floor(st.day / TAX_PERIOD) + 1) * TAX_PERIOD; d <= st.day + days; d += TAX_PERIOD) {
+    const est = d === (Math.floor(st.day / TAX_PERIOD) + 1) * TAX_PERIOD ? periodTax(st, Math.max(0, st.taxAcc + Math.max(0, cashStatus(st).profitDay) * (d - st.day))) * econOf(st).taxAdj : periodTax(st, Math.max(0, cashStatus(st).profitDay * TAX_PERIOD)) * econOf(st).taxAdj;
+    if (est > 0) items.push({ day: d, kind: 'tax', text: '🧾 Kurumlar vergisi (tahmini)', amt: est });
+    let lic = 0; for (const b of st.branches) lic += rentOf(st, b);
+    if (lic > 0) items.push({ day: d, kind: 'license', text: '🏛️ Belediye ve ruhsat harçları', amt: lic });
+  }
+  if (st.taxDebt > 0.5) items.push({ day: st.day + 1, kind: 'taxDebt', text: '🧾 Vergi borcu (kasa artıdayken kendiliğinden ödenir)', amt: st.taxDebt });
+  return items.sort((a, b) => a.day - b.day);
+}
+// Borçsuz finansman seçenekleri: kişisel servetten sermaye, tedarikçi vadesi, atıl ya da zarar eden varlık satışı
+function altFinance(st) {
+  const out = [];
+  if (st.personalWealth >= 1000) out.push({ k: 'inject', text: '👛 Sermaye artırımı: kişisel servetinden (' + money(st.personalWealth) + ') şirkete faizsiz aktar.', amt: st.personalWealth });
+  const sl = supplierLine(st); if (sl > 0) out.push({ k: 'supplier', text: '🚚 Tedarikçi vadesi: otomatik stoklu kârlı şubeler kasa eksiye düşse de ' + money(sl) + ' kadar stok alabilir (eksi kasa günlük faiz ve ❤ riski taşır).', amt: sl });
+  const weak = st.branches.filter(b => b.avgProfit < 0 && st.day - (b.born || 0) > (SEC[b.sec].ramp || 0) + LOSS_ALERT_DAYS).sort((a, b) => a.avgProfit - b.avgProfit)[0];
+  if (weak && st.branches.length > 1) out.push({ k: 'sell', id: weak.id, text: '📉 Zarar eden ' + SEC[weak.sec].name + ' #' + weak.id + ' (günde ' + money(weak.avgProfit) + '): satarsan ' + money(weak.invested * 0.5) + ' nakit.', amt: weak.invested * 0.5 });
+  const pv = portfolioValue(st); if (pv > 0) out.push({ k: 'stocks', text: '📈 Borsadaki hisselerin: ' + money(pv) + ' (Finans › Borsa).', amt: pv });
+  return out;
+}
+
 // Oyuncu eylemleri. Her biri başarılıysa true, değilse hata metni döndürür.
 const ACTIONS = {
   enter(st, sec) {
@@ -3147,11 +3216,11 @@ const ACTIONS = {
     amount = Math.floor(amount);
     if (!(amount >= 10e3)) return 'Kredi tutarı çok düşük.';
     if (!starter && amount > loanLimit(st) + 1) return 'Kredi limitini aşıyor.';
-    const rate = loanRate(st, term) * (variable ? LOAN_VAR_DISC : 1), total = amount * (1 + rate);
+    const Q = loanQuote(st, amount, term, variable), rate = Q.rate, total = Q.total;
     st.loans.push({ id: st.loanSeq++, amount, left: total, daily: total / t.days, days: t.days, missed: 0, day: st.day, p: amount, r: rate,
       v: !!variable, r0: variable ? rate / (rateIdx(st) * crisisMul(st, 'rate')) : undefined });
     st.cash += amount; st.stats.loans++;
-    log(st, '🏦 ' + money(amount) + ' kredi çektin. ' + t.days + ' gün boyunca günlük ' + money(total / t.days) + ' taksit.', 'loan');
+    log(st, '🏦 ' + money(amount) + ' kredi çektin. ' + t.days + ' gün boyunca günlük ' + money(total / t.days) + ' taksit; toplam geri ödeme ' + money(total) + ' (faiz ' + money(total - amount) + ')' + (isFinite(Q.share) ? ', taksit günlük kârının %' + Math.round(Q.share * 100) + '\'i' : '') + '.', 'loan');
     return true;
   },
   repay(st, id) {
@@ -4916,31 +4985,83 @@ function renderTurnarounds() {
     ${deals || act ? '' : '<div class="sub" style="margin-top:6px">Şu an batık şirket yok. Fırsatlar 1-2 ayda bir çıkar.</div>'}</div>${act}${deals}`;
 }
 // ---- Banka: kredi, vergi, rakip satın alma ----
+// v24 (Aşama B): kredi teklifinin tek satırlık özeti: toplam geri ödeme, faiz, taksit ve taksitin kâra oranı
+function quoteLine(Q) {
+  const R = RISK_TXT[Q.risk];
+  return `<div class="sub qLine" data-quote="${Q.amount}">${money(Q.amount)} → ${Q.days} günde toplam <b>${money(Q.total)}</b> (faiz ${money(Q.interest)}) · günlük ${money(Q.daily)} · ${isFinite(Q.share) ? 'taksit günlük kârının %' + Math.round(Q.share * 100) + '\'i' : 'şu an kâr yok, taksit kasadan çıkar'} · ${R[0]} ${R[1]}</div>`;
+}
+function renderCashCard() {
+  const F = cashStatus(st), cal = payCalendar(st, 30);
+  // rehber: kredi mantıklı mı? Son açılan şubenin sektöründe yeni bir şubenin geri dönüşünü kredi vadesiyle karşılaştırır
+  let advice;
+  if (st.cash < 0) advice = '⚠️ Kasa eksi (' + st.debtDays + '/' + DEBT_DAYS_PER_HEART + ' gün). ' + DEBT_DAYS_PER_HEART + ' gün üst üste eksi kalırsan ❤ gider. Önce kasayı artıya çevir: aşağıdaki borçsuz seçeneklere bak ya da kısa vadeli kredi çek.';
+  else if (!F.days) advice = '📒 Henüz geçmiş yok. Birkaç gün sonra nakit akışın burada görünecek.';
+  else if (F.profitDay <= 0) advice = '📉 Son ' + F.days + ' günde şirket ortalama günde ' + money(F.profitDay) + ' zarar etti. Borçla büyümeden önce zarar eden şubeyi düzelt; kredi yalnızca zararı büyütür.';
+  else {
+    const last = st.branches[st.branches.length - 1];
+    if (last) {
+      const sec = last.sec, mine = st.branches.filter(b => b.sec === sec), per = mine.reduce((x, b) => x + Math.max(0, b.avgProfit || 0), 0) / mine.length, oc = openCost(st, sec);
+      const pb = per > 0 ? Math.ceil(oc / per) : Infinity, term = LOAN_TERMS[STARTER_TERM].days;
+      advice = '🧭 Yeni bir ' + SEC[sec].name + ' şubesi (' + money(oc) + ') bugünkü şube başına kârla (' + money(per) + '/gün) ' + (isFinite(pb) ? '~' + pb + ' günde kendini öder. ' : 'kendini ödemiyor. ') +
+        (pb <= term * 0.6 ? 'Bu, ' + term + ' günlük kredi vadesinden kısa: kredi büyümeyi hızlandırabilir, taksitin kâra oranına dikkat et.' : 'Bu, kredi vadesine yakın ya da uzun: borçlanmak yerine nakit biriktirmek daha güvenli.');
+    } else advice = '🧭 Henüz şuben yok.';
+  }
+  const rows = cal.slice(0, 8).map(it => `<tr><td>${it.until ? 'Gün ' + it.day + '–' + it.until : 'Gün ' + it.day}</td><td>${esc(it.text)}${it.daily ? '<div class="sub">günde ' + money(it.daily) + '</div>' : ''}</td><td>${it.amt ? money(it.amt) : ''}</td></tr>`).join('');
+  const due30 = cal.reduce((x, it) => x + (it.kind === 'taxDebt' ? 0 : it.amt), 0);
+  return `<div class="card" id="cashCard"><h3>💼 Nakit durumu</h3>
+    <div class="grid2" style="margin-top:8px">
+      <div class="kv"><span>Şirket kasası</span><span class="${st.cash < 0 ? 'neg' : ''}">${money(st.cash)}</span></div>
+      <div class="kv"><span>Ortalama günlük kâr${F.days ? ' (' + F.days + ' gün)' : ''}</span><span class="${F.profitDay >= 0 ? 'pos' : 'neg'}">${money(F.profitDay)}</span></div>
+      <div class="kv"><span>Kasa değişimi / gün</span><span class="${F.flowDay >= 0 ? 'pos' : 'neg'}">${money(F.flowDay)}</span></div>
+      <div class="kv"><span>Dayanma süresi</span><span class="${F.runway < 30 ? 'neg' : ''}" data-runway>${isFinite(F.runway) ? Math.floor(F.runway) + ' gün' : 'Kasa artıyor'}</span></div>
+      <div class="kv"><span>Kredi borcu (anapara)</span><span>${money(F.loanDebt)}</span></div>
+      <div class="kv"><span>Günlük taksit</span><span>${money(F.inst)}</span></div>
+      <div class="kv"><span>Faiz gideri (${F.days || 0} gün)</span><span>${money(F.interest)}</span></div>
+      ${F.taxDebt > 0.5 ? `<div class="kv"><span>Vergi borcu</span><span class="neg">${money(F.taxDebt)}</span></div>` : `<div class="kv"><span>30 günlük ödemeler</span><span>${money(due30)}</span></div>`}
+    </div>
+    <p class="sub" style="margin:8px 0 0" data-advice>${advice}</p>
+    <h4 style="margin:10px 0 4px">📅 Önümüzdeki 30 gün</h4>
+    ${rows ? `<table class="payCal"><tr><th>Ne zaman</th><th>Kalem</th><th>Tutar</th></tr>${rows}</table>` : '<div class="sub">Önümüzdeki 30 günde bilinen ödeme yok.</div>'}
+  </div>`;
+}
+function renderAltFinance() {
+  const alt = altFinance(st); if (!alt.length) return '';
+  const btn = (x) => x.k === 'inject' ? `<button class="btn small" data-a="inject" data-f="0.5">%50 aktar</button><button class="btn small" data-a="inject" data-f="1">Tümünü aktar</button>`
+    : x.k === 'sell' ? `<button class="btn small red" data-a="sell" data-id="${x.id}">Şubeyi sat</button>`
+    : x.k === 'stocks' ? `<button class="btn small" data-a="fintab" data-t="stocks">Borsaya git</button>` : '';
+  return `<div class="card" id="altFin"><h3>🧩 Borçsuz seçenekler</h3><p class="sub" style="margin:4px 0">Kredi çekmeden önce bunlara bak: faiz ödemezsin, güven (❤) riski almazsın.</p>
+    ${alt.map(x => `<div class="row between alertRow" data-alt="${x.k}"><span class="sub" style="flex:1">${esc(x.text)}</span><span class="row">${btn(x)}</span></div>`).join('')}</div>`;
+}
 function renderBank() {
   const ri = curRank(st);
   let bank;
+  const blk = creditBlockers(st), blkHTML = blk.length ? `<div class="lock" data-blockers>${blk.map(esc).join('<br>')}</div>` : '';
   if (!bankOpen(st)) {
-    const sl = starterLoan(st), sr = loanRate(st, STARTER_TERM), sd = LOAN_TERMS[STARTER_TERM].days, nw = netWorth(st), goal = RANKS[BANK_RANK][0];
+    const sl = starterLoan(st), sd = LOAN_TERMS[STARTER_TERM].days, nw = netWorth(st), goal = RANKS[BANK_RANK][0];
+    const Q = loanQuote(st, sl >= LOAN_MIN ? sl : STARTER_LOAN, STARTER_TERM, false);
     bank = `<div class="lock">🔒 Büyük krediler ${RANK_INFO[BANK_RANK].icon} ${RANKS[BANK_RANK][1]} rütbesinde açılır (${money(goal)} net değer, şu an ${money(nw)}, %${Math.min(99, Math.floor(nw / goal * 100))}).</div>
-      <div class="kv" style="margin-top:8px"><span>🤝 Esnaf kredisi</span><span>${money(STARTER_LOAN)} · ${sd} gün · %${(sr * 100).toFixed(1)} faiz</span></div>
+      <div class="kv" style="margin-top:8px"><span>🤝 Esnaf kredisi</span><span>${money(STARTER_LOAN)} · ${sd} gün · %${(Q.rate * 100).toFixed(1)} faiz</span></div>
       <div class="sub">Banka açılana kadar kullanabileceğin küçük başlangıç kredisi: sabit faiz, aynı anda tek kredi. Stok, yeni şube ya da zor bir ay için.</div>
-      <div class="row wrap"><button class="btn small ${sl >= 10e3 ? 'gold' : ''}" data-a="starterLoan" data-amt="${sl}" ${sl < 10e3 ? 'disabled' : ''}>${money(sl >= 10e3 ? sl : STARTER_LOAN)} çek</button></div>
-      ${st.loans.length ? '<div class="sub">Aktif kredin var. Kapatınca yeni esnaf kredisi çekebilirsin.</div>' : ''}`;
+      ${quoteLine(Q)}${blkHTML}
+      <div class="row wrap"><button class="btn small ${sl >= LOAN_MIN ? 'gold' : ''}" data-a="starterLoan" data-amt="${sl}" ${sl < LOAN_MIN || blk.length ? 'disabled' : ''}>${money(sl >= LOAN_MIN ? sl : STARTER_LOAN)} çek</button></div>`;
     const rows0 = st.loans.map(l => `<tr><td>${money(l.amount)}</td><td>${money(l.left)}<div class="sub">anapara ${money(loanPrin(l))}</div></td><td>${money(l.daily)}</td><td>${Math.ceil(l.left / l.daily)} gün${l.missed ? ' <span class="warn">⚠️' + l.missed + '</span>' : ''}</td><td><button class="btn small" data-a="repay" data-id="${l.id}" ${st.cash < loanPayoff(l) ? 'disabled' : ''}>Kapat<br><span class="sub">${money(loanPayoff(l))}</span></button></td></tr>`).join('');
     if (rows0) bank += `<table><tr><th>Çekilen</th><th>Kalan</th><th>Taksit</th><th>Süre</th><th></th></tr>${rows0}</table>`;
   }
   else {
     const lim = loanLimit(st);
     const terms = LOAN_TERMS.map((t, i) => `<button class="${i === loanTerm ? 'on' : ''}" data-a="term" data-t="${i}">${t.days} gün<br><span class="sub">%${(loanRate(st, i) * 100).toFixed(1)} faiz</span></button>`).join('');
-    const amts = [0.25, 0.5, 1].map(f => { const a = Math.floor(lim * f / 1000) * 1000; return `<button class="btn small ${a >= 10e3 ? 'gold' : ''}" data-a="loan" data-amt="${a}" ${a < 10e3 || st.loans.length >= 3 ? 'disabled' : ''}>${money(a)} çek</button>`; }).join('');
+    const opts = [0.25, 0.5, 1].map(f => Math.floor(lim * f / 1000) * 1000);
+    const amts = opts.map(a => `<button class="btn small ${a >= LOAN_MIN ? 'gold' : ''}" data-a="loan" data-amt="${a}" ${a < LOAN_MIN || blk.length ? 'disabled' : ''}>${money(a)} çek</button>`).join('');
+    const quotes = opts.filter(a => a >= LOAN_MIN).map(a => quoteLine(loanQuote(st, a, loanTerm, loanVar))).join('');
     const rows = st.loans.map(l => `<tr><td>${money(l.amount)}${l.v ? '<div class="sub">📉 değişken</div>' : ''}</td><td>${money(l.left)}<div class="sub">anapara ${money(loanPrin(l))}</div></td><td>${money(l.daily)}</td><td>${Math.ceil(l.left / l.daily)} gün${l.missed ? ' <span class="warn">⚠️' + l.missed + '</span>' : ''}</td><td><button class="btn small" data-a="repay" data-id="${l.id}" ${st.cash < loanPayoff(l) ? 'disabled' : ''} title="Kalan anapara + %${Math.round(LOAN_EARLY_FEE * 100)} komisyon">Kapat<br><span class="sub">${money(loanPayoff(l))}</span></button></td></tr>`).join('');
     bank = `<div class="kv"><span>Kullanılabilir limit</span><span>${money(lim)}</span></div>
       <div class="sub">Limit şirket varlıklarının %60'ıdır; kredi borcu ve eksi kasa düşülür. Kişisel servetin ve koleksiyonun sayılmaz.</div>
       <div class="kv"><span>Politika faizi</span><span>${pctTxt(econOf(st).rate, 2)} <span class="sub">· PPK ${Math.max(0, econOf(st).nextMpk - st.day)} gün sonra</span></span></div>
+      ${blkHTML}
       <div class="seg">${terms}</div>
       <div class="seg" style="margin-top:6px"><button class="${!loanVar ? 'on' : ''}" data-a="loanVar" data-k="0">🔒 Sabit faiz<br><span class="sub">taksit değişmez</span></button><button class="${loanVar ? 'on' : ''}" data-a="loanVar" data-k="1">📉 Değişken faiz<br><span class="sub">bugün %${Math.round((1 - LOAN_VAR_DISC) * 100)} ucuz, PPK ile değişir</span></button></div>
-      <div class="row wrap">${amts}</div>
-      <p class="sub" style="margin:6px 0">Taksitler her gün kasadan otomatik düşer. Nakit yetmezse gecikme faizi eklenir; ${LOAN_MISS_DAYS} gün üst üste ödenmezse ❤ kaybedersin. Faiz itibarına göre değişir. En fazla 3 kredi.</p>
+      <div class="row wrap">${amts}</div>${quotes}
+      <p class="sub" style="margin:6px 0">Taksitler her gün kasadan otomatik düşer. Nakit yetmezse gecikme faizi eklenir; ${LOAN_MISS_DAYS} gün üst üste ödenmezse ❤ kaybedersin. Faiz itibarına göre değişir. En fazla ${LOAN_MAX_N} kredi. Risk etiketi: taksit günlük kârının %25'inden azsa düşük, %60'ından fazlaysa yüksek.</p>
       ${rows ? `<table><tr><th>Çekilen</th><th>Kalan</th><th>Taksit</th><th>Süre</th><th></th></tr>${rows}</table>` : '<div class="sub">Aktif kredin yok.</div>'}`;
   }
   const nextTax = (Math.floor(st.day / TAX_PERIOD) + 1) * TAX_PERIOD;
@@ -4959,7 +5080,7 @@ function renderBank() {
       <div class="buyRow"><button class="btn ${fits && st.cash >= r.price ? 'gold' : ''}" data-a="buyRival" data-id="${r.id}" ${fits && st.cash >= r.price ? '' : 'disabled'}>Satın Al · ${money(r.price)}${fits ? '' : ' (yer yok)'}</button>
       ${negoBtn('rival', r.id, !fits || st.cash < r.price * (1 - NEGO_FLOOR_MAX))}</div></div>`;
   }).join('');
-  return `<div class="card"><h3>🏦 Banka & Kredi</h3><div style="margin-top:8px">${bank}</div></div>
+  return `${renderCashCard()}<div class="card"><h3>🏦 Banka & Kredi</h3><div style="margin-top:8px">${bank}</div></div>${renderAltFinance()}
   <div class="card"><h3>🧾 Vergi</h3>
     <div class="kv" style="margin-top:6px"><span>Kurumlar vergisi</span><span>Kademeli dilim, ${TAX_PERIOD} günde bir</span></div>
     <div class="kv"><span>Dilimler (dönem kârı)</span><span style="text-align:right">${TAX_BRACKETS.map(([hi, r], i) => (i ? money(TAX_BRACKETS[i - 1][0]) : '₺0') + (isFinite(hi) ? '–' + money(hi) : '+') + ' %' + r * 100).join(' · ')}</span></div>
@@ -5868,6 +5989,7 @@ addEventListener('resize', () => { dirty = true; coKey = ''; }); // v24: masaüs
 window.G = {
   get st() { return st; },
   alertsOf, branchIssues, ALERT_DEF, newBranchAuto, autoTxt, modeCheck, AUTO_KEYS, // v24
+  loanQuote, creditBlockers, cashStatus, payCalendar, altFinance, LOAN_TERMS,
   get meta() { return meta; },
   SECTORS, SEC, EVENTS, CARDS, SYNERGIES, PERKS, RANKS, createState, simDay, act, netWorth, demandAt, managerPlan, botRun, money,
   STOCKS, PROPS, LUX, offlineSummary, applyOffline, checkOffline, simulateOffline, offlineDays, PROFILES, applyProfile, skyAt, spawnPops, portfolioValue, propsValue, rebuildTicker,

@@ -2291,6 +2291,78 @@ async function run() {
     assert.equal(r.p, null); assert.equal(r.err, null); assert.equal(r.lp, null); assert.equal(r.v, 20);
   });
 
+  // ---- v24 Aşama B: finans ekranı ----
+  await test('B finans: kredi kullanılamıyorsa nedeni gösterilir (esnaf kredisi sürüyor, 3 kredi, kayyum, düşük limit)', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      G.setSpeed(0); const st = G.st; G.act(st, 'enter', 'bufe'); G.days(3);
+      const open0 = G.creditBlockers(st).length;
+      const ok = G.act(st, 'loan', G.starterLoan(st), 1, false);
+      const b1 = G.creditBlockers(st).join(' ');
+      st.rankIdx = 1; st.peak = 1e6; st.cash = 5e6; // banka açık
+      const lim = () => G.loanLimit(st);
+      G.act(st, 'loan', 20e3, 0); G.act(st, 'loan', 20e3, 0);
+      const b2 = G.creditBlockers(st).join(' ');
+      st.loans = []; st.cash = -1e9; const b3 = G.creditBlockers(st).join(' ');
+      st.cash = 1e5; st.restructuringDays = 10; const b4 = G.creditBlockers(st).join(' '); st.restructuringDays = 0;
+      return { open0, ok, b1, b2, b3, b4, curRank: G.curRank(st) };
+    });
+    assert.equal(r.open0, 0, 'başta esnaf kredisi çekilebilmeli'); assert.equal(r.ok, true);
+    assert.match(r.b1, /Esnaf kredin sürüyor/);
+    assert.match(r.b2, /en fazla 3 kredi/);
+    assert.match(r.b3, /Kredi limitin .*eksi kasa/);
+    assert.match(r.b4, /Kayyum/);
+    // arayüz: esnaf kredisi sürerken Finans açılınca neden görünür ve düğme kapalı
+    await page.evaluate(() => { const st = G.st; st.rankIdx = 0; st.peak = 300e3; st.cash = 40e3; st.loans = [{ id: 99, amount: 50e3, left: 57e3, daily: 633, days: 90, missed: 0, day: 0, p: 50e3, r: 0.14 }]; st.unlockedTabs.finance = true; G.days(0); });
+    assert.equal(await page.evaluate(() => G.curRank(G.st)), 0, 'banka kapalı olmalı');
+    await page.click('[data-tab="finance"]');
+    assert.match(await page.textContent('[data-blockers]'), /Esnaf kredin sürüyor/);
+    assert.ok(await page.isDisabled('[data-a="starterLoan"]'));
+    assert.ok(await page.isVisible('#cashCard'));
+  });
+
+  await test('B finans: borç, faiz ve geri ödeme hesapları teklif, kredi, takvim ve erken kapatmada tutarlı', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      G.setSpeed(0); const st = G.st; G.act(st, 'enter', 'bufe'); G.days(10);
+      st.rankIdx = 1; st.peak = 1e6; st.cash = 2e6;
+      const Q = G.loanQuote(st, 100e3, 1, false);
+      const r1 = G.act(st, 'loan', 100e3, 1, false); const l = st.loans[0];
+      const cal = G.payCalendar(st, 30), loanRow = cal.find(x => x.kind === 'loan'), taxRow = cal.find(x => x.kind === 'tax');
+      const day0 = st.day, left0 = l.left; G.days(5);
+      const paid = left0 - l.left, prin = l.p;
+      const payoff = Math.round(prin * 1.01), c0 = st.cash; G.act(st, 'repay', l.id);
+      return { Q, r1, lAmount: l.amount, lLeft0: left0, lDaily: l.daily, lr: l.r, loanRow, taxDay: taxRow && taxRow.day, day0, paid, prin, payoff, spent: c0 - st.cash, loans: st.loans.length };
+    });
+    assert.equal(r.r1, true);
+    assert.ok(Math.abs(r.Q.total - 100e3 * (1 + r.Q.rate)) < 1e-6); assert.ok(Math.abs(r.Q.daily - r.Q.total / 90) < 1e-6);
+    assert.ok(Math.abs(r.Q.interest - (r.Q.total - 100e3)) < 1e-6);
+    assert.ok(Math.abs(r.lLeft0 - r.Q.total) < 1e-6 && Math.abs(r.lr - r.Q.rate) < 1e-12, 'çekilen kredi teklifle aynı olmalı');
+    assert.ok(['low', 'mid', 'high'].includes(r.Q.risk));
+    assert.ok(Math.abs(r.loanRow.amt - r.lDaily * 30) < 1, 'takvim 30 günlük taksiti göstermeli');
+    assert.equal(r.taxDay, Math.ceil((r.day0 + 1) / 30) * 30);
+    assert.ok(Math.abs(r.paid - r.lDaily * 5) < 1, '5 günde 5 taksit ödenmeli');
+    assert.ok(r.prin < 100e3 && r.prin > 90e3, 'anapara taksitlerle azalmalı: ' + r.prin);
+    assert.equal(r.spent, r.payoff); assert.equal(r.loans, 0);
+  });
+
+  await test('B finans: nakit durumu, dayanma süresi ve borçsuz seçenekler (sermaye artırımı arayüzden)', async () => {
+    await fresh('&auto');
+    await page.evaluate(() => { G.setSpeed(0); const st = G.st; G.act(st, 'enter', 'bufe'); G.days(12); st.personalWealth = 80e3; st.unlockedTabs.finance = true; G.days(0); });
+    const F = await page.evaluate(() => G.cashStatus(G.st));
+    assert.equal(F.days, 12); assert.ok(Number.isFinite(F.profitDay) && Number.isFinite(F.flowDay));
+    await page.click('[data-tab="finance"]');
+    assert.ok(await page.isVisible('#altFin [data-alt="inject"]'));
+    assert.match(await page.textContent('[data-advice]'), /Büfe|zarar|Kasa/);
+    const c0 = await page.evaluate(() => G.st.cash);
+    await page.click('#altFin [data-a="inject"][data-f="1"]');
+    const r = await page.evaluate(() => ({ c: G.st.cash, pw: G.st.personalWealth }));
+    assert.equal(r.pw, 0); assert.ok(Math.abs(r.c - c0 - 80e3) < 1);
+    // zarar eden ve kasası eriyen şirkette dayanma süresi sınırlı görünür
+    const run = await page.evaluate(() => { const st = G.st; st.hist = Array.from({ length: 30 }, (_, i) => ({ day: i, profit: -1000, c: 50e3 - 1000 * i, i: 0 })); st.cash = 20e3; return G.cashStatus(st); });
+    assert.ok(run.flowDay < 0 && run.runway > 0 && run.runway < 40, JSON.stringify(run));
+  });
+
   await test('konsolda hata yok', async () => {
     assert.deepEqual(errors, []);
   });
