@@ -2363,6 +2363,56 @@ async function run() {
     assert.ok(run.flowDay < 0 && run.runway > 0 && run.runway < 40, JSON.stringify(run));
   });
 
+  // ---- v24 Aşama D: sektöre özgü kararlar ----
+  await test('D sektör kolları: seçim ücretli, etkisi şubelere işler, varsayılan eski davranışla aynı, eski kayıt temizlenir', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      G.setSpeed(0); const st = G.st; st.cash = 10e6; st.rankIdx = 1; st.peak = 1e6;
+      const base = { d: G.demandAt(st, { sec: 'bufe', lvl: 1, pop: 1, reg: 'mahalle', cashiers: 1, born: -100 }, G.SEC.bufe.P) };
+      G.act(st, 'enter', 'bufe'); G.act(st, 'open', 'bufe'); const b = st.branches[0];
+      const free0 = G.leverFee(st, 'bufe'), c0 = st.cash, d0 = G.demandAt(st, b, b.price), rent0 = G.lvMul(st, 'bufe', 'rent');
+      const ok = G.act(st, 'setLever', 'bufe', 'konum', 1);
+      const paid = c0 - st.cash, d1 = G.demandAt(st, b, b.price), rent1 = G.lvMul(st, 'bufe', 'rent');
+      G.act(st, 'setLever', 'bufe', 'konum', 2); const cap = b.lvCap;
+      G.act(st, 'open', 'bufe'); const capNew = st.branches.at(-1).lvCap;
+      const bad = G.act(st, 'setLever', 'bufe', 'yok', 0);
+      // restoran: fine dining kapasiteyi düşürür, fiyat duyarlılığını azaltır
+      G.act(st, 'enter', 'restoran'); const r0 = st.branches.at(-1); const capR0 = G.capacity(r0); G.act(st, 'setLever', 'restoran', 'servis', 2); const capR1 = G.capacity(r0);
+      const s = JSON.parse(JSON.stringify(st)); s.sectors.bufe.lv = { konum: 9, yok: 1 }; s.sectors.kafe.lv = 'bozuk'; const m = G.migrate(s);
+      return { free0, ok, paid, up: d1 / d0, rent0, rent1, cap, capNew, bad, capRatio: capR1 / capR0, mb: m.sectors.bufe.lv, mk: m.sectors.kafe.lv, mcap: m.branches[0].lvCap };
+    });
+    assert.equal(r.ok, true);
+    assert.ok(Math.abs(r.paid - r.free0) < 1 && r.paid > 0, 'geçiş bedeli alınmalı');
+    assert.ok(Math.abs(r.up - 1.28) < 0.01, 'cadde talebi +%28: ' + r.up);
+    assert.equal(r.rent0, 1); assert.equal(r.rent1, 3.5);
+    assert.equal(r.cap, 1.2); assert.equal(r.capNew, 1.2, 'yeni şube kolun kapasitesiyle açılmalı');
+    assert.match(r.bad, /Geçersiz/);
+    assert.ok(Math.abs(r.capRatio - 0.6) < 1e-9);
+    assert.deepEqual(r.mb, {}); assert.deepEqual(r.mk, {}); assert.equal(r.mcap, undefined, 'geçersiz kol temizlenince kapasite çarpanı kalkmalı');
+    // arayüz: 2+ şubede kart görünür, dokununca seçilir
+    await page.click('[data-tab="sectors"]'); await page.click('[data-open="bufe"]');
+    assert.ok(await page.isVisible('#levers'));
+    await page.click('[data-a="setLever"][data-k="konum"][data-i="0"]');
+    assert.equal(await page.evaluate(() => G.st.sectors.bufe.lv.konum), 0);
+  });
+
+  await test('D sektör kolları: her seçenek bir oyun tarzında öne çıkar, hiçbiri tam otomatikte %30\'dan fazla baskın değil', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      const out = {};
+      for (const sec of ['bufe', 'kafe', 'market', 'restoran']) for (const L of G.SEC_LEVERS[sec]) {
+        const ps = L.opts.map((o, i) => { let sum = 0; for (const seed of [3, 11]) {
+          const st = G.createState(seed); st.cash = G.SEC[sec].C * 5; st.rankIdx = 6; st.nextCard = 1e9; st.nextEvent = 1e9;
+          st.settings.autoStock = st.settings.autoPrice = st.settings.autoStaff = true;
+          G.act(st, 'enter', sec); G.act(st, 'setLever', sec, L.id, i); const b = st.branches[0];
+          for (let d = 1; d <= 120; d++) { G.simDay(st); if (d > 60) sum += b.last.profit; } } return sum / 120; });
+        const def = ps[L.def || 0]; out[sec + '.' + L.id] = ps.map(p => +(p / def).toFixed(2));
+      }
+      return out;
+    });
+    for (const [k, v] of Object.entries(r)) for (const x of v) assert.ok(x > 0.7 && x < 1.3, k + ' ' + JSON.stringify(v));
+  });
+
   await test('konsolda hata yok', async () => {
     assert.deepEqual(errors, []);
   });
