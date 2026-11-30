@@ -127,7 +127,8 @@ async function run() {
       const mine = st.branches.filter(b => b.sec === 'bufe');
       return { n: mine.length, lvls: mine.map(b => b.lvl), cash: st.cash };
     });
-    assert.equal(r.n, 8, 'direktör 8 şubeye kadar açmalı');
+    // v24 Aşama C: yerel doygunluk. Direktör, yeni şube tek şubenin %30'undan az talep getirecekse açmaz (Mahalle'de 6 şube).
+    assert.equal(r.n, 6, 'direktör doygunluk sınırına kadar açmalı');
     assert.ok(r.lvls.some(l => l > 1), 'en az bir şube yükseltilmeli');
     assert.ok(r.cash > 0, 'direktör nakdi eksiye düşürmemeli');
   });
@@ -337,7 +338,8 @@ async function run() {
     assert.equal(typeof r.locked, 'string');
     assert.equal(r.ok, true);
     assert.equal(r.cashAfter, 250e3);
-    assert.ok(Math.abs(r.debt - 106e3) < 1, 'faizli borç ' + r.debt);
+    // v24 Aşama C: 150 Bin kasaya 100 Bin kredi = borç oranı %40 → kaldıraç primi 1 + 2 × (0,40 − 0,25) = 1,3; faiz %6 × 1,3
+    assert.ok(Math.abs(r.debt - 100e3 * (1 + 0.06 * 1.3)) < 1, 'faizli borç ' + r.debt);
     assert.equal(r.hearts, 2, '5 gün ödenmeyen taksit bir kalp götürmeli');
     assert.ok(r.paid); assert.equal(r.repay, true); assert.equal(r.left, 0);
   });
@@ -1888,6 +1890,8 @@ async function run() {
       out.issue = [iss, typeof last === 'string', G.ownShare(st) >= 0.51 - 1e-9];
       // hisseyle birleşme
       st.cash += 5e9; for (let k = 0; k < 3; k++) G.act(st, 'holdBuy', 'h2');
+      // v24 Aşama C: yerel doygunlukla hisse fiyatı düştü; birleşme payı %51'in altına indirmesin diye önce geri alım (oyunun önerdiği yol)
+      for (let k = 0; k < 8; k++) G.act(st, 'ipoBuyback');
       const cashB = st.cash, pubB = I.pub; out.merge = G.act(st, 'holdMerge', 'h2');
       out.merged = [st.holdings[1].gone, I.pub > pubB, st.cash >= cashB];
       // temele bağlı borsa
@@ -2464,6 +2468,97 @@ async function run() {
     });
     assert.equal(t.neutral, 0, 'nötr arka plan kaydı bildirim olmamalı');
     assert.equal(t.dup, 1, 'aynı uyarı üst üste iki kez çıkmamalı');
+  });
+
+  // ---- v24 Aşama C: yerel doygunluk ve borç riski ----
+  await test('C: aynı bölgedeki şubeler talebi paylaşır, başka bölgedeki şube etkilemez', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const st = G.createState(9); st.cash = 1e8; st.nextCard = 1e9;
+      G.act(st, 'enter', 'bufe'); const b = st.branches[0];
+      const d1 = G.demandAt(st, b, b.price);
+      for (let i = 0; i < 3; i++) G.act(st, 'open', 'bufe');
+      const d4 = G.demandAt(st, b, b.price), n4 = G.satCount(st, 'bufe', b.reg);
+      st.regions.leaders.mahalle = 1; st.rankIdx = 2; G.act(st, 'setRegion', 'ilce'); G.act(st, 'open', 'bufe');
+      const dOther = G.demandAt(st, b, b.price), nb = st.branches[st.branches.length - 1];
+      return { d1, d4, n4, dOther, regNew: nb.reg, satNew: G.satMul(st, nb), gainMah: G.satGain(st, 'bufe', 'mahalle'), m4: G.satMulN('mahalle', 4), i4: G.satMulN('istanbul', 4) };
+    });
+    assert.equal(r.n4, 4);
+    assert.ok(Math.abs(r.d4 / r.d1 - r.m4) < 1e-9, 'dört şubede ilk şubenin talebi doygunluk katsayısı kadar düşer: ' + r.d4 / r.d1);
+    assert.ok(r.m4 < 0.75 && r.m4 > 0.6, 'Mahalle 4 şube: ' + r.m4);
+    assert.ok(r.i4 > r.m4, 'büyük bölgede doygunluk daha yavaş');
+    assert.equal(r.regNew, 'ilce'); assert.equal(r.satNew, 1, 'yeni bölgedeki ilk şube doygun değil');
+    assert.ok(Math.abs(r.dOther - r.d4) < 1e-9, 'başka bölgedeki şube Mahalle talebini değiştirmez');
+    assert.ok(r.gainMah > 0 && r.gainMah < 1, 'ek şube tek şubeden az talep getirir');
+  });
+
+  await test('C: doygunluk sektör ekranında ve şube kartında görünür, direktör doymuş bölgeye açmaz', async () => {
+    await fresh();
+    await page.click('#btnNew');
+    const r = await page.evaluate(() => {
+      const st = G.st; st.cash = 1e8; st.nextCard = 1e9;
+      G.act(st, 'enter', 'bufe'); for (let i = 0; i < 3; i++) G.act(st, 'open', 'bufe');
+      G.days(1);
+      const s2 = G.createState(3); s2.cash = 1e9; s2.nextCard = 1e9; G.act(s2, 'enter', 'kafe');
+      const reg1 = G.directorRegion(s2, 'kafe');
+      for (let i = 0; i < 5; i++) G.act(s2, 'open', 'kafe');
+      return { reg1, reg6: G.directorRegion(s2, 'kafe'), gain6: G.satGain(s2, 'kafe', 'mahalle') };
+    });
+    await page.click('[data-open="bufe"]');
+    await page.waitForSelector('[data-sat]');
+    const t = await page.textContent('[data-sat]');
+    assert.ok(/4 Büfe şuben var/.test(t) && /%\d+/.test(t), t);
+    assert.ok(await page.locator('[data-satb]').count() >= 1, 'şube kartı doygunluğu gösterir');
+    assert.equal(r.reg1, 'mahalle');
+    assert.ok(r.gain6 < 0.3); assert.equal(r.reg6, null, 'tek açık bölge doyunca direktör şube açmaz');
+  });
+
+  await test('C: borç oranı yükseldikçe kredi faizi artar ve teklifte görünür', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const st = G.createState(4); st.cash = 3e6; st.nextCard = 1e9; st.rankIdx = 1;
+      G.act(st, 'enter', 'bufe');
+      const q0 = G.loanQuote(st, 100e3, 1), lim = G.loanLimit(st), q1 = G.loanQuote(st, Math.floor(lim), 1);
+      return { p0: q0.prem, r0: q0.rate, p1: q1.prem, r1: q1.rate, lev1: q1.lev, lim };
+    });
+    assert.equal(r.p0, 1, 'düşük borçta prim yok');
+    assert.ok(r.lev1 > 0.25 && r.p1 > 1.1, 'limitin tamamında prim: ' + JSON.stringify(r));
+    assert.ok(Math.abs(r.r1 / r.r0 - r.p1) < 1e-9, 'faiz primle çarpılır');
+  });
+
+  await test('C: kâr taksitleri karşılamazsa banka uyarır, kredi kapanır, sürerse ❤ gider, düzelince sıfırlanır', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const st = G.createState(6); st.cash = 5e5; st.nextCard = 1e9; st.rankIdx = 1;
+      G.act(st, 'enter', 'bufe'); st.cash = 5e5; // kasa 60 günlük taksitten (1,2 Mn) az
+      st.loans.push({ id: 99, amount: 1e6, left: 1.2e6, daily: 20e3, days: 60, missed: 0, day: 0, p: 1e6, r: 0.2 });
+      st.hist = Array.from({ length: 30 }, (_, i) => ({ day: i, profit: 5e3, i: 0, nw: 0, c: 5e6 }));
+      const cov = G.coverage(st), h0 = st.hearts;
+      for (let i = 0; i < G.COV_WARN; i++) G.covTick(st);
+      const warn = st.cov, blk = G.creditBlockers(st).some(x => /izlemeye/.test(x)), refused = G.act(st, 'loan', 20e3, 0);
+      for (let i = G.COV_WARN; i < G.COV_HEART; i++) G.covTick(st);
+      const hLost = h0 - st.hearts, after = st.cov;
+      st.hist = st.hist.map(x => Object.assign({}, x, { profit: 50e3 })); G.covTick(st);
+      const reset = st.cov; st.cov = 15; st.hist = st.hist.map(x => Object.assign({}, x, { profit: 5e3 })); st.cash = 2e6; G.covTick(st);
+      return { cashReset: st.cov, cov, warn, blk, refused, hLost, after, reset, blk2: G.creditBlockers(st).some(x => /izlemeye/.test(x)) };
+    });
+    assert.ok(Math.abs(r.cov - 0.25) < 1e-9, 'karşılama = 5 bin / 20 bin');
+    assert.equal(r.warn, 10); assert.ok(r.blk, 'engel listesinde neden yazar');
+    assert.equal(typeof r.refused, 'string', 'uyarı sürerken kredi verilmez');
+    assert.equal(r.hLost, 1, '30 günde bir ❤ gider'); assert.equal(r.after, 10, 'sayaç uyarı seviyesine döner');
+    assert.equal(r.reset, 0); assert.ok(!r.blk2, 'kâr düzelince engel kalkar');
+    assert.equal(r.cashReset, 0, 'kasa 60 günlük taksiti karşılıyorsa banka uyarmaz');
+  });
+
+  await test('C: nakit kartı borç karşılama oranını gösterir, eski kayıtta cov alanı yoksa 0 olur', async () => {
+    await fresh();
+    await page.click('#btnNew');
+    await page.evaluate(() => { const st = G.st; st.unlockedTabs.finance = true; st.rankIdx = 1; st.cash = 2e6; G.act(st, 'enter', 'bufe'); G.days(3); G.act(st, 'loan', 100e3, 1); G.days(2); });
+    await page.click('[data-tab="finance"]');
+    await page.waitForSelector('[data-cov]');
+    assert.ok(/x/.test(await page.textContent('[data-cov]')));
+    const m = await page.evaluate(() => { const s = JSON.parse(JSON.stringify(G.st)); delete s.cov; s.cov = undefined; const o = G.migrate(s); return (o || s).cov; });
+    assert.equal(m, 0);
   });
 
   await test('konsolda hata yok', async () => {
