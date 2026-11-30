@@ -2400,7 +2400,7 @@ async function run() {
     await fresh('&auto');
     const r = await page.evaluate(() => {
       const out = {};
-      for (const sec of ['bufe', 'kafe', 'market', 'restoran']) for (const L of G.SEC_LEVERS[sec]) {
+      for (const sec of Object.keys(G.SEC_LEVERS)) for (const L of G.SEC_LEVERS[sec]) {
         const ps = L.opts.map((o, i) => { let sum = 0; for (const seed of [3, 11]) {
           const st = G.createState(seed); st.cash = G.SEC[sec].C * 5; st.rankIdx = 6; st.nextCard = 1e9; st.nextEvent = 1e9;
           st.settings.autoStock = st.settings.autoPrice = st.settings.autoStaff = true;

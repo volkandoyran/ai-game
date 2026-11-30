@@ -626,6 +626,48 @@ const SEC_LEVERS = {
         { id: 'genis', name: 'Geniş çeşit', txt: 'Talep +%15, fire ×1,8, kira +%10 (daha büyük alan).', fx: { demand: 1.15, spoil: 1.8, rent: 1.1 } },
       ], def: 1 },
   ],
+  galeri: [
+    { id: 'stok', icon: '🚗', name: 'Araç portföyü', txt: 'Hangi araçları alıp sattığın marjı ve stok riskini belirler.',
+      opts: [
+        { id: 'sifir', name: 'Sıfır km bayi', txt: 'Dengeli marj, öngörülebilir satış.', fx: {} },
+        { id: 'ikinci', name: 'İkinci el', txt: 'Araç alış maliyeti −%6; müşteri pazarlıkçı (fiyata daha duyarlı), satış daha dalgalı.', fx: { unit: 0.94, E: 1.08, vol: 1.4 } },
+        { id: 'luks', name: 'Lüks segment', txt: 'Talep −%30, müşteri fiyata az duyarlı; satışlar çok dalgalı, kira ×1,4.', fx: { demand: 0.7, E: 0.65, vol: 1.6, rent: 1.4 } },
+      ] },
+    { id: 'pazarlik', icon: '🤝', name: 'Satış politikası', txt: 'Pazarlıklı satış daha çok araç satar ama fiyat kırar.',
+      opts: [
+        { id: 'sabit', name: 'Sabit fiyat', txt: 'Dengeli.', fx: {} },
+        { id: 'pazarlik', name: 'Pazarlığa açık', txt: 'Talep +%25, müşteri fiyata daha duyarlı, ekip maaşı +%10 (prim).', fx: { demand: 1.25, E: 1.1, wage: 1.1 } },
+      ] },
+  ],
+  lojistik: [
+    { id: 'filo', icon: '🚚', name: 'Filo', txt: 'Filonun sahipliği maliyet ve esnekliği belirler.',
+      opts: [
+        { id: 'kendi', name: 'Kendi filon', txt: 'Dengeli maliyet.', fx: {} },
+        { id: 'kira', name: 'Kiralık filo', txt: 'Kira ×1,6, ama yoğun dönemde kapasite +%20 ve daha az bakım (oynaklık −%30).', fx: { rent: 1.6, cap: 1.2, vol: 0.7 } },
+        { id: 'yesil', name: 'Elektrikli filo', txt: 'Yakıt payı düşük (birim maliyet −%10), kira ×1,8; çevreci müşteriler sadık.', fx: { unit: 0.9, rent: 1.8, popT: 0.1 } },
+      ] },
+    { id: 'guzergah', icon: '🗺️', name: 'Güzergâh', txt: 'Şehir içi sık ve kısa, şehirlerarası uzun ve yakıt yoğun.',
+      opts: [
+        { id: 'sehir', name: 'Şehir içi', txt: 'Dengeli.', fx: {} },
+        { id: 'uzun', name: 'Şehirlerarası', txt: 'Teslimat başı kapasite +%25, yakıt ve köprü maliyeti +%8, talep dalgalı.', fx: { cap: 1.25, unit: 1.08, vol: 1.5 } },
+      ] },
+  ],
+  tekno: [
+    { id: 'model', icon: '💳', name: 'Gelir modeli', txt: 'Abonelik istikrarlı, lisans satışı dalgalı ama yüksek, Ar-Ge yoğun model geleceğe yatırım.',
+      opts: [
+        { id: 'abonelik', name: 'Abonelik', txt: 'Dengeli ve istikrarlı (oynaklık −%50), müşteri sadık.', fx: { vol: 0.5, popT: 0.05 } },
+        { id: 'lisans', name: 'Lisans satışı', txt: 'Talep +%15, ama satışlar çok dalgalı ve müşteri fiyata duyarlı.', fx: { demand: 1.15, vol: 1.8, E: 1.15 } },
+        { id: 'arge', name: 'Ar-Ge yoğun', txt: 'Mühendis maaşı +%35; ürün üstün (talep +%20, fiyata az duyarlı).', fx: { wage: 1.35, demand: 1.2, E: 0.85 } },
+      ] },
+  ],
+  insaat: [
+    { id: 'sozlesme', icon: '📑', name: 'Sözleşme tipi', txt: 'Maliyet aşımı riskini kimin taşıdığını belirler.',
+      opts: [
+        { id: 'goturu', name: 'Götürü bedel', txt: 'Dengeli marj; maliyet aşımı riski sende (satış dalgalı).', fx: {} },
+        { id: 'maliyet', name: 'Maliyet + kâr', txt: 'Risk işverende: oynaklık −%60, ama marj düşük (birim maliyet +%5).', fx: { vol: 0.4, unit: 1.05 } },
+        { id: 'kamu', name: 'Kamu projeleri', txt: 'Talep +%22 ve istikrarlı, ama fiyat tavanı (müşteri fiyata çok duyarlı) ve itibar riski.', fx: { demand: 1.22, E: 1.25, vol: 0.7, popT: -0.05 } },
+      ] },
+  ],
   restoran: [
     { id: 'servis', icon: '🍽️', name: 'Servis modeli', txt: 'Kapasite ile servis kalitesi arasında seçim.',
       opts: [
@@ -637,14 +679,19 @@ const SEC_LEVERS = {
 };
 const leverOf = (st, sec, L) => { const sc = st.sectors[sec], i = sc && sc.lv && sc.lv[L.id]; return L.opts[i != null && L.opts[i] ? i : (L.def || 0)]; };
 // sıcak yol: çarpanlar sektör başına önbelleğe alınır; kol değişince (setLever/migrate) lvVer artar
-let lvVer = 0; const _lvCache = new WeakMap();
-function lvMul(st, sec, k) {
-  const Ls = SEC_LEVERS[sec]; if (!Ls) return k === 'popT' ? 0 : 1;
-  let c = _lvCache.get(st); if (!c || c.v !== lvVer) { c = { v: lvVer }; _lvCache.set(st, c); }
-  const f = c[sec] || (c[sec] = {}), hit = f[k]; if (hit !== undefined) return hit;
-  let m = k === 'popT' ? 0 : 1;
-  for (const L of Ls) { const v = leverOf(st, sec, L).fx[k]; if (v != null) m = k === 'popT' ? m + v : m * v; }
-  return (f[k] = m);
+let lvVer = 0;
+const LV_KEYS = ['demand', 'unit', 'rent', 'wage', 'spoil', 'vol', 'cap', 'E', 'popT'];
+const LV_ONE = Object.freeze({ demand: 1, unit: 1, rent: 1, wage: 1, spoil: 1, vol: 1, cap: 1, E: 1, popT: 0 });
+function lvMul(st, sec, k) { return lvAll(st, sec)[k]; }
+function lvAll(st, sec) { // sektörün bütün kol çarpanları (sıcak yolda tek çağrı)
+  const Ls = SEC_LEVERS[sec]; if (!Ls) return LV_ONE;
+  const sc = st.sectors[sec]; let c = sc.__lv; // kayda yazılmayan (sayılamaz) önbellek alanı
+  if (!c || c.v !== lvVer) { // sektörün bütün çarpanları bir kerede hesaplanır
+    c = { v: lvVer }; for (const key of LV_KEYS) c[key] = key === 'popT' ? 0 : 1;
+    for (const L of Ls) { const fx = leverOf(st, sec, L).fx; for (const key in fx) c[key] = key === 'popT' ? c[key] + fx[key] : c[key] * fx[key]; }
+    Object.defineProperty(sc, '__lv', { value: c, writable: true, configurable: true, enumerable: false });
+  }
+  return c;
 }
 function syncLvCap(st, sec) { const c = lvMul(st, sec, 'cap'); for (const b of st.branches) if (!sec || b.sec === sec) { const cc = sec ? c : lvMul(st, b.sec, 'cap'); if (cc !== 1) b.lvCap = cc; else delete b.lvCap; } }
 const leverFee = (st, sec) => SEC[sec].C * LEVER_FEE * st.branches.filter(b => b.sec === sec).length * capexMul(st);
@@ -1996,14 +2043,15 @@ function simDay(st) {
     const u = branchUnit(st, b);
     // v11: oyuncu yokken müdürü/direktörü olmayan şube kepenk kapatır: satış ve personel maaşı yok, kira sürer
     const closed = st.offlineSim && !(b.autoPrice || b.autoStaff || st.sectors[b.sec].director);
-    const d = closed ? 0 : demandAt(st, b, b.price) * (1 + Math.min(0.9, s.vol * lvMul(st, b.sec, 'vol')) * hashNoise(st.seed, st.day, b.id)); // v8: sektöre özgü günlük dalgalanma
+    const lv = lvAll(st, b.sec); // v24: sektör kolu çarpanları
+    const d = closed ? 0 : demandAt(st, b, b.price) * (1 + Math.min(0.9, s.vol * lv.vol) * hashNoise(st.seed, st.day, b.id)); // v8: sektöre özgü günlük dalgalanma
     const cap = capacity(b) * (1 - Math.min(LOAD_MAX, loadBySec[b.sec] || 0)); // v12: sözleşme işi şube kapasitesini bağlar
     const sold = Math.min(d, cap, b.stock);
     const rev = sold * b.price * leaderMul(st, b); // Pazar Lideri bölgelerde ciro +%15
     b.stock -= sold;
     const wages = closed ? 0 : wagesOf(st, b), rent = rentOf(st, b);
     st.cash += rev - wages - rent; report.wages += wages; report.brRent += rent;
-    const waste = closed ? 0 : b.stock * s.spoil * lvMul(st, b.sec, 'spoil') * (1 - 0.1 * csl(st, 'logi')); b.stock -= waste; // v8: taze ürün bozulur; fazla stok tutmak maliyetlidir
+    const waste = closed ? 0 : b.stock * s.spoil * lv.spoil * (1 - 0.1 * csl(st, 'logi')); b.stock -= waste; // v8: taze ürün bozulur; fazla stok tutmak maliyetlidir
     const profit = rev - sold * u - waste * u - wages - rent;
     dayProfit += profit; report.bySec[b.sec] = (report.bySec[b.sec] || 0) + profit;
     report.rev += rev; report.revBySec[b.sec] = (report.revBySec[b.sec] || 0) + rev; // v18: panel grafikleri için ciro
@@ -2015,7 +2063,7 @@ function simDay(st) {
     const stockoutFrac = d > 0 ? Math.max(0, served - sold) / d : 0;
     const capFrac = d > 0 ? Math.max(0, d - cap) / d : 0;
     const pr = b.price / refPrice(st, b.sec);
-    b.pop += 0.02 * (1.25 + lvMul(st, b.sec, 'popT') - b.pop) - 0.25 * stockoutFrac - 0.05 * capFrac - (pr > 1.6 ? 0.1 * (pr - 1.6) : 0);
+    b.pop += 0.02 * (1.25 + lv.popT - b.pop) - 0.25 * stockoutFrac - 0.05 * capFrac - (pr > 1.6 ? 0.1 * (pr - 1.6) : 0);
     b.pop = Math.max(0.3, Math.min(1.5, b.pop));
 
     b.last = { demand: d, sold, rev, profit, stockout: stockoutFrac > 0.01, restocked: 0 };
