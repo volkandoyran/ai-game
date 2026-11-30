@@ -1600,7 +1600,9 @@ const TUT = [
   { id: 'look', icon: '🔎', t: 'Gelir ve giderini incele', x: 'Sektör kartına dokun. Şube kartında günlük ciro, maaş ve kira yazar; kâr = ciro − ürün maliyeti − maaş − kira.', ok: (st, f) => f.view, cta: { open: 'bufe', l: 'Büfeye git' }, r: 5e3 },
   { id: 'stock', icon: '📦', t: 'Stok al', x: 'Stok biterse satış durur. Stok azalınca şube kartında 📦 Stok al ya da sektör sayfasında Toplu Stok Siparişi kullan.', ok: (st, f) => f.stock || st.branches.some(b => b.autoStock), r: 5e3 },
   { id: 'price', icon: '🏷️', t: 'Fiyatı ayarla', x: 'Ucuz fiyat çok müşteri, pahalı fiyat yüksek marj getirir. Fiyat ± ile dene ya da Yardımcı modda öneriyi uygula.', ok: (st, f) => f.price || st.branches.some(b => b.autoPrice), r: 5e3 },
-  { id: 'staff', icon: '👥', t: 'Satış ekibini büyüt', x: 'Kuyruk varsa müşteri kaçar. Ekip + ile kapasiteyi artır; maaşı kârı geçmesin.', ok: (st, f) => f.staff || st.branches.some(b => b.cashiers >= 2), r: 10e3 },
+  { id: 'staff', icon: '👥', t: 'Satış ekibini büyüt', x: 'Kuyruk varsa müşteri kaçar. Ekip + ile kapasiteyi artır; maaşı kârı geçmesin.',
+    xf: (st) => { const b = st.branches.find(x => lostProfit(st, x) >= 1); return b ? SEC[b.sec].name + ' #' + b.id + ' günde ' + qty(b.last.demand) + ' müşteri görüyor ama ekibi ' + qty(capacity(b)) + ' kişiye yetişiyor: günde ~' + money(lostProfit(st, b)) + ' kâr kaçıyor. Şube kartında Ekip + ile bir satış ekibi ekle.' : null; },
+    ok: (st) => st.branches.some(b => b.cashiers >= 2 || b.autoStaff) && !st.branches.some(b => !b.autoStaff && b.cashiers < maxCashiers(b) && lostProfit(st, b) > SEC[b.sec].Wc * wageMulOf(st, b.sec)), r: 10e3 },
   { id: 'grow', icon: '📈', t: 'İlk büyüme kararı', x: 'İkinci şubeyi aç ya da mevcut şubeyi yükselt. Yükseltme talebi, yeni şube toplam kapasiteyi artırır.', ok: (st) => st.branches.length >= 2 || st.branches.some(b => b.lvl >= 2), r: 20e3 },
   { id: 'auto', icon: '🤖', t: 'Otomasyonu dene (isteğe bağlı)', x: 'Sektör sayfasında Yönetim seviyesini Yarı ya da Tam otomatik yap. Yöneticiler maaş alır ama sen yokken de çalışırlar.', ok: (st, f) => f.auto || st.branches.some(b => b.autoStock || b.autoPrice || b.autoStaff), r: 10e3 },
   { id: 'fin', icon: '🏦', t: 'Finans sekmesini aç', x: '250 Bin ₺ net değerde banka, borsa, gayrimenkul ve ihaleler açılır.', ok: (st) => st.unlockedTabs.finance, r: 25e3 },
@@ -1911,6 +1913,8 @@ const ALERT_DEF = {
   priceHi:  { sev: 1, icon: '🏷️', one: 'fiyatı çok yüksek, itibarı düşüyor', many: 'şubede fiyat çok yüksek', fix: 'Fiyatı düşür ya da otomatik fiyatı aç.' },
   loss:     { sev: 1, icon: '📉', one: 'iki haftadır zarar ediyor', many: 'şube iki haftadır zarar ediyor', fix: 'Fiyat, ekip ve stoğu gözden geçir; düzelmezse sat.' },
 };
+// v24 (Aşama E): kuyruk yüzünden kaçan günlük kâr (talep − kapasite) × birim marj. Oyuncuya kadronun değerini rakamla gösterir.
+function lostProfit(st, b) { const L = b.last || {}, gap = Math.max(0, (L.demand || 0) - capacity(b)); return gap * Math.max(0, b.price * leaderMul(st, b) - branchUnit(st, b)); }
 function branchIssues(st, b) {
   const L = b.last || {}, out = [];
   if (L.stockout) out.push(b.autoStock ? 'autoOut' : 'out');
@@ -1927,7 +1931,8 @@ function alertsOf(st, all) {
   for (const k in by) {
     const D = ALERT_DEF[k], bs = by[k], key = k + ':' + bs.map(b => b.id).sort((x, y) => x - y).join(',');
     const name = (b) => SEC[b.sec].name + ' #' + b.id;
-    const text = bs.length === 1 ? name(bs[0]) + ' ' + D.one : bs.length + ' ' + D.many + ' (' + bs.slice(0, 3).map(name).join(', ') + (bs.length > 3 ? '…' : '') + ')';
+    let text = bs.length === 1 ? name(bs[0]) + ' ' + D.one : bs.length + ' ' + D.many + ' (' + bs.slice(0, 3).map(name).join(', ') + (bs.length > 3 ? '…' : '') + ')';
+    if (k === 'queue' || k === 'queueMax') { const lp = bs.reduce((x, b) => x + lostProfit(st, b), 0); if (lp >= 1) text += ' · günde ~' + money(lp) + ' kâr kaçıyor'; }
     const muted = (mute[key] || 0) > st.day;
     if (muted && !all) continue;
     list.push({ k, key, sev: D.sev, icon: D.icon, text, fix: D.fix, ids: bs.map(b => b.id), sec: bs[0].sec, muted });
@@ -2608,6 +2613,7 @@ function resolveCard(st, idx, who) {
   const p = st.pending; if (!p) return 'Bekleyen karar yok.';
   const c = CARD[p.id], o = c && c.opts[idx]; if (!o) return 'Geçersiz seçenek.';
   st.pending = null; st.stats.cards++;
+  const before = { cash: st.cash, rep: st.rep, hearts: st.hearts, n: st.branches.length, mods: st.mods.length, wage: st.wageMul };
   log(st, c.icon + ' ' + c.title + ': "' + o.label + '"' + (who ? ' (' + who + ')' : ''), 'card');
   applyFx(st, o.fx, p, c.title);
   if (o.risk) {
@@ -2615,6 +2621,18 @@ function resolveCard(st, idx, who) {
     if (rnd(st) < prob) { log(st, '⚠️ ' + o.risk.badText, 'bad'); applyFx(st, o.risk.bad, p, c.title); }
     else { log(st, '✅ ' + o.risk.goodText, 'good'); applyFx(st, o.risk.good, p, c.title); }
   }
+  // v24 (Aşama E): kararın sonucu tek satırda, rakamla
+  const parts = [], dc = st.cash - before.cash, dr = st.rep - before.rep;
+  if (Math.abs(dc) >= 1) parts.push((dc > 0 ? '💰 +' : '💸 ') + money(dc));
+  if (Math.abs(dr) >= 0.5) parts.push('⭐ ' + (dr > 0 ? '+' : '') + Math.round(dr));
+  if (st.hearts < before.hearts) parts.push('❤ −' + (before.hearts - st.hearts));
+  if (st.branches.length < before.n) parts.push('🏪 ' + (before.n - st.branches.length) + ' şube devredildi');
+  if (Math.abs(st.wageMul / before.wage - 1) > 1e-6) parts.push('👥 maaşlar ' + (st.wageMul > before.wage ? '+' : '') + Math.round((st.wageMul / before.wage - 1) * 100) + '% (kalıcı)');
+  for (const m of st.mods.slice(before.mods)) { const bits = []; if (m.demand) bits.push('talep ' + (m.demand > 1 ? '+' : '') + Math.round((m.demand - 1) * 100) + '%'); if (m.unit) bits.push('maliyet ' + (m.unit > 1 ? '+' : '') + Math.round((m.unit - 1) * 100) + '%'); if (bits.length) parts.push('📊 ' + bits.join(', ') + ' · ' + m.days + ' gün'); }
+  if (o.fx && o.fx.price) parts.push('🏷️ fiyatlar ' + (o.fx.price > 1 ? '+' : '') + Math.round((o.fx.price - 1) * 100) + '%');
+  if (o.fx && o.fx.campaign) parts.push('📣 10 günlük kampanya');
+  st.lastOutcome = { day: st.day, title: c.title, parts };
+  log(st, '↳ Sonuç: ' + (parts.length ? parts.join(' · ') : 'görünür bir değişiklik yok'), dc < 0 || dr < 0 || st.hearts < before.hearts ? 'bad' : 'good');
   return true;
 }
 
@@ -3923,9 +3941,13 @@ function loadMeta() {
 }
 function saveMeta() { try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch (e) { /* yok */ } }
 
+const toastSeen = new Map();
 function onLog(text, kind) {
   if (!st || botRunning) return;
   if (kind === 'rank') return;                       // terfi kendi ekranıyla kutlanır
+  if (!kind && !inAction) return;                    // v24: arka plandaki nötr kayıtlar yalnızca günlüğe ve habere yazılır
+  const now = performance.now(), key = String(text).slice(0, 48);
+  if (toastSeen.get(key) > now - 8000) return; toastSeen.set(key, now); if (toastSeen.size > 60) toastSeen.clear(); // v24: aynı bildirim üst üste gelmez
   toast(text, kind === 'syn' || kind === 'deal' || kind === 'open' || kind === 'loan' || kind === 'lux' || kind === 'unlock' ? 'good' : kind);
   if (inAction) return;                              // oyuncu eylemlerinin sesi doAction'da
   if (kind === 'bad') SFX.bad(); else if (kind === 'good') SFX.good();
@@ -4231,7 +4253,12 @@ function goalCard() {
   let t, g, pr;
   if (!st.unlockedTabs.finance) { t = 'Net değerini ' + money(UNLOCK_FIN_NW) + '\'ye çıkar'; g = '🏦 Finans sekmesi açılır: banka, borsa, gayrimenkul, ihaleler'; pr = nw / UNLOCK_FIN_NW; }
   else if (!st.unlockedTabs.holding) { t = money(UNLOCK_HOLD_NW) + ' net değer ya da 2. sektör'; g = '🏛️ Holding sekmesi açılır: Yönetim Kurulu, C-Level, 🗺️ Pazarlar'; pr = Math.max(nw / UNLOCK_HOLD_NW, ownedSecs(st).length >= 2 ? 1 : 0); }
-  else return crisisBanner();
+  else {
+    const ri = curRank(st), nx = RANKS[ri + 1];
+    if (!nx || st.crisis && st.crisis.ph) return crisisBanner();
+    t = RANKS[ri + 1][1] + ' ol (' + money(nx[0]) + ' net değer)'; g = RANK_INFO[ri + 1].icon + ' Açılanlar: ' + RANK_INFO[ri + 1].unlock + ' · şu an ' + money(nw);
+    pr = Math.max(0, Math.log(Math.max(1, nw) / Math.max(1, RANKS[ri][0] || 1)) / Math.log(nx[0] / Math.max(1, RANKS[ri][0] || 1)));
+  }
   return `<div class="card goal"><h3>🎯 Sıradaki hedef: ${t}</h3><div class="sub" style="margin:4px 0">${g}</div>
     <div class="bar"><i style="width:${Math.min(100, pr * 100)}%;background:var(--gold)"></i></div></div>`;
 }
@@ -4243,7 +4270,7 @@ function tutCard() {
   const cta = x.cta ? (x.cta.open ? `<button class="btn gold" style="width:100%;margin-top:6px" data-open="${x.cta.open}">${x.cta.l}</button>` : '') : '';
   return `<div class="card goal" aria-live="polite"><div class="row between"><h3>🎓 ${phase} · ${i + 1}/${n}</h3><button class="btn small" data-a="tutOff" aria-label="Rehberi gizle">Gizle</button></div>
     <div style="margin-top:4px"><b>${x.icon} ${esc(x.t)}</b>${x.r ? ` <span class="chip gold">+${money(x.r)}</span>` : ''}</div>
-    <div class="sub" style="margin:4px 0">${esc(x.x)}</div>
+    <div class="sub" style="margin:4px 0">${esc((x.xf && x.xf(st)) || x.x)}</div>
     <div class="bar"><i style="width:${i / n * 100}%;background:var(--gold)"></i></div>${cta}</div>`;
 }
 // ---- çizimler ----
@@ -4407,6 +4434,7 @@ function branchCard(b, compact) {
       <div class="kv"><span>Satış</span><span>${qty(b.last.sold)} ${s.unit}</span></div>
       <div class="kv"><span>Satış ekibi</span><span>${b.cashiers} / ${maxCashiers(b)}</span></div>
     </div>
+    ${(() => { const lp = lostProfit(st, b); return lp >= 1 ? `<div class="sub neg" data-lost style="margin-top:6px">👥 Kuyruk: günde ~${money(lp)} kâr kaçıyor. ${b.cashiers < maxCashiers(b) ? 'Bir satış ekibi ' + money(SEC[b.sec].Wc * wageMulOf(st, b.sec)) + '/gün; kapasiteyi ' + qty(SEC[b.sec].K * (b.capMul || 1) * (b.lvCap || 1)) + ' artırır.' : 'Ekip sınırındasın: şubeyi yükselt.'}</div>` : ''; })()}
     <div class="row wrap" style="margin-top:10px">
       <button class="btn small" data-a="stock" data-id="${b.id}">📦 Stok al</button>
       <button class="btn small" data-a="price" data-id="${b.id}" data-d="-1" ${b.autoPrice ? 'disabled' : ''}>Fiyat −</button>
@@ -6075,7 +6103,7 @@ addEventListener('resize', () => { dirty = true; coKey = ''; }); // v24: masaüs
 // ============================ TEST / HATA AYIKLAMA ============================
 window.G = {
   get st() { return st; },
-  alertsOf, branchIssues, ALERT_DEF, newBranchAuto, autoTxt, modeCheck, AUTO_KEYS, // v24
+  alertsOf, branchIssues, ALERT_DEF, lostProfit, resolveCard, onLog, newBranchAuto, autoTxt, modeCheck, AUTO_KEYS, // v24
   loanQuote, creditBlockers, cashStatus, payCalendar, altFinance, LOAN_TERMS,
   get meta() { return meta; },
   SECTORS, SEC, EVENTS, CARDS, SYNERGIES, PERKS, RANKS, createState, simDay, act, netWorth, demandAt, managerPlan, botRun, money,

@@ -2413,6 +2413,59 @@ async function run() {
     for (const [k, v] of Object.entries(r)) for (const x of v) assert.ok(x > 0.7 && x < 1.3, k + ' ' + JSON.stringify(v));
   });
 
+  // ---- v24 Aşama E: ilk 200 gün, sonuçların görünmesi, bildirimler ----
+  await test('E kadro: kuyruktaki şubede kaçan kâr gösterilir, rehber adımı ancak kuyruk çözülünce geçer', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      G.setSpeed(0); const st = G.st; G.act(st, 'enter', 'bufe'); const b = st.branches[0]; st.tut.got = { open: 1, look: 1, stock: 1, price: 1 };
+      G.days(6); for (let i = 0; i < 4; i++) G.act(st, 'stock', b.id, 5);
+      const lp = G.lostProfit(st, b), step1 = G.tutStep(st).id, al = G.alertsOf(st).find(x => x.k === 'queue');
+      G.act(st, 'staff', b.id, -1); G.act(st, 'staff', b.id, 1); const stepAfterNoop = G.tutStep(st).id; // ekip − / + ile adım geçilmez
+      while (b.cashiers < 4 && G.lostProfit(st, b) > 0) { G.act(st, 'staff', b.id, 1); G.days(1); }
+      return { lp, step1, al: al && al.text, stepAfterNoop, step2: G.tutStep(st) && G.tutStep(st).id, lp2: G.lostProfit(st, b) };
+    });
+    assert.ok(r.lp > 0, 'tek ekipli büfede kuyruk olmalı');
+    assert.equal(r.step1, 'staff'); assert.match(r.al, /kâr kaçıyor/);
+    assert.equal(r.stepAfterNoop, 'staff', 'ekip sayısı değişmeden adım geçmemeli');
+    assert.notEqual(r.step2, 'staff');
+    await page.click('[data-tab="sectors"]'); await page.click('[data-open="bufe"]');
+    if (r.lp2 > 0) assert.ok(await page.isVisible('[data-lost]'));
+  });
+
+  await test('E kart sonucu: karar sonrası nakit, itibar ve etkiler tek satırda; eksik kart verisi hata vermez', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      G.setSpeed(0); const st = G.st; G.act(st, 'enter', 'bufe'); G.days(3);
+      const res = [];
+      for (const c of G.CARDS.slice(0, 12)) for (let i = 0; i < c.opts.length; i++) {
+        st.pending = { id: c.id, day: st.day, deadline: st.day + 6, secs: ['bufe'], scale: 1e4 };
+        const ok = G.act(st, 'decide', i); res.push({ ok, out: st.lastOutcome, log: st.log[0].text });
+        if (st.over) break;
+      }
+      st.pending = { id: 'olmayan', day: st.day, deadline: st.day + 6, secs: ['bufe'], scale: 1e4 };
+      const bad = G.act(st, 'decide', 0);
+      return { res: res.slice(0, 20), bad };
+    });
+    for (const x of r.res) { assert.equal(x.ok, true); assert.match(x.log, /^↳ Sonuç: /); assert.ok(Array.isArray(x.out.parts)); }
+    assert.ok(r.res.some(x => x.out.parts.length > 0), 'en az bir kartın görünür sonucu olmalı');
+    assert.equal(typeof r.bad, 'string');
+  });
+
+  await test('E hedef ve bildirim: sekmeler açıldıktan sonra sıradaki rütbe hedefi görünür; arka plan kayıtları bildirim yağdırmaz', async () => {
+    await fresh('&auto');
+    await page.evaluate(() => { G.setSpeed(0); const st = G.st; G.act(st, 'enter', 'bufe'); st.tut.off = true; st.unlockedTabs.finance = st.unlockedTabs.holding = true; st.cash = 2e6; G.days(1); });
+    await page.click('[data-tab="sectors"]');
+    assert.match(await page.textContent('.card.goal'), /Sıradaki hedef: .* ol \(/);
+    const t = await page.evaluate(() => {
+      const box = document.getElementById('toasts'); box.innerHTML = '';
+      G.onLog('🧾 Kurumlar vergisi tahakkuk etti', ''); const neutral = box.children.length;
+      G.onLog('📦 Büfe #1 stoğu azaldı', 'bad'); G.onLog('📦 Büfe #1 stoğu azaldı', 'bad'); const dup = box.children.length;
+      return { neutral, dup };
+    });
+    assert.equal(t.neutral, 0, 'nötr arka plan kaydı bildirim olmamalı');
+    assert.equal(t.dup, 1, 'aynı uyarı üst üste iki kez çıkmamalı');
+  });
+
   await test('konsolda hata yok', async () => {
     assert.deepEqual(errors, []);
   });
