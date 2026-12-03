@@ -15,16 +15,16 @@ Oyun derleme adımı olmadan çalışır: `public/index.html`, aşağıdaki dosy
 | 7 | `public/js/engine/formulas.js` | 16.8 KB | Talep, maliyet, maaş, kira, doygunluk, değerleme, net değer, rütbe, log ve kalp formülleri. |
 | 8 | `public/js/engine/regions-tutorial-goals.js` | 10.8 KB | Bölgeler, Başlangıç Rehberi (TUT), bölge kuralları ve Yönetim Kurulu hedefleri. |
 | 9 | `public/js/engine/tenders.js` | 8.7 KB | İhale masası, sözleşmeler, pazar payı, toplu yükseltme ve kadro planı. |
-| 10 | `public/js/engine/automation.js` | 10.3 KB | Kriz politikası, şube otomasyonu (AUTO_KEYS, newBranch), stok, uyarılar ve müdür planı (managerPlan). |
-| 11 | `public/js/engine/simulation.js` | 15.1 KB | Günlük simülasyon (simDay). |
+| 10 | `public/js/engine/automation.js` | 10.4 KB | Kriz politikası, şube otomasyonu (AUTO_KEYS, newBranch), stok, uyarılar ve müdür planı (managerPlan). |
+| 11 | `public/js/engine/simulation.js` | 15.6 KB | Günlük simülasyon (simDay). |
 | 12 | `public/js/engine/director-events.js` | 5.2 KB | Sektör direktörü, olay seçimi/tetikleme ve haber bandı kaydı. |
 | 13 | `public/js/systems/news-crisis.js` | 14.6 KB | v23 Haber ve Kriz Merkezi motoru (pressTick, gündem, haber akışı). |
 | 14 | `public/js/systems/market-offline-cards.js` | 12.5 KB | Borsa, çevrimdışı simülasyon, karar kartı akışı ve satılık rakip işletmeler. |
 | 15 | `public/js/systems/rival-holdings.js` | 9.9 KB | v14 rakip holdingler, büyük ekonomik kriz, kişisel mülk ve holding sıralaması. |
 | 16 | `public/js/systems/valuation-ma.js` | 11.5 KB | v21 piyasa değerlemesi, rakip CEO yapay zekâsı, hisse alımı ve devralma. |
 | 17 | `public/js/systems/execs-ipo.js` | 9.6 KB | v22 kişi bazlı yöneticiler, halka arz ve başarımlar. |
-| 18 | `public/js/engine/credit.js` | 10.9 KB | Kredi limiti, esnaf kredisi, kaldıraç, borç karşılama, kredi teklifi ve nakit takvimi. |
-| 19 | `public/js/engine/actions.js` | 38.0 KB | Oyuncu eylemleri (ACTIONS). Arayüz ve testler bunları act() ile çağırır. |
+| 18 | `public/js/engine/credit.js` | 11.9 KB | Kredi limiti, esnaf kredisi, kaldıraç, borç karşılama, kredi teklifi ve nakit takvimi. |
+| 19 | `public/js/engine/actions.js` | 38.7 KB | Oyuncu eylemleri (ACTIONS). Arayüz ve testler bunları act() ile çağırır. |
 | 20 | `public/js/engine/act.js` | 8.4 KB | Pazarlık satıcısı, batık şirket kurtarma, act() ve botRun. |
 | 21 | `public/js/ui/format-audio.js` | 5.1 KB | Para/sayı biçimlendirme ve prosedürel ses. |
 | 22 | `public/js/ui/app-save.js` | 8.7 KB | Arayüz durumu, prestij kaydı, bildirimler, kayıt/yükleme ve startGame. |
@@ -58,7 +58,7 @@ Oyun derleme adımı olmadan çalışır: `public/index.html`, aşağıdaki dosy
 
 ### `public/js/engine/macro-supply.js`
 
-`ECON`, `OIL_SHARE`, `FX_SHARE`, `ECON_INC_SECS`, `INCOME_BRACKETS`, `TAX_DEBT_INT`, `TAX_DEBT_DAYS`, `defEcon`, `econOf`, `_ex`, `econOil`, `econFx`, `realFx`, `rateIdx`, `purchasingPower`, `econCycle`, `econDemand`, `costIdx`, `priceIdx`, `bracketOf`, `pctTxt`, `econTick`, `repriceLoan`, `SUPPLY_DISC`, `SUPPLY_CAP`, `SUPPLY`, `INSAAT_CAPEX`, `MEDYA_ADS`, `supplyTick`, `supplyDisc`, `insaatCov`, `capexMul`, `ownsSec`, `secDemandMul`, `DEFENSIVE`, `supplyFrom`, `supplyFlow`
+`ECON`, `OIL_SHARE`, `FX_SHARE`, `ECON_INC_SECS`, `INCOME_BRACKETS`, `TAX_DEBT_INT`, `TAX_DEBT_DAYS`, `TAX_WARN_DAYS`, `defEcon`, `econOf`, `_ex`, `econOil`, `econFx`, `realFx`, `rateIdx`, `purchasingPower`, `econCycle`, `econDemand`, `costIdx`, `priceIdx`, `bracketOf`, `pctTxt`, `econTick`, `repriceLoan`, `SUPPLY_DISC`, `SUPPLY_CAP`, `SUPPLY`, `INSAAT_CAPEX`, `MEDYA_ADS`, `supplyTick`, `supplyDisc`, `insaatCov`, `capexMul`, `ownsSec`, `secDemandMul`, `DEFENSIVE`, `supplyFrom`, `supplyFlow`
 
 ### `public/js/data/holding-defs.js`
 
@@ -114,7 +114,7 @@ Oyun derleme adımı olmadan çalışır: `public/index.html`, aşağıdaki dosy
 
 ### `public/js/engine/credit.js`
 
-`creditRoom`, `loanLimit`, `STARTER_LOAN`, `STARTER_TERM`, `starterLoan`, `SUPPLIER_DAYS`, `supplierLine`, `propPrice`, `periodTax`, `loanRate`, `LEV_FREE`, `LEV_PREM`, `COV_MIN`, `COV_OK`, `COV_WARN`, `COV_HEART`, `COV_CASH_DAYS`, `leverage`, `levPrem`, `coverage`, `covTick`, `LOAN_MIN`, `LOAN_MAX_N`, `loanQuote`, `RISK_TXT`, `creditBlockers`, `cashStatus`, `payCalendar`, `altFinance`
+`creditRoom`, `loanLimit`, `STARTER_LOAN`, `STARTER_TERM`, `starterLoan`, `SUPPLIER_DAYS`, `branchProfitable`, `supplierLine`, `SUP_USED`, `supUsedToday`, `supplierFloor`, `supplierDrew`, `stockFloor`, `propPrice`, `periodTax`, `loanRate`, `LEV_FREE`, `LEV_PREM`, `COV_MIN`, `COV_OK`, `COV_WARN`, `COV_HEART`, `COV_CASH_DAYS`, `leverage`, `levPrem`, `coverage`, `covTick`, `LOAN_MIN`, `LOAN_MAX_N`, `loanQuote`, `RISK_TXT`, `creditBlockers`, `cashStatus`, `payCalendar`, `altFinance`
 
 ### `public/js/engine/actions.js`
 

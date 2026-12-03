@@ -10,7 +10,7 @@ const OIL_SHARE = { bufe: 0.08, kafe: 0.06, market: 0.12, restoran: 0.08, butik:
 const FX_SHARE = { bufe: 0.05, kafe: 0.25, market: 0.1, restoran: 0.1, butik: 0.3, galeri: 0.6, lojistik: 0.15, tekno: 0.5, enerji: 0.2, tekstil: 0.35, gidauretim: 0.1, saglik: 0.35, turizm: 0.1, insaat: 0.25, medya: 0.1, telekom: 0.4 };
 const ECON_INC_SECS = ['tekno', 'enerji']; // Ar-Ge ve yenilenebilir enerji teşviki: bu sektörlerin kârına kurumlar vergisi %30 indirimli
 const INCOME_BRACKETS = [[110e3, 0.15], [230e3, 0.2], [870e3, 0.27], [3e6, 0.35], [Infinity, 0.4]]; // aylık maaşa gelir vergisi
-const TAX_DEBT_INT = 0.025 / 30, TAX_DEBT_DAYS = 60; // vergi borcu: aylık %2,5 gecikme zammı; 60 gün ödenmezse haciz (❤)
+const TAX_DEBT_INT = 0.025 / 30, TAX_DEBT_DAYS = 60, TAX_WARN_DAYS = 5; // vergi borcu: aylık %2,5 gecikme zammı; 60 gün ödenmezse haciz (❤)
 const defEcon = () => ({ inf: ECON.target, infW: ECON.target, rate: ECON.r0, cyc: 0, lo: 0, lfx: 0, nextMpk: ECON.mpk, taxAdj: 1, taxUntil: 0, nextTaxRule: 180, h: [] });
 const econOf = (st) => st.econ || defEcon();
 const _ex = { lo: 0, o: 1, lfx: 0, f: 1 }; // tek girişli önbellek: exp() sıcak yolda her çağrıda hesaplanmaz
