@@ -155,6 +155,20 @@ runMod('modüler: Gemini yoksa QA atlandığı yazılır, değişiklik yine yap�
   assert.equal(o.code, 0); assert.match(o.summary, /YAPILMADI/); assert.doesNotMatch(o.summary, /✅/);
 });
 
+// public/js varsa index.html etiketi farklı yazılmış olsa da eski tam dosya modu çalışmaz
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orchg-'));
+  fs.mkdirSync(path.join(dir, 'public', 'js'), { recursive: true });
+  const OLDM = "<!DOCTYPE html><html><body><script defer src='./js/a.js'></script></body></html>";
+  fs.writeFileSync(path.join(dir, 'public', 'index.html'), OLDM);
+  fs.writeFileSync(path.join(dir, 'mock.mjs'), MOCK);
+  const r = spawnSync(process.execPath, ['--import', path.join(dir, 'mock.mjs'), ORCH], { cwd: dir, encoding: 'utf8',
+    env: { PATH: process.env.PATH, ANTHROPIC_API_KEY: 'test', MOCK_HTML: GOOD, ISSUE_TITLE: 't', SUMMARY_FILE: path.join(dir, 's.md') } });
+  try { assert.notEqual(r.status, 0); assert.equal(fs.readFileSync(path.join(dir, 'public', 'index.html'), 'utf8'), OLDM); results.push(['✓', 'modüler oyunda eski tam dosya modu index.html\'in üzerine yazmaz']); }
+  catch (e) { results.push(['✗', 'modüler oyunda eski tam dosya modu index.html\'in üzerine yazmaz\n    ' + e.message]); }
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
 for (const [s, n] of results) console.log(s + ' ' + n);
 const failed = results.filter((r) => r[0] === '✗').length;
 console.log('\n' + (results.length - failed) + '/' + results.length + ' orkestratör testi geçti');
