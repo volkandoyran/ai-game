@@ -100,13 +100,18 @@ function supplyTick(st) { // dünkü satışlara göre iç tedarik kapsamını h
   const secOf = {}; for (const b of st.branches) (secOf[b.sec] = secOf[b.sec] || []).push(b);
   for (const sup in SUPPLY) {
     const sb = secOf[sup]; if (!sb) continue;
-    let cap = 0; for (const b of sb) cap += capacity(b) * b.price * SUPPLY_CAP * (1 + 0.2 * csl(st, 'logi'));
+    let cap = 0, dry = 0; // v26: stoksuz kalan üretici şube fazla mal çıkaramaz, alıcı sektörlerin iç tedariki kesilir
+    for (const b of sb) { if (b.last && b.last.stockout) { dry++; continue; } cap += capacity(b) * b.price * SUPPLY_CAP * (1 + 0.2 * csl(st, 'logi')); }
     let need = 0; const parts = [];
     for (const con in SUPPLY[sup]) { const cb = secOf[con]; if (!cb) continue; let v = 0; for (const b of cb) v += (b.last ? b.last.sold : 0) * unitCostBase(st, con) * SUPPLY[sup][con]; need += v; parts.push([con, v]); }
     if (need <= 0) continue;
     const cov = Math.min(1, cap / need);
     for (const [con] of parts) out.disc[con] = (out.disc[con] || 0) + SUPPLY[sup][con] * cov * SUPPLY_DISC;
-    out.flows.push({ sup, cov, internal: need * cov, saved: need * cov * SUPPLY_DISC, to: parts.map(([c, v]) => [c, v * cov]) });
+    if (dry && cov < 0.999) { // üretimdeki stoksuzluk alıcı sektörlere yansır: 10 günde bir haber ver
+      if (!st.supWarn) st.supWarn = {};
+      if (!(st.supWarn[sup] > st.day - 10)) { st.supWarn[sup] = st.day; log(st, SEC[sup].icon + ' ' + SEC[sup].name + ' şubelerinden ' + dry + ' tanesi stoksuz kaldı: ' + parts.map(([c]) => SEC[c].name).join(', ') + ' için iç tedarik %' + Math.round(cov * 100) + '\'e düştü, bu sektörlerde maliyet arttı.', 'bad'); }
+    }
+    out.flows.push({ sup, cov, dry, n: sb.length, internal: need * cov, saved: need * cov * SUPPLY_DISC, lost: need * (1 - cov) * SUPPLY_DISC, to: parts.map(([c, v]) => [c, v * cov]) });
   }
   st.supply = out;
 }

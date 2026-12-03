@@ -1,7 +1,7 @@
 // Holding Başkanı service worker: oyunu çevrimdışı da açar.
 // Oyun dosyaları (css/, js/) tests/structure.test.mjs tarafından bu listeyle karşılaştırılır; yeni dosya eklenince buraya da yaz.
 // Ağ öncelikli: internet varsa her zaman en güncel sürüm gelir ve önbelleğe yazılır; yoksa önbellekten açılır.
-const CACHE = 'holding-v5'; // v5: oyun public/js ve public/css altındaki dosyalara bölündü
+const CACHE = 'holding-v6'; // v5: oyun public/js ve public/css altındaki dosyalara bölündü
 const ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const ASSETS = [
   './js/data/holding-defs.js',
   './js/engine/state.js',
   './js/engine/formulas.js',
+  './js/engine/sector-mech.js',
   './js/engine/regions-tutorial-goals.js',
   './js/engine/tenders.js',
   './js/engine/automation.js',

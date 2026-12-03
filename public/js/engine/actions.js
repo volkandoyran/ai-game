@@ -87,6 +87,11 @@ const ACTIONS = {
     log(st, SEC[sec].icon + ' ' + SEC[sec].name + ' sektöründe yeni şubeler #' + b.id + ' gibi açılacak: ' + autoTxt(sc.tpl) + '.');
     return true;
   },
+  mech(st, id) { // sektöre özgü canlı göstergenin eylemi (müdavim günü, reyon tazeleme, araç takası, filo bakımı)
+    const b = st.branches.find(x => x.id === id); if (!b) return 'Şube yok.';
+    const r = mechDo(st, b); if (r === true) log(st, MECH[b.sec].act.label + ' (#' + b.id + ').', 'good');
+    return r;
+  },
   setLever(st, sec, id, i) { // v24 (Aşama D): sektöre özgü strateji kolu
     const L = (SEC_LEVERS[sec] || []).find(x => x.id === id); if (!L || !L.opts[i]) return 'Geçersiz seçim.';
     const sc = st.sectors[sec]; if (!sc.lv) sc.lv = {};

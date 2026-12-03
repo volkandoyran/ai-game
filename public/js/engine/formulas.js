@@ -57,7 +57,7 @@ function unitCostBase(st, sec) {
   return SEC[sec].U * lvMul(st, sec, 'unit') * st.priceMul * costIdx(st, sec) * um * (1 - 0.04 * pk(st, 'supply')) * (megaDone(st, 'enerjiag') ? 0.92 : 1) * (specOf(st, sec) ? specOf(st, sec).unit : 1) * (1 - 0.02 * csl(st, 'prod'));
 }
 // v6: şubenin bulunduğu bölgedeki günlük tedarik dalgası
-const branchUnit = (st, b) => unitCost(st, b.sec) * ((st.supplyDay && st.supplyDay[b.reg]) || 1);
+const branchUnit = (st, b) => unitCost(st, b.sec) * ((st.supplyDay && st.supplyDay[b.reg]) || 1) * mechUnit(b); // mechUnit: lojistik filo yıpranması
 
 const megaDemand = (st, sec) => (megaDone(st, 'teknokent') ? (sec === 'tekno' ? 1.06 * 1.15 : 1.06) : 1) * (1 + 0.04 * csl(st, 'cmo')) * (sec === 'tekno' || sec === 'medya' || sec === 'telekom' ? 1 + 0.03 * csl(st, 'cto') : 1);
 const maxCashiers = (b) => 2 + 2 * b.lvl;
@@ -92,7 +92,7 @@ function propTick(st) { // günlük: kira, giderler, kiracı kaybı, değer değ
   }
   return net;
 }
-const capacity = (b) => b.cashiers * SEC[b.sec].K * (b.capMul || 1) * (b.lvCap || 1); // capMul: sektör uzmanlaşması · lvCap: v24 sektör kolu
+const capacity = (b) => b.cashiers * SEC[b.sec].K * (b.capMul || 1) * (b.lvCap || 1) * mechCap(b); // capMul: sektör uzmanlaşması · lvCap: v24 sektör kolu · mechCap: filo yıpranması
 function secModDemand(st, sec) { // v20: savunmacı sektörlerde genel (tüm sektör) talep şokları yumuşar
   const d = DEFENSIVE[sec]; if (!d) return modMul(st, sec, 'demand');
   let g = 1, own = 1; for (const md of st.mods) if (md.demand) { if (!md.secs) g *= md.demand; else if (md.secs.includes(sec)) own *= md.demand; }
@@ -102,7 +102,7 @@ function demandAt(st, b, price) { return demandCore(st, b) * regDemand(st, b, pr
 function demandCore(st, b) { // fiyattan bağımsız kısım (yönetici fiyat taramasında bir kez hesaplanır)
   const s = SEC[b.sec];
   const camp = st.sectors[b.sec].campaign > 0 ? 1.35 : 1;
-  return s.D * lvMul(st, b.sec, 'demand') * Math.pow(lvlMul(b.lvl), s.G) * rampMul(st, b) * (hasMgr(b) ? mgrTier(st, b.sec).eff : 1) * b.pop * camp * secModDemand(st, b.sec) * repMul(st) * (1 + 0.05 * pk(st, 'demand')) * rivalPressure(st, b.sec) * megaDemand(st, b.sec) * regOf(b).dm * satMul(st, b) * (DEFENSIVE[b.sec] ? 1 + DEFENSIVE[b.sec] * (econDemand(st) - 1) : econDemand(st)) * secDemandMul(st, b.sec) * holdSecMul(st, b.sec);
+  return s.D * lvMul(st, b.sec, 'demand') * Math.pow(lvlMul(b.lvl), s.G) * rampMul(st, b) * (hasMgr(b) ? mgrTier(st, b.sec).eff : 1) * b.pop * camp * secModDemand(st, b.sec) * repMul(st) * (1 + 0.05 * pk(st, 'demand')) * rivalPressure(st, b.sec) * megaDemand(st, b.sec) * regOf(b).dm * satMul(st, b) * (DEFENSIVE[b.sec] ? 1 + DEFENSIVE[b.sec] * (econDemand(st) - 1) : econDemand(st)) * secDemandMul(st, b.sec) * holdSecMul(st, b.sec) * mechDemand(b); // mechDemand: sektöre özgü canlı gösterge
 }
 // v6: bölge kuralının talebe etkisi (sektör bonusu, kalite duyarlılığı, fiyat savaşı)
 function regDemand(st, b, price) {

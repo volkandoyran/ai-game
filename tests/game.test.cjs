@@ -2441,6 +2441,49 @@ async function run() {
     assert.deepEqual(r.pool, ['bufe_mac']); assert.deepEqual(r.secs, ['bufe']);
   });
 
+  await test('Sektör mekanikleri: müdavim fiyata, raf tazeliği stok fazlasına, araç yaşı bekletmeye, filo yıpranması kullanıma tepki verir; eylemler ve tedarik kesintisi', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      const mk = (sec) => { const st = G.createState(9); st.cash = G.SEC[sec].C * 20; st.rankIdx = 6; st.nextCard = 1e9; st.nextEvent = 1e9; G.act(st, 'enter', sec); const b = st.branches[0]; b.cashiers = 3; return { st, b }; };
+      const out = {};
+      // kafe: ucuz fiyat müdavim kazandırır, pahalı fiyat kaybettirir
+      { const a = mk('kafe'), c = mk('kafe'); a.b.price = G.SEC.kafe.P * 0.95; c.b.price = G.SEC.kafe.P * 1.4;
+        for (let d = 0; d < 60; d++) { for (const x of [a, c]) { x.b.stock = 1e6; G.simDay(x.st); } }
+        out.kafe = [a.b.mx.l, c.b.mx.l]; const l0 = c.b.mx.l, cash0 = c.st.cash; out.kafeAct = G.act(c.st, 'mech', c.b.id); out.kafeUp = c.b.mx.l - l0; out.kafePaid = cash0 - c.st.cash; }
+      // market: 20 günlük stok rafı bayatlatır ve fireyi artırır; reyon tazeleme düzeltir
+      { const m = mk('market'); for (let d = 0; d < 10; d++) G.simDay(m.st); m.b.stock = m.b.avgSales * 20;
+        for (let d = 0; d < 6; d++) G.simDay(m.st); out.fresh = m.b.mx.f; out.need = G.mechNeed(m.st, m.b); out.mAct = G.act(m.st, 'mech', m.b.id); out.fresh2 = m.b.mx.f; }
+      // galeri: bekleyen araç yaşlanır ve satışı düşürür; toptancıya verince yaş yarıya iner, nakit girer
+      { const g = mk('galeri'); g.b.stock = G.SEC.galeri.D * 200; for (let d = 0; d < 90; d++) G.simDay(g.st); out.age = g.b.mx.a; out.gDem = G.mechDemand(g.b);
+        const c0 = g.st.cash, s0 = g.b.stock; out.gAct = G.act(g.st, 'mech', g.b.id); out.age2 = g.b.mx.a; out.gCash = g.st.cash - c0; out.gVal = (s0 - g.b.stock) * G.unitCost(g.st, 'galeri'); }
+      // lojistik: elle yönetilen yoğun şubede yıpranma birikir, kapasite düşer; bakım sıfırlar. Kadro otomasyonu açıksa müdür kendisi yapar
+      { const l = mk('lojistik'); l.b.cashiers = 1; for (let d = 0; d < 120; d++) { l.b.stock = 1e9; G.simDay(l.st); } out.wear = l.b.mx.w; out.capM = G.mechCap(l.b);
+        out.lAct = G.act(l.st, 'mech', l.b.id); out.wear2 = l.b.mx.w;
+        const a = mk('lojistik'); a.b.cashiers = 1; a.b.autoStaff = true; let mx = 0; for (let d = 0; d < 200; d++) { a.b.stock = 1e9; G.simDay(a.st); mx = Math.max(mx, a.b.mx.w); } out.autoMax = mx; out.autoDid = a.b.mxAuto > 0; }
+      // tedarik: gıda üretimi stoksuz kalınca market iç tedariki kesilir ve haber verilir
+      { const st = G.createState(4); st.cash = 50e6; st.rankIdx = 6; st.nextCard = 1e9; st.nextEvent = 1e9; G.act(st, 'enter', 'market'); G.act(st, 'enter', 'gidauretim');
+        for (const b of st.branches) b.stock = 1e7; for (let d = 0; d < 5; d++) G.simDay(st); const cov1 = G.supplyFlow(st, 'gidauretim').cov;
+        const f = st.branches.find(b => b.sec === 'gidauretim'); f.stock = 0; G.simDay(st); G.simDay(st); const fl = G.supplyFlow(st, 'gidauretim');
+        out.sup = { cov1, cov2: fl.cov, dry: fl.dry, logged: st.log.some(x => /stoksuz kaldı/.test(x.text || x.t || x)) }; }
+      return out;
+    });
+    assert.ok(r.kafe[0] > 0.6 && r.kafe[1] < 0.2, 'müdavim ' + JSON.stringify(r.kafe));
+    assert.equal(r.kafeAct, true); assert.ok(Math.abs(r.kafeUp - 0.15) < 1e-9 && r.kafePaid > 0);
+    assert.ok(r.fresh < 0.8 && r.need, 'raf tazeliği ' + r.fresh); assert.equal(r.mAct, true); assert.equal(r.fresh2, 1);
+    assert.ok(r.age > 60 && r.gDem < 0.9, 'araç yaşı ' + r.age + ' ' + r.gDem); assert.equal(r.gAct, true);
+    assert.ok(Math.abs(r.age2 - r.age / 2) < 1e-6); assert.ok(Math.abs(r.gCash - r.gVal * 0.85) / r.gVal < 1e-6);
+    assert.ok(r.wear > 0.5 && r.capM < 0.85, 'yıpranma ' + r.wear); assert.equal(r.lAct, true); assert.equal(r.wear2, 0);
+    assert.ok(r.autoDid && r.autoMax < 0.56, 'müdür bakımı ' + r.autoMax);
+    assert.ok(r.sup.cov1 > 0.9 && r.sup.cov2 < 0.1 && r.sup.dry === 1 && r.sup.logged, JSON.stringify(r.sup));
+    // arayüz: şube kartında gösterge ve düğme
+    await page.evaluate(() => { const st = G.st; st.cash = 5e6; G.act(st, 'enter', 'kafe'); G.days(2); });
+    await page.click('[data-tab="sectors"]'); await page.click('[data-open="kafe"]');
+    assert.ok(await page.isVisible('#mechCard')); assert.ok(await page.isVisible('[data-mx]'));
+    const l0 = await page.evaluate(() => G.st.branches[0].mx.l);
+    await page.click('[data-a="mech"]');
+    assert.ok(await page.evaluate((l0) => G.st.branches[0].mx.l > l0, l0));
+  });
+
   // ---- v24 Aşama E: ilk 200 gün, sonuçların görünmesi, bildirimler ----
   await test('E kadro: kuyruktaki şubede kaçan kâr gösterilir, rehber adımı ancak kuyruk çözülünce geçer', async () => {
     await fresh('&auto');
