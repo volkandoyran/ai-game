@@ -195,3 +195,34 @@ document.addEventListener('visibilitychange', () => {
   else if (st && !offlineOpen) checkOffline(); // sekmeye uzun süre sonra dönüldüyse
 });
 
+
+// v26 (erişilebilirlik): açılan pencerede odak içeride başlar, Tab pencere dışına çıkmaz, kapanınca önceki öğeye döner
+const FOCUSABLE = 'button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea,[tabindex]:not([tabindex="-1"])';
+const shownEl = (e) => e.getClientRects().length > 0; // offsetParent sabit konumlu katmanda her zaman null
+const openModal = () => [...document.querySelectorAll('.overlay')].reverse().find(o => !o.classList.contains('hidden') && shownEl(o));
+const modalReturn = new Map();
+function syncModalFocus(o) {
+  const shown = !o.classList.contains('hidden');
+  if (shown && !modalReturn.has(o)) {
+    modalReturn.set(o, document.activeElement);
+    requestAnimationFrame(() => { if (!o.contains(document.activeElement)) o.focus({ preventScroll: true }); }); // düğmeye değil pencereye: Boşluk tuşu yanlışlıkla seçenek seçmesin
+  } else if (!shown && modalReturn.has(o)) {
+    const back = modalReturn.get(o); modalReturn.delete(o);
+    if (back && document.contains(back) && !openModal()) back.focus({ preventScroll: true });
+  }
+}
+for (const o of document.querySelectorAll('.overlay')) {
+  if (!o.hasAttribute('tabindex')) o.tabIndex = -1;
+  new MutationObserver(() => syncModalFocus(o)).observe(o, { attributes: true, attributeFilter: ['class'] });
+  syncModalFocus(o);
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab') return;
+  const o = openModal(); if (!o) return;
+  const f = [...o.querySelectorAll(FOCUSABLE)].filter(shownEl);
+  if (!f.length) { e.preventDefault(); o.focus(); return; }
+  const first = f[0], last = f[f.length - 1];
+  if (!o.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+  else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});

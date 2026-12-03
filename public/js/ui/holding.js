@@ -68,7 +68,7 @@ function renderGoals() {
     body = G.offers.map(o => { const K = GOALK[o.k];
       return `<div class="stk"><div class="row between"><span>${K.icon} <b>${esc(K.text(o))}</b></span><span class="sub">teklif ${o.until - st.day} gün</span></div>
         <div class="sub">Süre ${GOAL_DAYS} gün · ödül ${money(o.reward)} + kişisel ${money(o.reward * 0.2)} + ⭐ ${GOAL_REP} · başarısızlık ⭐ ${GOAL_FAIL_REP}</div>
-        <button class="btn gold" style="width:100%;margin-top:6px" data-a="acceptGoal" data-id="${o.id}">Hedefi kabul et</button></div>`; }).join('');
+        <button class="btn act" style="width:100%;margin-top:6px" data-a="acceptGoal" data-id="${o.id}">Hedefi kabul et</button></div>`; }).join('');
   } else body = `<div class="sub" style="margin-top:6px">Kurul yeni hedefleri Gün ${G.next}'de önerecek.</div>`;
   return `<div class="card"><h3>🎯 Yönetim Kurulu Hedefleri</h3>
     <p class="sub" style="margin:4px 0 0">İsteğe bağlı: kurul her ${GOAL_PERIOD} günde 3 hedef önerir, istersen birini üstlenirsin. Tamamlanan: ${G.done} · kaçan: ${G.failed}</p>${body}</div>`;
@@ -125,10 +125,10 @@ function holdCard(h) {
     ${h.stake > 0 ? `<div class="sub" style="margin-top:6px"><b>Senin payın %${Math.round(h.stake * 100)}</b> · değeri ${money(h.stake * val)} · maliyet ${money(h.cost)} · temettü ${money(h.stake * Math.max(0, h.p) * S.pay)}/gün</div>` : ''}
     ${ch}
     ${rank < MA_RANK ? `<div class="lock">🔒 Holding hissesi ${RANK_INFO[MA_RANK].icon} ${RANKS[MA_RANK][1]} rütbesinde açılır.</div>` : `<div class="row wrap" style="margin-top:8px;gap:6px">
-      <button class="btn ${canBuy ? 'gold' : ''}" data-a="holdBuy" data-k="${h.id}" ${canBuy ? '' : 'disabled'}>📈 %${HOLD_STEP * 100} hisse al<br><span style="font-size:12px">${money(buy)} · prim %${Math.round(holdPrem(h) * 100)}</span></button>
+      <button class="btn ${canBuy ? 'act' : ''}" data-a="holdBuy" data-k="${h.id}" ${canBuy ? '' : 'disabled'}>📈 %${HOLD_STEP * 100} hisse al<br><span style="font-size:12px">${money(buy)} · prim %${Math.round(holdPrem(h) * 100)}</span></button>
       ${h.stake > 0 ? `<button class="btn" data-a="holdSell" data-k="${h.id}">📉 %${HOLD_STEP * 100} sat<br><span style="font-size:12px">+${money(HOLD_STEP * val * 0.95)}</span></button>` : ''}
       ${h.stake >= HOLD_PACT_MIN - 1e-9 || h.pact ? `<button class="btn" data-a="holdPact" data-k="${h.id}">${h.pact ? '🤝 Ortaklığı bitir' : '🤝 Ortaklık öner'}</button>` : ''}
-      <button class="btn ${canTake ? 'gold' : ''}" data-a="holdTake" data-k="${h.id}" ${canTake ? '' : 'disabled'}>🏰 Devral<br><span style="font-size:12px">${money(take)}</span></button>
+      <button class="btn ${canTake ? 'act' : ''}" data-a="holdTake" data-k="${h.id}" ${canTake ? '' : 'disabled'}>🏰 Devral<br><span style="font-size:12px">${money(take)}</span></button>
       ${st.ipo ? `<button class="btn" data-a="holdMerge" data-k="${h.id}" ${rank >= HOLD_TAKE_RANK && h.stake >= HOLD_TAKE_MIN - 1e-9 ? '' : 'disabled'}>🔀 Hisseyle birleş<br><span style="font-size:12px">${(take / st.ipo.price).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} yeni ${IPO_TICKER}</span></button>` : ''}
     </div>
     <div class="sub" style="margin-top:6px">Borsadan en fazla %${Math.round(HOLD_STAKE_MAX * 100)} toplanır. %${HOLD_PACT_MIN * 100} payla ortaklık önerebilirsin. ${RANK_INFO[HOLD_TAKE_RANK].icon} ${RANKS[HOLD_TAKE_RANK][1]} rütbesinde, en az %${HOLD_TAKE_MIN * 100} payla kalan hisseleri primle alıp holdingi devralırsın: ${Math.min(HOLD_TAKE_BR, holdBranches(h))} şube, nakdi ve ${money(h.debt)} borcu sana geçer.</div>`}

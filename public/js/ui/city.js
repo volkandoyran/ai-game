@@ -32,7 +32,10 @@ function skyAt(p) {
 const easeOutBack = (t) => 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2);
 function drawCity(dt) {
   const dpr = window.devicePixelRatio || 1, w = city.clientWidth, h = city.clientHeight;
-  if (city.width !== Math.round(w * dpr)) { city.width = Math.round(w * dpr); city.height = Math.round(h * dpr); }
+  if (!w || !h) return; // v26: gizliyken (masaüstünde Sektörler dışı, telefonda Panel) çizilmez
+  // v26: genişlik, yükseklik ya da piksel yoğunluğu (yakınlaştırma, ekran değişimi) değişince tuval yeniden boyutlanır
+  const W = Math.round(w * dpr), H = Math.round(h * dpr);
+  if (city.width !== W || city.height !== H) { city.width = W; city.height = H; }
   cx.setTransform(dpr, 0, 0, dpr, 0, 0);
   cityTime += dt;
   const fresh = cityFresh && !!st; if (st) cityFresh = false;
