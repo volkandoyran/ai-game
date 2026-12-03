@@ -1,6 +1,6 @@
 # ai-game — Otonom Bulut Oyun Stüdyosu
 
-Telefondan bir **Issue** açarsın → GitHub Actions uyanır → **Gemini** oyunu tasarlar → **Claude** kodlar → Gemini kontrol eder (hata varsa Claude bir kez düzeltir) → `public/index.html` commit'lenir → **Cloudflare Pages** yayınlar → bot issue'ya sonucu ve oyun linkini yazar.
+Telefondan bir **Issue** açarsın → GitHub Actions uyanır → **Gemini** oyunu tasarlar → **Claude** kodlar → Gemini kontrol eder (hata varsa Claude bir kez düzeltir) → değişen dosyalar commit'lenir → **Cloudflare Pages** yayınlar → bot issue'ya sonucu ve oyun linkini yazar.
 
 ## Kurulum (sadece tarayıcıdan)
 
@@ -92,6 +92,19 @@ node tests/game.test.cjs
 
 Testler oyunu gerçek Chromium'da açar; stok, fiyat ve kadro otomasyonunu, direktörü, karar kartlarını, sinerjileri, krediyi, vergiyi, satın almayı, rütbe kilitlerini, prestiji, eski kayıt taşımayı, iflas ve kazanma ekranlarını, telefon ekranında taşmayı ve bot simülasyonuyla ekonomi dengesini kontrol eder; borsa, gayrimenkul, koleksiyon, haber bandı, çevrimdışı kazanç ve PWA (service worker ile çevrimdışı açılış) testleri de vardır.
 
+## AI boru hattı: yalnızca değişen dosyalar
+
+Oyun modüler olduğu için `scripts/orchestrator.mjs` artık oyunun tamamını yeniden yazdırmaz:
+
+1. Gemini (varsa) isteği ve `docs/MODULLER.md`'deki dosya haritasını görür, kısa bir teknik plan yazar. Kodun tamamını görmez.
+2. Claude haritaya bakıp okuması gereken dosyaları seçer (en fazla 10 dosya, ~260 KB).
+3. Claude yalnızca değişiklikleri `<<<<<<< FIND yol` / `=======` / `>>>>>>> REPLACE` blokları (yeni dosya için `CREATE`) olarak döndürür. Her FIND metni dosyada tam bir kez geçmelidir.
+4. Bloklar bellekte uygulanır ve doğrulanır: yalnızca `public/` altı, JS sözdizimi, dosya başlığı, 64 KB sınırı, index.html script listesi, üst düzey ad tekrarı. Bloklar tutmazsa Claude hatayı görüp bir kez daha dener. `sw.js` listesi ve modül haritası otomatik güncellenir.
+5. Gemini yalnızca farkı denetler; hata bulursa Claude düzeltme blokları yazar. İkinci denetim de başarısızsa hiçbir dosya yazılmaz.
+6. Workflow `npm test` ile yapı, tarayıcı ve orkestratör testlerini çalıştırır; geçerse `public/` ve `docs/` commit'lenir.
+
+Böylece Claude'un çıktısı yalnızca değişiklik kadar olur ve 32k token çıktı sınırı oyunun büyüklüğünden bağımsızdır. Oyun henüz modüler değilse (tek dosyalık yeni bir oyun) eski tam dosya modu çalışır.
+
 ## Kod yapısı
 
 Oyun eskiden tek bir 500 KB'lık `public/index.html` dosyasıydı. Artık stil `public/css/game.css` dosyasında, kod ise `public/js/` altında 35 dosyaya bölünmüş durumda (her biri 64 KB sınırının altında). Derleme adımı ve paket yok: `index.html` dosyaları düz `<script src>` etiketleriyle sırayla yükler, hepsi aynı global kapsamı paylaşır. Bu yüzden oyun `file://` ile de açılır ve Cloudflare `public/` klasörünü olduğu gibi yayınlar.
@@ -106,6 +119,7 @@ Kurallar:
 
 - `.github/workflows/build-game.yml` — tetikleyici ve commit/yorum adımları
 - `scripts/orchestrator.mjs` — Gemini ↔ Claude köprüsü (harici paket yok, Node 20)
+- `scripts/modular-edit.mjs` — FIND/REPLACE bloklarını ayrıştırma, uygulama ve doğrulama
 - `public/index.html` — oyunun HTML iskeleti; stil ve kod dosyalarını sırayla yükler
 - `public/css/game.css` — oyunun bütün stilleri
 - `public/js/` — oyun kodu: `data/` (sabit tablolar), `engine/` (simülasyon, formüller, eylemler), `systems/` (haber, borsa, rakipler, yöneticiler), `ui/` (ekranlar, grafikler, girdi, döngü). Dosya listesi ve her dosyadaki tanımlar: [docs/MODULLER.md](docs/MODULLER.md)

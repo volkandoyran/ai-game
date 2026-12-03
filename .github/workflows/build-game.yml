@@ -67,7 +67,8 @@ jobs:
         run: |
           git config user.name "AI-Game-Studio"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/index.html
+          # modüler oyunda yalnızca değişen dosyalar (public/js, public/css, index.html, sw.js) ve modül haritası
+          git add public docs
           if git diff --staged --quiet; then
             echo "Değişiklik yok."
             exit 0

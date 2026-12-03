@@ -36,10 +36,11 @@ export function topDecls(src) {
   return out;
 }
 
-export function readModules(pubDir) {
-  const html = fs.readFileSync(path.join(pubDir, 'index.html'), 'utf8');
+// read: (public/ altına göre yol) => içerik. Orkestratör henüz diske yazılmamış değişiklikleri de okutabilsin diye.
+export function readModules(pubDir, read = (rel) => fs.readFileSync(path.join(pubDir, rel), 'utf8')) {
+  const html = read('index.html');
   return scriptList(html).map((rel) => {
-    const src = fs.readFileSync(path.join(pubDir, rel), 'utf8');
+    const src = read(rel);
     const head = src.split('\n')[1] || '';
     const desc = head.replace(/^\/\/\s*\S+\s+—\s*/, '').trim();
     return { path: 'public/' + rel, bytes: Buffer.byteLength(src), lines: src.split('\n').length - 1, desc, decls: topDecls(src) };
