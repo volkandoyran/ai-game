@@ -52,12 +52,19 @@ function mechBuy(b, q) { // galeri: yeni araçlar stok yaşını düşürür (a�
   const m = mxOf(b); m.a = b.stock + q > 0 ? m.a * Math.max(0, b.stock) / (b.stock + q) : 0;
 }
 // günlük gösterge güncellemesi (simDay şube döngüsünde satıştan sonra)
+// v25: göstergenin fiyat ve kuyrukla uzun vadede yerleşeceği talep çarpanı (müdür stratejisi bunu hesaba katar).
+// Kafe: mechTick'teki müdavim denkleminin denge noktası. Fiyata bağlı olmayan göstergeler bugünkü değerinde kalır.
+const mxKafeTarget = (pr) => Math.max(0, Math.min(1, 0.5 + 1.5 * (1.1 - pr)));
+function mechDemandSS(b, pr, q) {
+  if (b.sec === 'kafe') return 0.9 + 0.25 * Math.max(0, mxKafeTarget(pr) - q);
+  return mechDemand(b);
+}
 function mechTick(st, b, d, cap, sold) {
   const M = MECH[b.sec]; if (!M) return;
   const m = mxOf(b);
   if (b.sec === 'kafe') {
     const pr = b.price / refPrice(st, b.sec), served = Math.min(d, cap);
-    const target = Math.max(0, Math.min(1, 0.5 + 1.5 * (1.1 - pr)));
+    const target = mxKafeTarget(pr);
     const out = d > 0 ? Math.max(0, served - sold) / d : 0, q = d > 0 ? Math.max(0, d - cap) / d : 0;
     m.l = Math.max(0, Math.min(1, m.l + MX_KAFE_GAIN * (target - m.l) - 0.1 * out - 0.03 * q));
   } else if (b.sec === 'market') {

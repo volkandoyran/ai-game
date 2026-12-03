@@ -2,6 +2,7 @@
 // farklı stratejilerle yüzlerce oyunu hızla oynatır ve denge raporu yazar. Arayüz çizilmez; yalnızca motor çalışır.
 //   npm run sim                                  → 100 tohum × 4 strateji × 365 gün
 //   npm run sim -- --seeds 20 --days 720 --out rapor.md
+//   npm run sim -- --strategies oto,oto-kar,oto-pay,oto-sadakat   → müdür stratejilerini karşılaştırır
 // Rapor: iflas oranı, net değer dağılımı, rütbe süreleri, sektörlerin geri dönüş süresi ve 128 şubede performans.
 // Denge eşikleri testi düşürmez; yalnızca sayısal tutarsızlık (NaN/sonsuz) ya da sayfa hatası çıkış kodunu 1 yapar.
 import fs from 'node:fs';
@@ -62,6 +63,8 @@ const IN_PAGE = () => {
       if (d % 3 === 0) grow(st, 1.05);
     },
   };
+  // v25: tam otomasyon, bütün sektörlerde belirli bir müdür stratejisiyle (oto-kar, oto-pay, oto-sadakat; oto = varsayılan dengeli)
+  for (const k of ['kar', 'pay', 'sadakat']) S['oto-' + k] = (st, d) => { if (d === 0) for (const s of SECTORS) st.sectors[s.id].strat = k; S.oto(st, d); };
   // trace: N verilirse her N günde bir kasa, net değer ve sektör kârı örneği döner (dengesizlik ayıklamak için)
   window.__sim = (name, seed, days, trace) => {
     const st = createState(seed); st.settings.autoDecide = true;
@@ -153,7 +156,7 @@ async function main() {
   // ---- rapor ----
   const ranks = ['Semt Tüccarı', 'Zincir Patronu', 'Sanayici', 'Holding Başkanı'];
   let md = `# Ekonomi simülasyonu\n\n${SEEDS} tohum × ${ONLY.length} strateji × ${DAYS} gün · ${new Date().toISOString().slice(0, 10)} · ${((Date.now() - t0) / 1000).toFixed(0)} sn\n\n`;
-  md += 'Stratejiler: **oto** (tam otomasyon), **elle-ozenli** (otomasyonsuz, 3 günde bir fiyat/kadro/stok ayarı), **elle-ihmalkar** (yalnızca stok, haftada bir büyüme), **borclu** (tam otomasyon + kredi limitinin %95\'i).\n\n';
+  md += 'Stratejiler: **oto** (tam otomasyon, dengeli müdür stratejisi), **oto-kar / oto-pay / oto-sadakat** (tam otomasyon, kısa vadeli kâr / pazar payı / sadakat stratejisi), **elle-ozenli** (otomasyonsuz, 3 günde bir fiyat/kadro/stok ayarı), **elle-ihmalkar** (yalnızca stok, haftada bir büyüme), **borclu** (tam otomasyon + kredi limitinin %95\'i).\n\n';
   md += '| Strateji | İflas | Kalp kaybeden | Net değer p10 / p50 / p90 | Şube (medyan) | Sektör (medyan) | ' + ranks.map(r => r + ' (medyan gün, ulaşan)').join(' | ') + ' |\n|' + '---|'.repeat(6 + ranks.length) + '\n';
   const issues = [];
   for (const name of ONLY) {
