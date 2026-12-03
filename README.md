@@ -115,6 +115,11 @@ Kurallar:
 - Bir dosyanın yüklenirken hemen çalışan kodu (ör. `const X = f()`) yalnızca kendinden önce yüklenen dosyalardaki tanımları kullanabilir. Fonksiyon gövdelerinin içi serbesttir.
 - Aynı üst düzey ad iki dosyada tanımlanamaz (`tests/structure.test.mjs` yakalar).
 
+## Uzun oyun testi ve ekonomi simülasyonu
+
+- `npm run test:play` (`npm test` içinde de çalışır, ~2,5 dk): oyun yalnızca gerçek arayüz tıklamalarıyla, **hiçbir otomasyon açmadan** 200 gün oynanır. Gün ilerlemesi 10x düğmesiyle olur, karar kartları pencereden cevaplanır. Oyun durumu yalnızca okunur. Oyunun bitmemesi, sayfa hatası olmaması, birkaç şube ve en az iki sektöre ulaşılması beklenir. `PLAY_DAYS` ve `PLAY_SEED` ile değiştirilebilir.
+- `npm run sim` (~45 sn): oyunun kendi motoru 100 tohum × 4 stratejiyle (tam otomasyon, dikkatli elle, ihmalkâr elle, borçla büyüme) 365 gün oynatılır. Rapor `sim-rapor.md`'ye yazılır: iflas ve kalp kaybı oranı, net değer p10/p50/p90, rütbe süreleri, 16 sektörün tek şubelik geri dönüş süresi ve 128 şubede gün başına süre. `--seeds`, `--days`, `--strategies`, `--out` seçenekleri var. GitHub'da Actions → *Ekonomi simülasyonu* → *Run workflow* ile de çalışır.
+
 ## Dosyalar
 
 - `.github/workflows/build-game.yml` — tetikleyici ve commit/yorum adımları
@@ -124,6 +129,8 @@ Kurallar:
 - `public/css/game.css` — oyunun bütün stilleri
 - `public/js/` — oyun kodu: `data/` (sabit tablolar), `engine/` (simülasyon, formüller, eylemler), `systems/` (haber, borsa, rakipler, yöneticiler), `ui/` (ekranlar, grafikler, girdi, döngü). Dosya listesi ve her dosyadaki tanımlar: [docs/MODULLER.md](docs/MODULLER.md)
 - `scripts/module-map.mjs` — modül haritasını üretir (`npm run map`)
+- `tests/playthrough.test.cjs` — tıklamayla 200 günlük oyun testi
+- `scripts/sim.mjs` — çok tohumlu ekonomi simülasyonu (`npm run sim`)
 - `tests/structure.test.mjs` — modüler yapı kontrolleri (yükleme listesi, sözdizimi, dosya boyutu, service worker listesi)
 - `public/manifest.json`, `public/sw.js`, `public/icon-*.png` — PWA dosyaları
 - `tests/game.test.cjs` — oyunun tarayıcı testleri

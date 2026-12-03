@@ -127,6 +127,9 @@ runMod('modüler: FIND birden çok yere denk gelirse uygulanmaz', { claude: [PIC
 runMod('modüler: sözdizimi bozan değişiklik QA onaylasa da yazılmaz', { claude: [PICK, FIND('public/js/a/two.js', '  return n * PRICE;\n}', '  return n * PRICE;')] }, (o) => {
   assert.notEqual(o.code, 0); untouched(o); assert.match(o.summary, /sözdizimi/);
 });
+runMod('modüler: Claude\'a gösterilmeyen dosya FIND ile değiştirilemez', { claude: [PICK, FIND('public/js/a/one.js', 'const PRICE = 10;', 'const PRICE = 99;')] }, (o) => {
+  assert.notEqual(o.code, 0); untouched(o); assert.match(o.summary, /gösterilmedi/);
+});
 runMod('modüler: public dışına ya da sw.js\'e yazılamaz', { claude: [PICK, '<<<<<<< CREATE scripts/x.mjs\nconsole.log(1)\n>>>>>>> END'] }, (o) => {
   assert.notEqual(o.code, 0); untouched(o); assert.equal(o.R('scripts/x.mjs'), null);
 });
@@ -154,6 +157,20 @@ runMod('modüler: QA iki kez hata bulursa dosyalar değişmez', { claude: [PICK,
 runMod('modüler: Gemini yoksa QA atlandığı yazılır, değişiklik yine yapı kontrolünden geçer', { claude: [PICK, GOOD_EDIT], gemini: false }, (o) => {
   assert.equal(o.code, 0); assert.match(o.summary, /YAPILMADI/); assert.doesNotMatch(o.summary, /✅/);
 });
+
+// public/js varsa index.html etiketi farklı yazılmış olsa da eski tam dosya modu çalışmaz
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orchg-'));
+  fs.mkdirSync(path.join(dir, 'public', 'js'), { recursive: true });
+  const OLDM = "<!DOCTYPE html><html><body><script defer src='./js/a.js'></script></body></html>";
+  fs.writeFileSync(path.join(dir, 'public', 'index.html'), OLDM);
+  fs.writeFileSync(path.join(dir, 'mock.mjs'), MOCK);
+  const r = spawnSync(process.execPath, ['--import', path.join(dir, 'mock.mjs'), ORCH], { cwd: dir, encoding: 'utf8',
+    env: { PATH: process.env.PATH, ANTHROPIC_API_KEY: 'test', MOCK_HTML: GOOD, ISSUE_TITLE: 't', SUMMARY_FILE: path.join(dir, 's.md') } });
+  try { assert.notEqual(r.status, 0); assert.equal(fs.readFileSync(path.join(dir, 'public', 'index.html'), 'utf8'), OLDM); results.push(['✓', 'modüler oyunda eski tam dosya modu index.html\'in üzerine yazmaz']); }
+  catch (e) { results.push(['✗', 'modüler oyunda eski tam dosya modu index.html\'in üzerine yazmaz\n    ' + e.message]); }
+  fs.rmSync(dir, { recursive: true, force: true });
+}
 
 for (const [s, n] of results) console.log(s + ' ' + n);
 const failed = results.filter((r) => r[0] === '✗').length;

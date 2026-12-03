@@ -1,0 +1,38 @@
+name: Ekonomi simülasyonu
+
+# Elle başlatılır: Actions → Ekonomi simülasyonu → Run workflow. Rapor çalıştırma özetine ve indirilebilir dosyaya yazılır.
+on:
+  workflow_dispatch:
+    inputs:
+      seeds:
+        description: 'Tohum sayısı (strateji başına oyun)'
+        default: '100'
+      days:
+        description: 'Oyun günü'
+        default: '365'
+
+permissions:
+  contents: read
+
+jobs:
+  sim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Simülasyon
+        env:
+          SEEDS: ${{ inputs.seeds }}
+          DAYS: ${{ inputs.days }}
+        run: node scripts/sim.mjs --seeds "$SEEDS" --days "$DAYS" --out sim-rapor.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sim-rapor
+          path: sim-rapor.md
