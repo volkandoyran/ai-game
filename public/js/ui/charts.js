@@ -142,7 +142,7 @@ function renderSupply() {
   const saved = fl.reduce((a, f) => a + f.saved, 0), extra = [];
   if (insaatCov(st) > 0) extra.push('🏗️ Kendi inşaat şirketin: şube açma, yükseltme ve mülk −' + pctTxt(1 - capexMul(st)) + (insaatCov(st) < 1 ? ' (4 şubede tam etki)' : ''));
   if (ownsSec(st, 'medya')) extra.push('📺 Kendi medyan: diğer sektörlerde reklam kampanyası −%' + MEDYA_ADS * 100);
-  const rows = fl.map(f => `<tr><td>${nm(f.sup)}</td><td>${f.to.map(([c]) => SEC[c].icon).join(' ')}</td><td class="${f.cov >= 0.999 ? 'pos' : 'gold'}">%${Math.round(f.cov * 100)}</td><td>${money(f.internal)}</td><td class="pos">${money(f.saved)}</td></tr>`).join('');
+  const rows = fl.map(f => `<tr><td>${nm(f.sup)}</td><td>${f.to.map(([c]) => SEC[c].icon).join(' ')}</td><td class="${f.cov >= 0.999 ? 'pos' : 'gold'}">%${Math.round(f.cov * 100)}${f.dry ? ` <span class="neg" title="Stoksuz üretici şube">⚠ ${f.dry}/${f.n} stoksuz</span>` : ''}</td><td>${money(f.internal)}</td><td class="pos">${money(f.saved)}</td></tr>`).join('');
   const hint = Object.keys(SUPPLY).filter(k => !ownsSec(st, k)).flatMap(k => Object.keys(SUPPLY[k]).filter(c => ownsSec(st, c)).map(c => [k, c]));
   const best = hint.sort((a, b) => SUPPLY[b[0]][b[1]] - SUPPLY[a[0]][a[1]])[0];
   if (!rows && !extra.length && !best) return '';

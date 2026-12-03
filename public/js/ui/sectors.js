@@ -25,6 +25,7 @@ function branchCard(b, compact) {
       <div class="kv"><span>Satış ekibi</span><span>${b.cashiers} / ${maxCashiers(b)}</span></div>
     </div>
     ${(() => { const m = satMul(st, b); return m < 0.97 ? `<div class="sub" data-satb style="margin-top:4px">🏘️ Yerel doygunluk: ${esc(regOf(b).name)}'de ${satCount(st, b.sec, b.reg)} ${esc(SEC[b.sec].name)} şuben müşteriyi paylaşıyor, talep −%${Math.round((1 - m) * 100)}.</div>` : ''; })()}
+    ${mechRow(b)}
     ${(() => { const lp = lostProfit(st, b); return lp >= 1 ? `<div class="sub neg" data-lost style="margin-top:6px">👥 Kuyruk: günde ~${money(lp)} kâr kaçıyor. ${b.cashiers < maxCashiers(b) ? 'Bir satış ekibi ' + money(SEC[b.sec].Wc * wageMulOf(st, b.sec)) + '/gün; kapasiteyi ' + qty(SEC[b.sec].K * (b.capMul || 1) * (b.lvCap || 1)) + ' artırır.' : 'Ekip sınırındasın: şubeyi yükselt.'}</div>` : ''; })()}
     <div class="row wrap" style="margin-top:10px">
       <button class="btn small" data-a="stock" data-id="${b.id}">📦 Stok al</button>
@@ -80,11 +81,14 @@ function supplyLine(sid, full) {
   const nm = (k) => SEC[k].icon + ' ' + esc(SEC[k].name);
   const from = supplyFrom(sid), to = Object.keys(SUPPLY[sid] || {});
   if (!from.length && !to.length) return '';
-  const fromTxt = from.map(k => { const f = supplyFlow(st, k), own = ownsSec(st, k) && f;
-    return `<span class="chip ${own ? 'pos' : ''}" data-tip="${esc(SEC[k].name)} girdi maliyetinin %${Math.round(SUPPLY[k][sid] * 100)}'ini sağlar${own ? ' · kendi şirketinden kapsam %' + Math.round(f.cov * 100) : ' · bu sektöre girersen o pay %' + SUPPLY_DISC * 100 + ' ucuzlar'}">${nm(k)} %${Math.round(SUPPLY[k][sid] * 100)}${own ? ' ✓' : ''}</span>`; }).join('');
+  const fromTxt = from.map(k => { const f = supplyFlow(st, k), own = ownsSec(st, k) && f, weak = own && f.cov < 0.95;
+    const why = weak ? (f.dry ? ' · ⚠ ' + f.dry + ' üretici şuben stoksuz, iç tedarik kesildi' : ' · ⚠ üretim kapasitesi yetmiyor: ' + esc(SEC[k].name) + ' şubesi aç ya da yükselt') : '';
+    return `<span class="chip ${own ? (weak ? 'gold' : 'pos') : ''}" data-tip="${esc(SEC[k].name)} girdi maliyetinin %${Math.round(SUPPLY[k][sid] * 100)}'ini sağlar${own ? ' · kendi şirketinden kapsam %' + Math.round(f.cov * 100) + why : ' · bu sektöre girersen o pay %' + SUPPLY_DISC * 100 + ' ucuzlar'}">${nm(k)} %${Math.round(SUPPLY[k][sid] * 100)}${own ? (weak ? ' ⚠ %' + Math.round(f.cov * 100) : ' ✓') : ''}</span>`; }).join('');
   const toTxt = to.map(k => `<span class="chip ${ownsSec(st, k) ? 'pos' : ''}">${nm(k)}</span>`).join('');
+  const mf = full && to.length ? supplyFlow(st, sid) : null; // üretici: kendi alıcılarını ne kadar besliyor
+  const own = mf ? `<div class="sub ${mf.cov < 0.95 ? 'neg' : ''}" data-supown style="margin-top:4px">🏭 Kendi alıcıların: günde ${money(mf.internal)} iç satış, ihtiyacın %${Math.round(mf.cov * 100)}'i karşılanıyor${mf.cov < 0.95 ? ' · ' + (mf.dry ? mf.dry + ' şube stoksuz: stoğu doldur' : 'kapasite yetmiyor: şube aç ya da satış ekibi ekle') + ' (kaçan tasarruf ' + money(mf.lost) + '/gün)' : ''}</div>` : '';
   const d = supplyDisc(st, sid);
-  return `<div class="sub" style="margin-top:6px">${from.length ? '🔗 Girdi: ' + fromTxt : ''}${from.length && to.length ? ' ' : ''}${to.length ? '📦 Tedarik eder: ' + toTxt : ''}${full && d > 0 ? ` · <span class="pos">birim maliyet −${pctTxt(d)}</span>` : ''}${full && sid === 'insaat' ? ` · <span class="pos">şube açma ve mülk −${pctTxt(1 - capexMul(st))}</span>` : ''}${full && sid === 'medya' ? ` · <span class="pos">diğer sektörlerde reklam −%${MEDYA_ADS * 100}</span>` : ''}</div>`;
+  return `<div class="sub" style="margin-top:6px">${from.length ? '🔗 Girdi: ' + fromTxt : ''}${from.length && to.length ? ' ' : ''}${to.length ? '📦 Tedarik eder: ' + toTxt : ''}${full && d > 0 ? ` · <span class="pos">birim maliyet −${pctTxt(d)}</span>` : ''}${full && sid === 'insaat' ? ` · <span class="pos">şube açma ve mülk −${pctTxt(1 - capexMul(st))}</span>` : ''}${full && sid === 'medya' ? ` · <span class="pos">diğer sektörlerde reklam −%${MEDYA_ADS * 100}</span>` : ''}</div>${own}`;
 }
 function renderSectors() {
   if (view) return renderSectorDetail(view);
@@ -158,6 +162,8 @@ function renderSectorDetail(sid) {
       ${modeCard(sid)}
     </div>
   </div>`;
+  if (MECH[sid] && mine.length) { const M = MECH[sid], vals = mine.map(b => mechInfo(st, b)), avg = vals.reduce((a, x) => a + x.v, 0) / vals.length, n = mine.filter(b => mechNeed(st, b)).length;
+    h += `<div class="card" id="mechCard"><h3>${M.icon} ${esc(M.name)}</h3><p class="sub" style="margin:4px 0">${esc(M.txt)}</p><div class="sub">Şubelerin ortalaması: <b>%${Math.round(avg * 100)}</b> sağlıklı${n ? ` · <span class="neg">${n} şubede ${esc(M.act.label)} gerekli</span>` : ''} · ${esc(M.act.label)} şube kartından yapılır; ${esc(AUTO_LBL[M.act.auto])} otomasyonu açık şubede çalışan kendisi yapar.</div></div>`; }
   if (SEC_LEVERS[sid] && (mine.length >= 2 || st.day >= 30)) h += leverCard(sid); // v24: sektöre özgü kararlar ikinci şubeden ya da 30. günden sonra tanıtılır
   if (cfgOpen && (mine.some(b => b.lvl >= 2) || st.sectors[sid].spec)) h += specCard(sid, mine); // v13: uzmanlaşma ilk yükseltmeden sonra tanıtılır
   // v7: bölge filtresi ve görünüm anahtarı (8+ şubede kompakt varsayılan)
@@ -175,6 +181,15 @@ function renderSectorDetail(sid) {
   h += `<div class="branch-list ${compact ? 'compact' : ''}">`;
   for (const b of list) h += compact && !brOpen.has(b.id) ? branchRow(b) : branchCard(b, compact);
   return h + '</div>';
+}
+// sektöre özgü canlı gösterge (kafe müdavimleri, market raf tazeliği, galeri stok yaşı, lojistik filo yıpranması)
+function mechRow(b) {
+  const mi = mechInfo(st, b); if (!mi) return '';
+  const M = MECH[b.sec], c = mechCost(st, b), need = mechNeed(st, b), col = mi.v < 0.4 ? 'var(--red)' : mi.v < 0.7 ? 'var(--gold)' : 'var(--green)';
+  return `<div data-mx style="margin-top:8px"><div class="kv"><span data-tip="${esc(M.txt)}">${M.icon} ${esc(M.name)} ⓘ</span><span class="${need ? 'neg' : ''}"><b>${mi.val}</b> · ${esc(mi.fx)}</span></div>
+    <div class="bar"><i style="width:${Math.round(Math.max(0.03, mi.v) * 100)}%;background:${col}"></i></div>
+    <div class="row between" style="margin-top:4px"><span class="sub">${b[M.act.auto] ? '🤖 Otomatik ' + esc(AUTO_LBL[M.act.auto]) + ' açık: gerektiğinde çalışan kendisi yapar' : esc(M.act.desc)}</span>
+    <button class="btn small ${need ? 'gold' : ''}" data-a="mech" data-id="${b.id}" ${c > st.cash ? 'disabled' : ''}>${M.act.label}${c > 0 ? ' · ' + money(c) : ''}</button></div></div>`;
 }
 // v24 (Aşama D): sektöre özgü strateji kolları
 function leverCard(sid) {
