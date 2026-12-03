@@ -1271,7 +1271,7 @@ function createState(seed, meta) {
   const perks = Object.assign({}, (meta && meta.perks) || {});
   const maxHearts = START_HEARTS + (perks.heart || 0);
   const st = {
-    v: SAVE_VERSION, seed, r: seed | 0, day: 0, cash: START_CASH + 150e3 * (perks.capital || 0), hearts: maxHearts, maxHearts, debtDays: 0,
+    v: SAVE_VERSION, seed, r: seed | 0, day: 0, cash: START_CASH + 150e3 * (perks.capital || 0), hearts: maxHearts, maxHearts, debtDays: 0, cov: 0,
     over: false, won: false, wonAck: false, wonDay: 0, peak: START_CASH, nextId: 1,
     wageMul: 1, priceMul: 1, econ: defEcon(), taxDebt: 0, taxDebtDays: 0, taxIncAcc: 0, incomeTaxPaid: 0,
     sectors: {}, branches: [], mods: [], log: [], hist: [], hist2: [],
@@ -1311,7 +1311,7 @@ function defPolicies() { return { crisis: 'manual', orders: {} }; }
 // Eski (v1/v2/v3) kayıtları güvenle güncel sürüme taşır: eksik alanlar varsayılanla doldurulur, mevcut ilerleme korunur.
 function migrate(s) {
   // QA: bozuk kayıtta metin/NaN olan çekirdek sayılar tüm hesaplara NaN yaymasın
-  for (const [k, d] of [['cash', 0], ['day', 0], ['hearts', 3], ['peak', 0], ['rep', 50], ['personalWealth', 0]]) if (k in s && (typeof s[k] !== 'number' || !isFinite(s[k]))) s[k] = d;
+  for (const [k, d] of [['cash', 0], ['day', 0], ['hearts', 3], ['peak', 0], ['rep', 50], ['personalWealth', 0], ['cov', 0]]) if (k in s && (typeof s[k] !== 'number' || !isFinite(s[k]))) s[k] = d;
   if (s.day < 0) s.day = 0;
   if (!s.sectors || typeof s.sectors !== 'object') s.sectors = {};
   for (const sec of SECTORS) { s.sectors[sec.id] = Object.assign({ entered: false, director: false, campaign: 0, spec: null, mgr: 1, mode: null, tpl: null, lv: {} }, s.sectors[sec.id]); { const sc = s.sectors[sec.id]; if (!sc.lv || typeof sc.lv !== 'object') sc.lv = {}; for (const k in sc.lv) { const L = (SEC_LEVERS[sec.id] || []).find(x => x.id === k); if (!L || !L.opts[sc.lv[k]]) delete sc.lv[k]; } } { const t = s.sectors[sec.id].tpl; s.sectors[sec.id].tpl = Array.isArray(t) && t.length === 3 ? t.map(Boolean) : null; } if (!MGR_TIERS[s.sectors[sec.id].mgr]) s.sectors[sec.id].mgr = 1; if (!MODE[s.sectors[sec.id].mode]) s.sectors[sec.id].mode = null; if (!SPECS[s.sectors[sec.id].spec]) s.sectors[sec.id].spec = null; }
@@ -1522,7 +1522,7 @@ function demandAt(st, b, price) { return demandCore(st, b) * regDemand(st, b, pr
 function demandCore(st, b) { // fiyattan bağımsız kısım (yönetici fiyat taramasında bir kez hesaplanır)
   const s = SEC[b.sec];
   const camp = st.sectors[b.sec].campaign > 0 ? 1.35 : 1;
-  return s.D * lvMul(st, b.sec, 'demand') * Math.pow(lvlMul(b.lvl), s.G) * rampMul(st, b) * (hasMgr(b) ? mgrTier(st, b.sec).eff : 1) * b.pop * camp * secModDemand(st, b.sec) * repMul(st) * (1 + 0.05 * pk(st, 'demand')) * rivalPressure(st, b.sec) * megaDemand(st, b.sec) * regOf(b).dm * (DEFENSIVE[b.sec] ? 1 + DEFENSIVE[b.sec] * (econDemand(st) - 1) : econDemand(st)) * secDemandMul(st, b.sec) * holdSecMul(st, b.sec);
+  return s.D * lvMul(st, b.sec, 'demand') * Math.pow(lvlMul(b.lvl), s.G) * rampMul(st, b) * (hasMgr(b) ? mgrTier(st, b.sec).eff : 1) * b.pop * camp * secModDemand(st, b.sec) * repMul(st) * (1 + 0.05 * pk(st, 'demand')) * rivalPressure(st, b.sec) * megaDemand(st, b.sec) * regOf(b).dm * satMul(st, b) * (DEFENSIVE[b.sec] ? 1 + DEFENSIVE[b.sec] * (econDemand(st) - 1) : econDemand(st)) * secDemandMul(st, b.sec) * holdSecMul(st, b.sec);
 }
 // v6: bölge kuralının talebe etkisi (sektör bonusu, kalite duyarlılığı, fiyat savaşı)
 function regDemand(st, b, price) {
@@ -1541,6 +1541,31 @@ function wagesOf(st, b) {
 const directorWage = (st, sec) => SEC[sec].Wdir * wageMulOf(st, sec) * mgrMul(st) * (1 - 0.05 * csl(st, 'ceo'));
 const regOf = (b) => REG[b.reg] || REGIONS[0];
 const secRegCount = (st, sec, reg) => { reg = reg || st.regions.expand; let n = 0; for (const b of st.branches) if (b.sec === sec && b.reg === reg) n++; return n; };
+// v24 (Aşama C): yerel doygunluk. Aynı bölgedeki aynı sektör şubeleri aynı müşteriyi paylaşır: her ek şube, bölgedeki
+// tüm şubelerin talebini düşürür. Büyük bölgelerde (REG.n) pazar geniştir, doygunluk yavaş gelir.
+const SAT_K = 0.45;
+const satMulN = (reg, n) => (n <= 1 ? 1 : 1 / (1 + SAT_K / (REG[reg] || REGIONS[0]).n * (n - 1)));
+let satC = { st: null, day: -1, len: -1, id: -1, m: null };
+function satCount(st, sec, reg) {
+  const c = satC;
+  if (c.st !== st || c.day !== st.day || c.len !== st.branches.length || c.id !== st.nextId) {
+    const m = Object.create(null); for (const b of st.branches) { const k = b.sec + '|' + b.reg; m[k] = (m[k] || 0) + 1; }
+    satC = { st, day: st.day, len: st.branches.length, id: st.nextId, m };
+  }
+  return satC.m[sec + '|' + reg] || 0;
+}
+const satMul = (st, b) => satMulN(b.reg, satCount(st, b.sec, b.reg));
+// bölgeye bir şube daha açılırsa toplam talebin artışı, ilk şubenin talebi cinsinden (1 = doygunluk yok)
+function satGain(st, sec, reg) { const n = satCount(st, sec, reg); return (n + 1) * satMulN(reg, n + 1) - n * satMulN(reg, n); }
+function satLine(st, sec) {
+  const reg = st.regions.expand, n = satCount(st, sec, reg); if (!n) return '';
+  const R = REG[reg] || REGIONS[0], g = satGain(st, sec, reg);
+  const alt = REGIONS.filter(x => x.id !== reg && regionOpen(st, x.id) === true && secRegCount(st, sec, x.id) < MAX_BRANCHES)
+    .map(x => ({ x, g: satGain(st, sec, x.id) * x.dm / x.cm })).sort((a, b) => b.g - a.g)[0];
+  return '🏘️ ' + R.name + '\'de ' + n + ' ' + SEC[sec].name + ' şuben var' + (n > 1 ? ', her birinin talebi %' + Math.round((1 - satMulN(reg, n)) * 100) + ' düşük' : '') +
+    '. Bir şube daha bölgedeki talebi tek şubenin %' + Math.round(g * 100) + '\'i kadar artırır, mevcut şubelerin müşterisini paylaşır.' +
+    (alt && alt.g > g * R.dm / R.cm * 1.15 ? ' ' + alt.x.icon + ' ' + alt.x.name + ' daha az doymuş.' : '');
+}
 const openCost = (st, sec, reg) => { reg = reg || st.regions.expand; return SEC[sec].C * (1 + 0.2 * secRegCount(st, sec, reg)) * cooMul(st) * (REG[reg] || REGIONS[0]).cm * capexMul(st); };
 const cooMul = (st) => 1 - 0.05 * csl(st, 'coo');
 const upgradeCost = (st, b) => SEC[b.sec].C * 0.6 * b.lvl * cooMul(st) * capexMul(st);
@@ -2134,6 +2159,7 @@ function simDay(st) {
     }
   }
   st.loans = st.loans.filter(l => l.left > 0.5);
+  covTick(st);
 
   // borç: eksi bakiyeye günlük %1 faiz; 10 gün üst üste borçta kalırsan güven (kalp) gider
   if (st.cash < 0) {
@@ -2276,11 +2302,14 @@ function simDay(st) {
 // (Daha üst kademeye, ör. İlçe'den İstanbul'a, yalnızca oyuncu genişleme bölgesini değiştirince çıkar.)
 function directorRegion(st, sec) {
   const ok = (id) => regionOpen(st, id) === true && secRegCount(st, sec, id) < MAX_BRANCHES;
-  if (ok(st.regions.expand)) return st.regions.expand;
-  const tier = (REG[st.regions.expand] || REGIONS[0]).tier;
-  const r = REGIONS.find(R => R.tier <= tier && ok(R.id));
-  return r ? r.id : null;
+  // v24 (Aşama C): yerel doygunluk. Seçili bölge çok doyduysa, aynı ya da alt kademede daha az doymuş açık bölgeyi seçer;
+  // her yer doyduysa (yeni şube tek şubenin %30'undan az talep getirecekse) şube açmaz.
+  const tier = (REG[st.regions.expand] || REGIONS[0]).tier, val = (id) => satGain(st, sec, id) * REG[id].dm / REG[id].cm;
+  let best = ok(st.regions.expand) ? st.regions.expand : null, bv = best ? val(best) * 1.15 : -1;
+  for (const R of REGIONS) if (R.tier <= tier && R.id !== st.regions.expand && ok(R.id)) { const v = val(R.id); if (v > bv) { best = R.id; bv = v; } }
+  return best && satGain(st, sec, best) >= DIR_MIN_GAIN ? best : null;
 }
+const DIR_MIN_GAIN = 0.3;
 function directorAct(st, sec, fix) {
   if (st.restructuringDays > 0) return; // kayyum sürecinde yeni yatırım yok
   const s = SEC[sec];
@@ -3123,15 +3152,43 @@ const propPrice = (st, type) => PROP[type].price * st.priceMul * capexMul(st) * 
 const periodTax = (st, profit) => bracketTax(profit) * (1 - 0.04 * csl(st, 'cfo'));
 const loanRate = (st, t) => LOAN_TERMS[t].rate * (1 + (50 - st.rep) / 100) * (1 - 0.2 * pk(st, 'bank')) * (1 - 0.08 * csl(st, 'cfo')) * (megaDone(st, 'banka') ? 0.6 : 1) * crisisMul(st, 'rate') * rateIdx(st);
 
+// v24 (Aşama C): borç riski. (1) Kaldıraç primi: kredi sonrası borç / brüt varlık %25'i aşınca faiz artar.
+// (2) Borç karşılama: son 30 günün faiz öncesi kârı günlük taksitleri karşılamıyorsa banka önce uyarır ve yeni kredi vermez,
+// durum sürerse güven (❤) gider. Kâr taksitleri rahat karşılayınca ya da kasa 60 günlük taksiti karşılayınca sayaç sıfırlanır.
+const LEV_FREE = 0.25, LEV_PREM = 2, COV_MIN = 1, COV_OK = 1.2, COV_WARN = 10, COV_HEART = 30, COV_CASH_DAYS = 60;
+function leverage(st, extra) {
+  extra = extra || 0; const d = loanDebt(st), gross = Math.max(1, companyValue(st) + d - Math.min(0, st.cash));
+  return (d + extra) / (gross + extra);
+}
+const levPrem = (st, extra) => 1 + LEV_PREM * Math.max(0, leverage(st, extra) - LEV_FREE);
+function coverage(st) { // son 30 günün faiz öncesi ortalama kârı / bugünkü günlük taksit (taksit yoksa Infinity)
+  let inst = 0; for (const l of st.loans) inst += Math.min(l.daily, l.left);
+  if (inst <= 0) return Infinity;
+  const h = st.hist || [], n = Math.min(30, h.length); if (!n) return Infinity;
+  let p = 0; for (let i = h.length - n; i < h.length; i++) p += (h[i].profit || 0) + (h[i].i || 0);
+  return p / n / inst;
+}
+function covTick(st) {
+  if (!st.loans.length) { st.cov = 0; return; }
+  const c = coverage(st);
+  let inst = 0; for (const l of st.loans) inst += Math.min(l.daily, l.left);
+  if (c >= COV_OK || st.cash >= inst * COV_CASH_DAYS) { if (st.cov >= COV_WARN) log(st, '🏦 Kârın ya da kasan taksitleri yeniden karşılıyor, banka kredi dosyanı normale aldı.', 'good'); st.cov = 0; return; }
+  if (c >= COV_MIN) return; // gri bölge: sayaç ne artar ne sıfırlanır
+  st.cov = (st.cov || 0) + 1;
+  if (st.cov === COV_WARN) {
+    log(st, '🏦 Banka uyarısı: son 30 günün kârı günlük taksitlerin ancak %' + Math.round(c * 100) + '\'ini karşılıyor. Yeni kredi verilmeyecek; ' + (COV_HEART - COV_WARN) + ' gün içinde kâr ya da kasa (' + COV_CASH_DAYS + ' günlük taksit) düzelmezse güven kaybedersin.', 'bad');
+    pushNews(st, '🏦 Banka, holdingin kredi dosyasını izlemeye aldı: kâr taksitleri karşılamıyor', 'sirket');
+  } else if (st.cov >= COV_HEART) { st.cov = COV_WARN; loseHeart(st, '🏦 Kâr ' + COV_HEART + ' gündür kredi taksitlerini karşılamıyor, banka riskli müşteri sınıfına aldı.'); }
+}
 // v24 (Aşama B): finans ekranının hesapları. Ekran ve kredi eylemi aynı teklif hesabını kullanır.
 const LOAN_MIN = 10e3, LOAN_MAX_N = 3;
 function loanQuote(st, amount, term, variable) {
   const t = LOAN_TERMS[term]; if (!t) return null;
-  const rate = loanRate(st, term) * (variable ? LOAN_VAR_DISC : 1), total = amount * (1 + rate), daily = total / t.days;
+  const prem = levPrem(st, amount), rate = loanRate(st, term) * (variable ? LOAN_VAR_DISC : 1) * prem, total = amount * (1 + rate), daily = total / t.days;
   const base = Math.max(0, cashStatus(st).profitDay); // son 30 günün ortalama günlük kârı (faiz gideri düşülmüş)
   const share = base > 0 ? daily / base : Infinity; // taksit, son 30 günün ortalama günlük kârının ne kadarı
   const risk = share <= 0.25 ? 'low' : share <= 0.6 ? 'mid' : 'high';
-  return { amount, term, days: t.days, rate, total, interest: total - amount, daily, share, risk, variable: !!variable };
+  return { amount, term, days: t.days, rate, total, interest: total - amount, daily, share, risk, variable: !!variable, prem, lev: leverage(st, amount) };
 }
 const RISK_TXT = { low: ['🟢', 'Düşük risk'], mid: ['🟡', 'Orta risk'], high: ['🔴', 'Yüksek risk'] };
 // Kredi neden çekilemiyor? Boş dizi = çekilebilir. Her madde oyuncunun ne yapabileceğini de söyler.
@@ -3143,6 +3200,7 @@ function creditBlockers(st) {
     else if (starterLoan(st) < LOAN_MIN) out.push('📉 Esnaf kredisi için şirket varlıkların yetmiyor: limit ' + money(creditRoom(st)) + ' (en az ' + money(LOAN_MIN) + ' gerekir). Borcunu azalt ya da şirket değerini artır.');
     return out;
   }
+  if (st.cov >= COV_WARN) out.push('🏦 Banka kredi dosyanı izlemeye aldı: son 30 günün kârı günlük taksitleri karşılamıyor (karşılama ' + coverage(st).toFixed(2).replace('.', ',') + 'x, en az ' + String(COV_OK).replace('.', ',') + 'x gerekir). Zarar eden şubeyi düzelt ya da bir krediyi kapat.');
   if (st.loans.length >= LOAN_MAX_N) out.push('🏦 Aynı anda en fazla ' + LOAN_MAX_N + ' kredi kullanılabilir. Birini kapatınca yeni kredi çekebilirsin.');
   const lim = loanLimit(st);
   if (lim < LOAN_MIN) {
@@ -3360,6 +3418,7 @@ const ACTIONS = {
     amount = Math.floor(amount);
     if (!(amount >= 10e3)) return 'Kredi tutarı çok düşük.';
     if (!starter && amount > loanLimit(st) + 1) return 'Kredi limitini aşıyor.';
+    if (!starter && st.cov >= COV_WARN) return '🏦 Banka yeni kredi vermiyor: kârın mevcut taksitleri karşılamıyor.';
     const Q = loanQuote(st, amount, term, variable), rate = Q.rate, total = Q.total;
     st.loans.push({ id: st.loanSeq++, amount, left: total, daily: total / t.days, days: t.days, missed: 0, day: st.day, p: amount, r: rate,
       v: !!variable, r0: variable ? rate / (rateIdx(st) * crisisMul(st, 'rate')) : undefined });
@@ -4482,6 +4541,7 @@ function branchCard(b, compact) {
       <div class="kv"><span>Satış</span><span>${qty(b.last.sold)} ${s.unit}</span></div>
       <div class="kv"><span>Satış ekibi</span><span>${b.cashiers} / ${maxCashiers(b)}</span></div>
     </div>
+    ${(() => { const m = satMul(st, b); return m < 0.97 ? `<div class="sub" data-satb style="margin-top:4px">🏘️ Yerel doygunluk: ${esc(regOf(b).name)}'de ${satCount(st, b.sec, b.reg)} ${esc(SEC[b.sec].name)} şuben müşteriyi paylaşıyor, talep −%${Math.round((1 - m) * 100)}.</div>` : ''; })()}
     ${(() => { const lp = lostProfit(st, b); return lp >= 1 ? `<div class="sub neg" data-lost style="margin-top:6px">👥 Kuyruk: günde ~${money(lp)} kâr kaçıyor. ${b.cashiers < maxCashiers(b) ? 'Bir satış ekibi ' + money(SEC[b.sec].Wc * wageMulOf(st, b.sec)) + '/gün; kapasiteyi ' + qty(SEC[b.sec].K * (b.capMul || 1) * (b.lvCap || 1)) + ' artırır.' : 'Ekip sınırındasın: şubeyi yükselt.'}</div>` : ''; })()}
     <div class="row wrap" style="margin-top:10px">
       <button class="btn small" data-a="stock" data-id="${b.id}">📦 Stok al</button>
@@ -4604,7 +4664,7 @@ function renderSectorDetail(sid) {
     <div class="row wrap" style="margin-top:10px">
       <button class="btn gold" data-a="open" data-sec="${sid}" ${full || st.cash < oc ? 'disabled' : ''}>＋ Şube aç ${R.icon} ${full ? '(bölge dolu)' : money(oc)}</button>
       <button class="btn" data-a="campaign" data-sec="${sid}" ${sc.campaign > 0 || st.cash < campaignCost(st, sid) ? 'disabled' : ''}>📣 Reklam ${sc.campaign > 0 ? '(' + sc.campaign + ' gün)' : money(campaignCost(st, sid))}</button>
-    </div>${copyRow}
+    </div>${inReg ? `<div class="sub" data-sat style="margin-top:6px">${esc(satLine(st, sid))}</div>` : ''}${copyRow}
     ${REGIONS.filter(x => regionOpen(st, x.id) === true).length < 2 && st.regions.expand === 'mahalle' ? '' : `<div class="row wrap" style="margin-top:8px;align-items:center"><span class="sub">📍 Yeni şube bölgesi:</span>
       <select class="regSel" data-sel="region" aria-label="Genişleme bölgesi">${opts}</select>
       <span class="sub">${inReg}/${MAX_BRANCHES} bu bölgede · talep ×${R.dm} · maliyet ×${R.cm}${st.regions.leaders[R.id] ? ' · 🏅 lider +%15' : ''}</span></div>`}
@@ -5150,7 +5210,7 @@ function renderTurnarounds() {
 // v24 (Aşama B): kredi teklifinin tek satırlık özeti: toplam geri ödeme, faiz, taksit ve taksitin kâra oranı
 function quoteLine(Q) {
   const R = RISK_TXT[Q.risk];
-  return `<div class="sub qLine" data-quote="${Q.amount}">${money(Q.amount)} → ${Q.days} günde toplam <b>${money(Q.total)}</b> (faiz ${money(Q.interest)}) · günlük ${money(Q.daily)} · ${isFinite(Q.share) ? 'taksit günlük kârının %' + Math.round(Q.share * 100) + '\'i' : 'şu an kâr yok, taksit kasadan çıkar'} · ${R[0]} ${R[1]}</div>`;
+  return `<div class="sub qLine" data-quote="${Q.amount}">${money(Q.amount)} → ${Q.days} günde toplam <b>${money(Q.total)}</b> (faiz ${money(Q.interest)}) · günlük ${money(Q.daily)} · ${isFinite(Q.share) ? 'taksit günlük kârının %' + Math.round(Q.share * 100) + '\'i' : 'şu an kâr yok, taksit kasadan çıkar'} · ${R[0]} ${R[1]}${Q.prem > 1.005 ? ' · <span class="warn" data-prem>borç oranı %' + Math.round(Q.lev * 100) + ', faiz ×' + Q.prem.toFixed(2).replace('.', ',') + '</span>' : ''}</div>`;
 }
 function renderCashCard() {
   const F = cashStatus(st), cal = payCalendar(st, 30);
@@ -5162,9 +5222,10 @@ function renderCashCard() {
   else {
     const last = st.branches[st.branches.length - 1];
     if (last) {
-      const sec = last.sec, mine = st.branches.filter(b => b.sec === sec), per = mine.reduce((x, b) => x + Math.max(0, b.avgProfit || 0), 0) / mine.length, oc = openCost(st, sec);
+      const sec = last.sec, mine = st.branches.filter(b => b.sec === sec); let per = mine.reduce((x, b) => x + Math.max(0, b.avgProfit || 0), 0) / mine.length; const oc = openCost(st, sec);
+      const g = satGain(st, sec, st.regions.expand) / Math.max(0.2, satMulN(st.regions.expand, Math.max(1, secRegCount(st, sec)))); per *= Math.min(1, g); // yerel doygunluk: yeni şubenin getireceği ek kâr
       const pb = per > 0 ? Math.ceil(oc / per) : Infinity, term = LOAN_TERMS[STARTER_TERM].days;
-      advice = '🧭 Yeni bir ' + SEC[sec].name + ' şubesi (' + money(oc) + ') bugünkü şube başına kârla (' + money(per) + '/gün) ' + (isFinite(pb) ? '~' + pb + ' günde kendini öder. ' : 'kendini ödemiyor. ') +
+      advice = '🧭 Yeni bir ' + SEC[sec].name + ' şubesi (' + money(oc) + ') bölgedeki doygunluk hesaba katılınca getireceği ek kârla (' + money(per) + '/gün) ' + (isFinite(pb) ? '~' + pb + ' günde kendini öder. ' : 'kendini ödemiyor. ') +
         (pb <= term * 0.6 ? 'Bu, ' + term + ' günlük kredi vadesinden kısa: kredi büyümeyi hızlandırabilir, taksitin kâra oranına dikkat et.' : 'Bu, kredi vadesine yakın ya da uzun: borçlanmak yerine nakit biriktirmek daha güvenli.');
     } else advice = '🧭 Henüz şuben yok.';
   }
@@ -5178,6 +5239,7 @@ function renderCashCard() {
       <div class="kv"><span>Dayanma süresi</span><span class="${F.runway < 30 ? 'neg' : ''}" data-runway>${isFinite(F.runway) ? Math.floor(F.runway) + ' gün' : 'Kasa artıyor'}</span></div>
       <div class="kv"><span>Kredi borcu (anapara)</span><span>${money(F.loanDebt)}</span></div>
       <div class="kv"><span>Günlük taksit</span><span>${money(F.inst)}</span></div>
+      ${st.loans.length ? `<div class="kv"><span title="Son 30 günün faiz öncesi kârı / günlük taksit. ${COV_MIN} altında ${COV_WARN} gün kalırsa banka yeni kredi vermez, ${COV_HEART} günde ❤ gider.">Borç karşılama</span><span class="${coverage(st) < COV_MIN ? 'neg' : coverage(st) < COV_OK ? 'warn' : 'pos'}" data-cov>${isFinite(coverage(st)) ? coverage(st).toFixed(1).replace('.', ',') + 'x' : '∞'}${st.cov ? ' · ' + st.cov + '/' + COV_HEART + ' gün' : ''}</span></div>` : ''}
       <div class="kv"><span>Faiz gideri (${F.days || 0} gün)</span><span>${money(F.interest)}</span></div>
       ${F.taxDebt > 0.5 ? `<div class="kv"><span>Vergi borcu</span><span class="neg">${money(F.taxDebt)}</span></div>` : `<div class="kv"><span>30 günlük ödemeler</span><span>${money(due30)}</span></div>`}
     </div>
@@ -6155,7 +6217,7 @@ window.G = {
   loanQuote, creditBlockers, cashStatus, payCalendar, altFinance, LOAN_TERMS,
   get meta() { return meta; },
   SECTORS, SEC, EVENTS, CARDS, SYNERGIES, PERKS, RANKS, createState, simDay, act, netWorth, demandAt, managerPlan, botRun, money,
-  SEC_LEVERS, lvMul, leverFee, STOCKS, PROPS, LUX, offlineSummary, applyOffline, checkOffline, simulateOffline, offlineDays, PROFILES, applyProfile, skyAt, spawnPops, portfolioValue, propsValue, rebuildTicker,
+  SEC_LEVERS, lvMul, leverFee, satMul, satMulN, satGain, satCount, satLine, SAT_K, leverage, levPrem, coverage, covTick, COV_WARN, COV_HEART, COV_OK, LEV_FREE, STOCKS, PROPS, LUX, offlineSummary, applyOffline, checkOffline, simulateOffline, offlineDays, PROFILES, applyProfile, skyAt, spawnPops, portfolioValue, propsValue, rebuildTicker,
   migrate, curRank, loanLimit, starterLoan, STARTER_LOAN, visionFor, companyValue, marketShare, upgradeAllPlan, staffPlan, bracketTax, periodTax, profit30, divPool,
   REGIONS, regionOpen, regionStats, leaderTick, tenderTick, tenderWinP, contractsTick, secRegCount, tabLock, toggleSum, tenderQuote, tenderMargin, turnTick, triggerEvent, directorRegion, marketTick, goalsTick, regionRulesTick, GOAL_KINDS, REG_RULES, SPECS, refPrice, capacity, SELLERS, negoSeller, SECTOR_PROFILE, hashNoise, rampMul, propTick, propNet, propSellMul, marketHeat, STOCK_DAYS, stockAllPlan, DAY_SEC, MGR_TIERS, MODES, secMode, mgrHireFee, tipPlan, tenderBeat, tenderQual, tenderReady, tenderLoad, secLoad, turnCheck, TUT, tutStep, tutTick, creditRoom, supplierLine, turnDebtTotal,
   homeTick, wealthSheet, personalNet, HOMES, homesValue, personalDebt,
