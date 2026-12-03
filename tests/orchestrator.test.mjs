@@ -127,6 +127,9 @@ runMod('modüler: FIND birden çok yere denk gelirse uygulanmaz', { claude: [PIC
 runMod('modüler: sözdizimi bozan değişiklik QA onaylasa da yazılmaz', { claude: [PICK, FIND('public/js/a/two.js', '  return n * PRICE;\n}', '  return n * PRICE;')] }, (o) => {
   assert.notEqual(o.code, 0); untouched(o); assert.match(o.summary, /sözdizimi/);
 });
+runMod('modüler: Claude\'a gösterilmeyen dosya FIND ile değiştirilemez', { claude: [PICK, FIND('public/js/a/one.js', 'const PRICE = 10;', 'const PRICE = 99;')] }, (o) => {
+  assert.notEqual(o.code, 0); untouched(o); assert.match(o.summary, /gösterilmedi/);
+});
 runMod('modüler: public dışına ya da sw.js\'e yazılamaz', { claude: [PICK, '<<<<<<< CREATE scripts/x.mjs\nconsole.log(1)\n>>>>>>> END'] }, (o) => {
   assert.notEqual(o.code, 0); untouched(o); assert.equal(o.R('scripts/x.mjs'), null);
 });
