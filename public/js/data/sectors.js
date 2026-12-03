@@ -120,7 +120,7 @@ const SEC_LEVERS = {
       opts: [
         { id: 'kendi', name: 'Kendi filon', txt: 'Dengeli maliyet.', fx: {} },
         { id: 'kira', name: 'Kiralık filo', txt: 'Kira ×1,6, ama yoğun dönemde kapasite +%20 ve daha az bakım (oynaklık −%30).', fx: { rent: 1.6, cap: 1.2, vol: 0.7 } },
-        { id: 'yesil', name: 'Elektrikli filo', txt: 'Yakıt payı düşük (birim maliyet −%10), kira ×1,8; çevreci müşteriler sadık.', fx: { unit: 0.9, rent: 1.8, popT: 0.1 } },
+        { id: 'yesil', name: 'Elektrikli filo', txt: 'Yakıt payı düşük (birim maliyet −%10), kira ×2; çevreci müşteriler sadık.', fx: { unit: 0.9, rent: 2, popT: 0.1 } },
       ] },
     { id: 'guzergah', icon: '🗺️', name: 'Güzergâh', txt: 'Şehir içi sık ve kısa, şehirlerarası uzun ve yakıt yoğun.',
       opts: [
@@ -196,7 +196,7 @@ const SEC_LEVERS = {
     { id: 'kurum', icon: '🏥', name: 'Kurum tipi', txt: 'Kimden para aldığın hasta sayısını ve fiyat serbestliğini belirler.',
       opts: [
         { id: 'ozel', name: 'Özel hastane', txt: 'Dengeli.', fx: {} },
-        { id: 'sgk', name: 'SGK anlaşmalı', txt: 'Hasta +%30 ve çok istikrarlı, ama fiyatı devlet belirler (fiyata çok duyarlı), itibar biraz düşer.', fx: { demand: 1.3, E: 1.35, vol: 0.5, popT: -0.05 } },
+        { id: 'sgk', name: 'SGK anlaşmalı', txt: 'Hasta +%15 ve çok istikrarlı, ama fiyatı devlet belirler (fiyata çok duyarlı), itibar biraz düşer.', fx: { demand: 1.15, E: 1.35, vol: 0.5, popT: -0.05 } },
         { id: 'butik', name: 'Butik klinik', txt: 'Hasta −%20, uzman maaşı +%10; hasta fiyata çok az duyarlı, sadakat yüksek.', fx: { demand: 0.8, wage: 1.1, E: 0.6, popT: 0.15 } },
       ] },
     { id: 'kadro', icon: '🩺', name: 'Hekim kadrosu', txt: 'Kadrolu hekim ucuzdur; ünlü uzmanlar hasta çeker ama pahalıdır.',
@@ -222,7 +222,7 @@ const SEC_LEVERS = {
     { id: 'kaynak', icon: '⚡', name: 'Üretim kaynağı', txt: 'Santralin yakıtı maliyeti, istikrarı ve itibarı belirler.',
       opts: [
         { id: 'gaz', name: 'Doğalgaz', txt: 'Dengeli.', fx: {} },
-        { id: 'yenilenebilir', name: 'Güneş ve rüzgâr', txt: 'Yakıt yok (birim maliyet −%12), ama tesis kirası ×1,8 ve üretim hava durumuna göre dalgalı; itibar yükselir.', fx: { unit: 0.88, rent: 1.8, vol: 3, popT: 0.1 } },
+        { id: 'yenilenebilir', name: 'Güneş ve rüzgâr', txt: 'Yakıt yok (birim maliyet −%10), ama tesis kirası ×2 ve üretim hava durumuna göre dalgalı; itibar yükselir.', fx: { unit: 0.9, rent: 2, vol: 3, popT: 0.1 } },
         { id: 'komur', name: 'Kömür', txt: 'Birim maliyet −%6, ama çevre tepkisi: itibar düşük, müşteri fiyata daha duyarlı.', fx: { unit: 0.94, popT: -0.15, E: 1.1 } },
       ] },
     { id: 'satis', icon: '📈', name: 'Satış', txt: 'Uzun vadeli anlaşma istikrar verir; spot piyasa fırsatları yakalar.',

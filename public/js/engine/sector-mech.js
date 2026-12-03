@@ -13,6 +13,8 @@ const pctSign = (x) => (x >= 0 ? '+' : '−') + '%' + Math.round(Math.abs(x) * 1
 const pct0 = (x) => '%' + Math.round(x * 100);
 const mxWages = (st, b, days) => wagesOf(st, b) * days; // eylem maliyeti: ekip maaşı cinsinden
 const mxCapex = (st, b, k) => SEC[b.sec].C * k * (1 + 0.5 * (b.lvl - 1)) * capexMul(st); // eylem maliyeti: açılış maliyeti cinsinden
+const mxKafeTarget = (pr) => clamp01(0.5 + 1.5 * (1.1 - pr)); // müdavimlerin fiyata göre yerleştiği seviye
+const mxTurTarget = (m, load, out, pr) => clamp01(0.9 - 0.6 * Math.max(0, load - 0.9) - 0.5 * out - 0.2 * Math.max(0, pr - 1.3) - Math.min(0.3, (m.age || 0) / 1200));
 const MX_KAFE_GAIN = 0.03, MX_MARKET_DAYS = 4, MX_GALERI_FREE = 30, MX_LOJ_WEAR = 0.006, MX_TEL_STEP = 0.15, MX_TEL_MAX = 4;
 const MECH = {
   // ---- perakende ----
@@ -28,8 +30,8 @@ const MECH = {
   kafe: {
     icon: '💛', name: 'Müdavimler', init: () => ({ l: 0.4 }), good: m => m.l, val: m => pct0(m.l),
     txt: 'Uygun fiyat ve aksamayan servis müdavim kazandırır; müdavimler talebi %15\'e kadar artırır. Pahalılık, stoksuzluk ve kuyruk onları kaçırır. Fiyatı kısa vadeli kâr için yükseltmek müdavimleri yavaş yavaş eritir.',
-    tick: (st, b, m, c) => { const target = clamp01(0.5 + 1.5 * (1.1 - c.pr)); m.l = clamp01(m.l + MX_KAFE_GAIN * (target - m.l) - 0.1 * c.out - 0.03 * c.q); },
-    dem: m => 0.9 + 0.25 * m.l,
+    tick: (st, b, m, c) => { const target = mxKafeTarget(c.pr); m.l = clamp01(m.l + MX_KAFE_GAIN * (target - m.l) - 0.1 * c.out - 0.03 * c.q); },
+    dem: m => 0.9 + 0.25 * m.l, ss: (m, pr, q) => 0.9 + 0.25 * clamp01(mxKafeTarget(pr) - q),
     need: m => m.l < 0.25, cost: (st, b) => Math.max(0, (b.last ? b.last.rev : 0) * 0.5), run: (st, b, m) => { if (m.l >= 0.95) return 'Müdavimler zaten tam.'; m.l = Math.min(1, m.l + 0.15); },
     act: { label: '🎟️ Müdavim günü', desc: 'Yarım günlük ciro · müdavim +%15', auto: 'autoPrice', autoWhy: 'müdür müdavim günü düzenledi' },
   },
@@ -47,7 +49,7 @@ const MECH = {
     icon: '👨‍🍳', name: 'Mutfak kondisyonu', init: () => ({ k: 1 }), good: m => m.k, val: m => pct0(m.k),
     txt: 'Mutfak sürekli kapasitenin %85\'inden fazla çalışırsa aşçılar yorulur: yemek kalitesi düşer, talep %15\'e kadar azalır. Sakin günlerde toparlanır; ek vardiya hemen dinlendirir.',
     tick: (st, b, m, c) => { m.k = clamp01(c.load > 0.85 ? m.k - Math.min(0.04, 0.2 * (c.load - 0.85)) : m.k + 0.02); },
-    dem: m => 0.85 + 0.15 * m.k,
+    dem: m => 0.85 + 0.15 * m.k, ss: (m, pr, q) => 0.85 + 0.15 * clamp01(1 - 5 * q), // kuyruk varsa mutfak yorulmaya devam eder
     need: m => m.k < 0.5, cost: (st, b) => mxWages(st, b, 2), run: (st, b, m) => { if (m.k > 0.95) return 'Mutfak zaten dinlenmiş.'; m.k = 1; },
     act: { label: '🍳 Ek vardiya', desc: 'İki günlük ekip maaşı · mutfak dinlenir', auto: 'autoStaff', autoWhy: 'müdür mutfağa ek vardiya getirdi' },
   },
@@ -91,8 +93,8 @@ const MECH = {
   turizm: {
     icon: '⭐', name: 'Konuk puanı', init: () => ({ r: 0.7 }), good: m => m.r, val: m => (m.r * 10).toFixed(1) + '/10',
     txt: 'Konuk yorumları yavaş değişir ama talebi güçlü etkiler (−%15 … +%10). Aşırı doluluk, eksik hizmet ve pahalılık puanı düşürür; odalar da zamanla eskir. Oda yenileme puanı hızla yükseltir.',
-    tick: (st, b, m, c) => { m.age = (m.age || 0) + 1; const target = clamp01(0.9 - 0.6 * Math.max(0, c.load - 0.9) - 0.5 * c.out - 0.2 * Math.max(0, c.pr - 1.3) - Math.min(0.3, m.age / 1200)); m.r = clamp01(m.r + 0.01 * (target - m.r)); },
-    dem: m => 0.85 + 0.25 * m.r,
+    tick: (st, b, m, c) => { m.age = (m.age || 0) + 1; const target = mxTurTarget(m, c.load, c.out, c.pr); m.r = clamp01(m.r + 0.01 * (target - m.r)); },
+    dem: m => 0.85 + 0.25 * m.r, ss: (m, pr, q) => 0.85 + 0.25 * mxTurTarget(m, 1 + q, 0, pr),
     need: m => m.r < 0.55, cost: (st, b) => mxCapex(st, b, 0.03), run: (st, b, m) => { if (m.r > 0.9 && !(m.age > 120)) return 'Odalar zaten yeni.'; m.r = Math.min(1, m.r + 0.2); m.age = 0; },
     act: { label: '🛏️ Oda yenileme', desc: 'Puan +2 · odaların yaşı sıfırlanır', auto: 'autoStaff', autoWhy: 'müdür odaları yeniletti' },
   },
@@ -121,7 +123,7 @@ const MECH = {
     icon: '⏱️', name: 'Proje takvimi', init: () => ({ g: 0 }), good: m => 1 - m.g, val: m => m.g < 0.02 ? 'zamanında' : pct0(m.g) + ' gecikme',
     txt: 'Malzeme bitince ya da ekip yetmeyince şantiye gecikir: gecikme cezası birim maliyeti %20\'ye kadar artırır, işveren güveni azalır (talep −%15). Takvime dönünce gecikme yavaşça erir; gece vardiyası hızla kapatır.',
     tick: (st, b, m, c) => { m.g = clamp01(c.out > 0.01 || c.q > 0.01 ? m.g + 0.06 * c.out + 0.03 * c.q : m.g - 0.01); },
-    dem: m => 1 - 0.15 * m.g, unit: m => 1 + 0.2 * m.g,
+    dem: m => 1 - 0.15 * m.g, unit: m => 1 + 0.2 * m.g, ss: (m, pr, q) => 1 - 0.15 * clamp01(3 * q),
     need: m => m.g > 0.4, cost: (st, b) => mxWages(st, b, 3), run: (st, b, m) => { if (m.g < 0.05) return 'Proje zaten takviminde.'; m.g = Math.max(0, m.g - 0.5); },
     fx: m => m.g > 0.01 ? 'maliyet ' + pctSign(0.2 * m.g) + ' · talep ' + pctSign(-0.15 * m.g) : 'takvimde',
     act: { label: '🌙 Gece vardiyası', desc: 'Üç günlük ekip maaşı · gecikme −%50', auto: 'autoStaff', autoWhy: 'müdür şantiyeye gece vardiyası koydu' },
@@ -157,31 +159,46 @@ const MECH = {
     icon: '📶', name: 'Şebeke yükü', init: () => ({ c: 0, k: 0 }), good: m => 1 - m.c, val: m => pct0(m.c) + (m.k ? ' · ' + m.k + ' ek istasyon' : ''),
     txt: 'Şebeke kapasitesinin %85\'inden fazla kullanılırsa hatlar tıkanır ve aboneler kaçar (talep %25\'e kadar düşer). Baz istasyonu kalıcı olarak kapasiteyi %15 artırır (en çok 4).',
     tick: (st, b, m, c) => { m.c = clamp01(m.c + 0.05 * (c.load - 0.85)); },
-    dem: m => 1 - 0.25 * m.c, cap: m => 1 + MX_TEL_STEP * (m.k || 0),
+    dem: m => 1 - 0.25 * m.c, ss: (m, pr, q) => 1 - 0.25 * clamp01(4 * q), cap: m => 1 + MX_TEL_STEP * (m.k || 0),
     need: m => m.c > 0.4 && (m.k || 0) < MX_TEL_MAX, cost: (st, b) => mxCapex(st, b, 0.06),
     run: (st, b, m) => { if ((m.k || 0) >= MX_TEL_MAX) return 'Bütün baz istasyonları kurulu.'; m.k = (m.k || 0) + 1; },
     fx: m => 'talep ' + pctSign(-0.25 * m.c) + (m.k ? ' · kapasite ' + pctSign(MX_TEL_STEP * m.k) : ''),
     act: { label: '🗼 Baz istasyonu kur', desc: 'Kalıcı kapasite +%15', auto: 'autoStaff', autoWhy: 'müdür yeni baz istasyonu kurdu' },
   },
 };
-for (const k in MECH) MECH[k].def = Object.freeze(MECH[k].init()); // b.mx olmayan (sahte ya da eski) şubeler için etkisiz varsayılan
+// Motor çarpanları sıcak yolda (talep, kapasite, birim maliyet her gün defalarca çağrılır) hesaplanmaz: gösterge her
+// değiştiğinde (mechTick, eylem, galeri alımı) bir kez hesaplanıp göstergenin kayda yazılmayan _c alanında tutulur.
+function mxCalc(M, m) {
+  const c = { d: M.dem ? M.dem(m) : 1, c: M.cap ? M.cap(m) : 1, u: M.unit ? M.unit(m) : 1, s: M.spoil ? M.spoil(m) : null };
+  if (Object.isFrozen(m)) return c;
+  Object.defineProperty(m, '_c', { value: c, writable: true, configurable: true, enumerable: false });
+  return c;
+}
+const mxDirty = (m) => { if (m && m._c) m._c = null; };
+const MX_ONE = Object.freeze({ d: 1, c: 1, u: 1, s: null });
+for (const k in MECH) { const M = MECH[k]; M.def = Object.freeze(M.init()); M.defC = mxCalc(M, M.def); } // b.mx olmayan (sahte ya da eski) şubeler için varsayılan
 const mxOf = (b) => (b.mx || (MECH[b.sec] ? (b.mx = MECH[b.sec].init()) : null));
 const mxRead = (b) => b.mx || MECH[b.sec].def;
-// motorun çarpanları (sıcak yol: tanım yoksa 1)
-function mechDemand(b) { const M = MECH[b.sec]; return M && M.dem ? M.dem(mxRead(b)) : 1; }
-function mechCap(b) { const M = MECH[b.sec]; return M && M.cap ? M.cap(mxRead(b)) : 1; }
-function mechUnit(b) { const M = MECH[b.sec]; return M && M.unit ? M.unit(mxRead(b)) : 1; }
-function mechSpoil(b) { const M = MECH[b.sec]; return M && M.spoil ? M.spoil(mxRead(b)) : null; }
+const mxC = (b) => { const M = MECH[b.sec]; if (!M) return MX_ONE; const m = b.mx; return !m ? M.defC : (m._c || mxCalc(M, m)); };
+function mechDemand(b) { return mxC(b).d; }
+function mechCap(b) { return mxC(b).c; }
+function mechUnit(b) { return mxC(b).u; }
+// v25: göstergenin fiyat oranı (pr) ve kuyruk payında (q) uzun vadede yerleşeceği talep çarpanı; müdür stratejisi (managerPlan) bunu hesaba katar.
+// ss tanımı olan sektörler fiyata ya da kuyruğa bağlıdır (kafe, restoran, turizm, inşaat, telekom); ötekiler bugünkü değerinde kalır.
+function mechDemandSS(b, pr, q) { const M = MECH[b.sec]; return M && M.ss ? M.ss(mxRead(b), pr, q) : mxC(b).d; } // ss doğrudan talep çarpanını verir
+// müdürün fiyat/ekip taramasında (sıcak yol) döngü dışında bir kez alınır: fiyata ya da kuyruğa bağlı değilse null
+const mechSS = (b) => { const M = MECH[b.sec]; return M && M.ss ? M.ss : null; };
+function mechSpoil(b) { return mxC(b).s; }
 function mechBuy(b, q) { // galeri: yeni araçlar stok yaşını düşürür (ağırlıklı ortalama)
   if (b.sec !== 'galeri' || !(q > 0)) return;
-  const m = mxOf(b); m.a = b.stock + q > 0 ? m.a * Math.max(0, b.stock) / (b.stock + q) : 0;
+  const m = mxOf(b); m.a = b.stock + q > 0 ? m.a * Math.max(0, b.stock) / (b.stock + q) : 0; mxDirty(m);
 }
 // günlük gösterge güncellemesi (simDay şube döngüsünde satıştan sonra)
 function mechTick(st, b, d, cap, sold) {
   const M = MECH[b.sec]; if (!M) return;
   const m = mxOf(b), served = Math.min(d, cap);
   const c = { d, cap, sold, load: cap > 0 ? d / cap : 0, util: cap > 0 ? Math.min(1, sold / cap) : 0, out: d > 0 ? Math.max(0, served - sold) / d : 0, q: d > 0 ? Math.max(0, d - cap) / d : 0, pr: b.price / refPrice(st, b.sec) };
-  M.tick(st, b, m, c);
+  M.tick(st, b, m, c); mxDirty(m);
   // sorumlu otomasyon açıksa eylemi çalışan yapar (eşikte, parası varsa)
   const A = M.act;
   if (b[A.auto] && M.need(m) && st.cash > mechCost(st, b) * 3) { const r = mechDo(st, b); if (r === true) { b.mxAuto = st.day; log(st, M.icon + ' #' + b.id + ': ' + A.autoWhy + '.', 'good'); } }
@@ -193,6 +210,7 @@ function mechDo(st, b) { // eylemi uygular; true ya da hata metni döner
   const m = mxOf(b), cost = mechCost(st, b);
   if (cost > 0 && st.cash < cost) return 'Nakit yetmiyor (' + money(cost) + ').';
   const r = M.run(st, b, m); if (typeof r === 'string') return r;
+  mxDirty(m);
   if (cost > 0) xItem(st, -cost, 'mech');
   return true;
 }

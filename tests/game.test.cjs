@@ -2686,6 +2686,87 @@ async function run() {
     assert.ok(r.warn, 'vergi öncesi uyarı');
   });
 
+  // v25: müdür stratejisi. Otomasyon oyuncunun seçtiği stratejiyi uygular; fiyat ve hizmet itibarı zamanla değiştirir.
+  const stratRun = () => page.evaluate(() => {
+    const out = {};
+    for (const S of G.STRATS) {
+      const st = G.createState(7); st.cash = 1e9; st.nextEvent = 1e9; st.sectors.bufe.entered = true; st.sectors.bufe.strat = S.id;
+      const b = { id: st.nextId++, sec: 'bufe', reg: 'mahalle', lvl: 2, pop: 1, cashiers: 1, price: G.basePrice(st, 'bufe'), stock: G.SEC.bufe.D * 5, invested: 1,
+        autoStock: true, autoPrice: true, autoStaff: true, avgSales: G.SEC.bufe.D * 0.5, avgProfit: 0, last: { demand: 0, sold: 0, rev: 0, profit: 0 }, born: -99 };
+      st.branches.push(b);
+      let early = 0, late = 0, sold = 0, minDay = Infinity, outs = 0;
+      for (let d = 0; d < 365; d++) {
+        G.simDay(st); const L = st.branches[0].last;
+        if (d < 30) early += L.profit; else if (d >= 180) { late += L.profit; sold += L.sold; }
+        if (d >= 10) minDay = Math.min(minDay, L.profit); if (d >= 10 && L.stockout) outs++;
+      }
+      const x = st.branches[0];
+      out[S.id] = { early: early / 30, late: late / 185, sold: sold / 185, pop: x.pop, pr: x.price / G.refPrice(st, 'bufe'), minDay, outs };
+    }
+    return out;
+  });
+  await test('v25 strateji: kısa vadeli kâr ilk ay önde, dengeli uzun vadede önde; pazar payı en çok müşteriyi kazanır', async () => {
+    await fresh();
+    const r = await stratRun();
+    assert.ok(r.kar.early > r.dengeli.early && r.kar.early > r.pay.early && r.kar.early > r.sadakat.early, 'ilk 30 gün: kâr stratejisi önde ' + JSON.stringify(r));
+    assert.ok(r.dengeli.late > r.kar.late * 1.03, 'gün 180–365: dengeli kısa vadeli kârı geçer');
+    assert.ok(r.sadakat.late > r.kar.late, 'sadakat uzun vadede kısa vadeli kârı geçer');
+    assert.ok(r.pay.sold > r.kar.sold * 2 && r.pay.sold > r.dengeli.sold * 1.5, 'pazar payı en çok satışı yapar');
+    assert.ok(r.pay.pr <= 1.0001 && r.pay.early > 0 && r.pay.late > 0, 'pazar payı fiyatı piyasanın altında tutar, şube zarara düşmez');
+    assert.ok(r.sadakat.pr >= 0.85 - 1e-6 && r.sadakat.pr <= 1.2 + 1e-6 && r.sadakat.outs === 0, 'sadakat fiyat bandında kalır, stok bitmez');
+    assert.ok(r.pay.pop > r.dengeli.pop && r.sadakat.pop > r.kar.pop && r.dengeli.pop > r.kar.pop, 'itibar: pazar payı > dengeli > kısa vadeli kâr');
+  });
+
+  await test('v25 strateji: fiyat itibarı değiştirir, eylem doğrular, eski kayıtta dengeli başlar, Yardımcı öneri stratejiye uyar', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const st = G.createState(9); st.cash = 1e8; G.act(st, 'enter', 'bufe');
+      const fx = [G.popPriceFx(0.8), G.popPriceFx(1), G.popPriceFx(1.4)];
+      const bad = G.act(st, 'setStrat', 'bufe', 'yok'), ok = G.act(st, 'setStrat', 'bufe', 'pay');
+      const b = st.branches[0], tPay = G.tipPlan(st, b), tKar = G.tipPlan(st, b, 'kar');
+      const old = JSON.parse(JSON.stringify(st)); delete old.sectors.bufe.strat; old.sectors.kafe.strat = 'bozuk';
+      const m = G.migrate(old) || old;
+      const keep = G.migrate(JSON.parse(JSON.stringify(st))) || st;
+      return { fx, bad, ok, s: G.stratOf(st, 'bufe'), payP: tPay.p / G.refPrice(st, 'bufe'), karP: tKar.p / G.refPrice(st, 'bufe'), tipS: tPay.s,
+        oldS: G.stratOf(m, 'bufe'), oldK: m.sectors.kafe.strat, keepS: keep.sectors.bufe.strat, band: G.stockBand(st, b), def: G.stratOf(G.createState(1), 'kafe') };
+    });
+    assert.ok(r.fx[0] > 0 && r.fx[1] === 0 && r.fx[2] < 0, 'ucuz fiyat itibarı yükseltir, pahalı düşürür');
+    assert.equal(typeof r.bad, 'string'); assert.equal(r.ok, true); assert.equal(r.s, 'pay');
+    assert.equal(r.tipS, 'pay'); assert.ok(r.payP <= 1.0001 && r.karP > r.payP, 'öneri stratejinin fiyat bandında');
+    assert.equal(r.def, 'dengeli'); assert.equal(r.oldS, 'dengeli'); assert.equal(r.oldK, null); assert.equal(r.keepS, 'pay');
+    assert.deepEqual(r.band, [2, 5]);
+  });
+
+  await test('v25 strateji: kafe müdürü müdavimleri hesaba katar; kısa vadeli kâr onları eritir, dengeli korur', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const out = {};
+      for (const S of ['kar', 'dengeli']) {
+        const st = G.createState(7); st.cash = 1e9; st.nextEvent = 1e9; st.sectors.kafe.entered = true; st.sectors.kafe.strat = S;
+        st.branches.push({ id: st.nextId++, sec: 'kafe', reg: 'mahalle', lvl: 2, pop: 1, cashiers: 1, price: G.basePrice(st, 'kafe'), stock: G.SEC.kafe.D * 5, invested: 1,
+          autoStock: true, autoPrice: true, autoStaff: true, avgSales: G.SEC.kafe.D * 0.5, avgProfit: 0, last: { demand: 0, sold: 0, rev: 0, profit: 0 }, born: -99 });
+        let late = 0; for (let d = 0; d < 300; d++) { G.simDay(st); if (d >= 150) late += st.branches[0].last.profit; }
+        out[S] = { l: st.branches[0].mx.l, late: late / 150 };
+      }
+      return out;
+    });
+    assert.ok(r.dengeli.l > r.kar.l + 0.15, 'dengeli müdür müdavimleri korur ' + JSON.stringify(r));
+    assert.ok(r.dengeli.late > r.kar.late, 'uzun vadede dengeli kafe daha kârlı');
+  });
+
+  await test('v25 strateji arayüzü: sektör sayfasında seçilir, karşılaştırma ve şube kartında müdür planı görünür', async () => {
+    await fresh();
+    await page.evaluate(() => { G.newGame(113); G.setSpeed(0); const st = G.st; st.cash = 5e6; st.nextCard = 1e9; G.act(st, 'enter', 'kafe'); G.act(st, 'setMode', 'kafe', 'full'); G.days(3); });
+    await page.click('[data-open="kafe"]', { position: { x: 30, y: 20 } });
+    assert.ok(await page.isVisible('[data-strat]'));
+    assert.equal(await page.locator('[data-a="setStrat"]').count(), 4);
+    assert.ok(/uzun vade/.test(await page.textContent('[data-strat]')), 'stratejiler bugün / uzun vade kârıyla karşılaştırılır');
+    await page.click('[data-a="setStrat"][data-k="sadakat"]');
+    assert.equal(await page.evaluate(() => G.st.sectors.kafe.strat), 'sadakat');
+    assert.ok(/Sadakat ve kalite/.test(await page.textContent('[data-mplan]')), 'şube kartı müdürün stratejisini söyler');
+    assert.equal(await page.evaluate(() => G.stockBand(G.st, G.st.branches[0])[1]), 7);
+  });
+
   await test('konsolda hata yok', async () => {
     assert.deepEqual(errors, []);
   });

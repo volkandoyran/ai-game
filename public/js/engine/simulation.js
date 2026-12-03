@@ -43,15 +43,16 @@ function simDay(st) {
     const stockoutFrac = d > 0 ? Math.max(0, served - sold) / d : 0;
     const capFrac = d > 0 ? Math.max(0, d - cap) / d : 0;
     const pr = b.price / refPrice(st, b.sec);
-    b.pop += 0.02 * (1.25 + lv.popT - b.pop) - 0.25 * stockoutFrac - 0.05 * capFrac - (pr > 1.6 ? 0.1 * (pr - 1.6) : 0);
+    b.pop += 0.02 * (1.25 + lv.popT + popPriceFx(pr) - b.pop) - 0.25 * stockoutFrac - 0.05 * capFrac - (pr > 1.6 ? 0.1 * (pr - 1.6) : 0);
     b.pop = Math.max(0.3, Math.min(1.5, b.pop));
 
     b.last = { demand: d, sold, rev, profit, stockout: stockoutFrac > 0.01, restocked: 0 };
     report.sales[b.id] = sold / Math.max(1e-9, s.D);
 
     // otomatik stok: stok 2 günlük satışın altına inerse 5 günlüğe tamamla
-    if (b.autoStock && b.stock < b.avgSales * 2) {
-      const q = buyStockQty(st, b, b.avgSales * 5 - b.stock, branchProfitable(b) ? supFloor : 0);
+    const sb = b.autoStock ? stockBand(st, b) : null; // v25: sadakat stratejisi daha geniş stok tutar
+    if (sb && b.stock < b.avgSales * sb[0]) {
+      const q = buyStockQty(st, b, b.avgSales * sb[1] - b.stock, branchProfitable(b) ? supFloor : 0);
       if (q > 0) { b.last.restocked = q; report.restocks.push(b.id); }
     }
     if (!closed) mechTick(st, b, d, cap, sold); // sektöre özgü canlı gösterge

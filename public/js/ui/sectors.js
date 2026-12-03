@@ -20,7 +20,7 @@ function branchCard(b, compact) {
       <div><div class="kv"><span>Doluluk</span><span>${qty(b.last.demand)} talep / ${qty(cap)} kapasite</span></div>
         <div class="bar"><i style="width:${busy}%;background:${load > 110 ? 'var(--red)' : 'var(--green)'}"></i></div></div>
       <div class="kv"><span>Fiyat</span><span>${money(b.price)} <span class="sub">(maliyet ${money(u)})</span></span></div>
-      <div class="kv"><span>İtibar</span><span>${'★'.repeat(Math.round(b.pop / 1.5 * 5))}${'☆'.repeat(5 - Math.round(b.pop / 1.5 * 5))}</span></div>
+      <div class="kv"><span>İtibar</span><span>${popStars(b.pop)}</span></div>
       <div class="kv"><span>Satış</span><span>${qty(b.last.sold)} ${s.unit}</span></div>
       <div class="kv"><span>Satış ekibi</span><span>${b.cashiers} / ${maxCashiers(b)}</span></div>
     </div>
@@ -35,7 +35,8 @@ function branchCard(b, compact) {
       <button class="btn small" data-a="staff" data-id="${b.id}" data-d="1" ${b.autoStaff ? 'disabled' : ''}>Ekip + <span class="sub">${money(s.Wc * wm)}/gün</span></button>
       <button class="btn small gold" data-a="upgrade" data-id="${b.id}" ${b.lvl >= MAX_LEVEL || st.cash < upgradeCost(st, b) ? 'disabled' : ''}>⬆ Yükselt ${b.lvl >= MAX_LEVEL ? '' : money(upgradeCost(st, b))}</button>
     </div>
-    ${secMode(st, b.sec) === 'assist' && !b.autoPrice && !b.autoStaff ? (() => { const pl = tipPlan(st, b), n = pl.n, same = Math.abs(pl.p - b.price) / b.price < 0.02 && n === b.cashiers; return `<div class="row between" style="margin-top:8px"><span class="sub">💡 Öneri: fiyat ${money(pl.p)} · ekip ${n}${same ? ' (zaten uygulanmış)' : ''}</span><button class="btn small" data-a="applyTip" data-id="${b.id}" ${same ? 'disabled' : ''}>Uygula</button></div>`; })() : ''}
+    ${secMode(st, b.sec) === 'assist' && !b.autoPrice && !b.autoStaff ? (() => { const pl = tipPlan(st, b), n = pl.n, same = Math.abs(pl.p - b.price) / b.price < 0.02 && n === b.cashiers; return `<div class="row between" style="margin-top:8px"><span class="sub">💡 Öneri (${STRAT[pl.s].icon} ${esc(STRAT[pl.s].short)}): fiyat ${money(pl.p)} · ekip ${n}${same ? ' (zaten uygulanmış)' : ''}</span><button class="btn small" data-a="applyTip" data-id="${b.id}" ${same ? 'disabled' : ''}>Uygula</button></div>`; })() : ''}
+    ${hasMgr(b) ? (() => { const pl = managerPlan(st, b), S = STRAT[pl.s]; return `<div class="sub" data-mplan style="margin-top:8px">${S.icon} Müdür stratejisi <b>${esc(S.name)}</b>: hedef ${b.autoPrice ? 'fiyat ' + money(pl.p) : 'fiyat sende'}${b.autoStaff ? ' · ekip ' + pl.n : ''} · itibar ${pl.ps > b.pop + 0.03 ? 'yükselecek ↗' : pl.ps < b.pop - 0.03 ? 'düşecek ↘' : 'yerinde'} (${popStars(pl.ps)}) · uzun vadede ~${money(pl.vl)}/gün</div>`; })() : ''}
     <div style="display:grid;gap:6px;margin-top:10px">
       ${tg('autoStock', '📦 Otomatik stok', 'Stok sorumlusu stoğu yeniler', s.Wd)}
       ${tg('autoPrice', '🏷️ Otomatik fiyat', mgrTier(st, b.sec).icon + ' ' + mgrTier(st, b.sec).name + ' müdür fiyatı ayarlar', s.Wm * mgrTier(st, b.sec).wage)}
@@ -45,6 +46,24 @@ function branchCard(b, compact) {
     <div class="row between" style="margin-top:8px"><span class="sub">Gider: maaş ${money(wagesOf(st, b))} + kira ${money(rentOf(st, b))} /gün</span>
       <button class="btn small red" data-a="sell" data-id="${b.id}">Sat (${money(b.invested * 0.5)})</button></div>
   </div>`;
+}
+
+const popStars = (pop) => { const k = Math.max(0, Math.min(5, Math.round(pop / 1.5 * 5))); return '★'.repeat(k) + '☆'.repeat(5 - k); };
+// v25: müdür stratejisi seçimi ve stratejilerin bu sektördeki şubeler için karşılaştırması (bugün / uzun vade)
+function stratCompare(sid) {
+  const mine = st.branches.filter(b => b.sec === sid).slice(0, 40), out = {};
+  for (const S of STRATS) {
+    let v = 0, vl = 0, sl = 0, sold = 0;
+    for (const b of mine) { const pl = hasMgr(b) ? managerPlan(st, b, S.id) : tipPlan(st, b, S.id); v += pl.v; vl += pl.vl; sl += pl.sl; sold += Math.max(1e-9, b.avgSales); }
+    out[S.id] = { v, vl, cust: sl / Math.max(1e-9, sold) };
+  }
+  return out;
+}
+function stratCard(sid) {
+  const cur = stratOf(st, sid), C = st.branches.some(b => b.sec === sid) ? stratCompare(sid) : null;
+  const btns = STRATS.map(S => `<button class="${S.id === cur ? 'on' : ''}" data-a="setStrat" data-sec="${sid}" data-k="${S.id}" role="radio" aria-checked="${S.id === cur}">${S.icon} ${esc(S.short)}${C ? `<br><span class="sub">bugün ${money(C[S.id].v)} · uzun vade ${money(C[S.id].vl)}</span>` : ''}</button>`).join('');
+  return `<div data-strat><span class="sub">Müdür stratejisi · müdürler ve 💡 öneriler bunu uygular</span><div class="seg" role="radiogroup" aria-label="Müdür stratejisi" style="margin-top:4px">${btns}</div>
+    <div class="sub" style="margin-top:4px">${esc(STRAT[cur].txt)}</div>${C ? `<div class="sub" style="margin-top:2px">Rakamlar bu sektördeki şubelerin günlük kârı: bugün ve itibar yerleştikten sonra (~1–3 ay). Fiyatı piyasanın altında tutmak ve kuyruksuz hizmet itibarı yükseltir.</div>` : ''}</div>`;
 }
 
 function sectorSummary(sid) {
@@ -206,6 +225,7 @@ function modeCard(sid) {
   return `<div><span class="sub">Yönetim seviyesi</span><div class="seg" role="radiogroup" aria-label="Yönetim seviyesi" style="margin-top:4px">${modes}</div>
     <div class="sub" style="margin-top:4px">${M ? esc(M.txt) : 'Karma: şubelerde farklı anahtarlar açık. Bir şubedeki değişiklik yalnızca o şubeyi etkiler.'}</div>
     ${(() => { const A = newBranchAuto(st, sid); return `<div class="row between" style="margin-top:4px"><span class="sub">🆕 Yeni şubeler: <b>${esc(autoTxt(A.set))}</b> · ${esc(A.why)}</span>${A.src === 'tpl' ? `<button class="btn small" data-a="setTpl" data-sec="${sid}">Kaldır</button>` : ''}</div>`; })()}</div>
+    ${stratCard(sid)}
     <div><span class="sub">Müdür kademesi · ${esc(T.txt)}</span><div class="seg" role="radiogroup" aria-label="Müdür kademesi" style="margin-top:4px">${tiers}</div></div>`;
 }
 let brFilter = 'all', brView = null, stockDaysSel = 5; const brOpen = new Set();

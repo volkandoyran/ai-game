@@ -83,6 +83,7 @@ function panelClick(e) {
     case 'perk': { const r = buyPerk(meta, el.dataset.k); if (r === true) { saveMeta(); SFX.coin(); } else { SFX.error(); toast(r, 'bad'); } renderAll(true); return; }
     case 'prestige': openPrestige(); return;
     case 'setMode': doAction('setMode', el.dataset.sec, el.dataset.k); return;
+    case 'setStrat': doAction('setStrat', el.dataset.sec, el.dataset.k); return;
     case 'setMgr': doAction('setMgrTier', el.dataset.sec, +el.dataset.k); return;
     case 'applyTip': doAction('applyTip', id); return;
     case 'setAllSec':
