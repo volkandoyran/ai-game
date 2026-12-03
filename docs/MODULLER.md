@@ -13,10 +13,10 @@ Oyun derleme adımı olmadan çalışır: `public/index.html`, aşağıdaki dosy
 | 5 | `public/js/data/holding-defs.js` | 13.1 KB | C-Level, kurul, mega projeler, bölgeler, bölge kuralları, profiller, uzmanlaşma, ihale ve pazarlık sabitleri, RNG. |
 | 6 | `public/js/engine/state.js` | 14.3 KB | Yeni oyun durumu (createState) ve kayıt göçü (migrate). |
 | 7 | `public/js/engine/formulas.js` | 17.0 KB | Talep, maliyet, maaş, kira, doygunluk, değerleme, net değer, rütbe, log ve kalp formülleri. |
-| 8 | `public/js/engine/sector-mech.js` | 8.5 KB | Sektöre özgü canlı mekanikler: kafe sadakati, market raf tazeliği, galeri araç yaşı, lojistik filo yıpranması. |
+| 8 | `public/js/engine/sector-mech.js` | 20.5 KB | Sektöre özgü canlı göstergeler: her sektörün her gün değişen, oyuncunun davranışına tepki veren bir şube göstergesi var. |
 | 9 | `public/js/engine/regions-tutorial-goals.js` | 10.8 KB | Bölgeler, Başlangıç Rehberi (TUT), bölge kuralları ve Yönetim Kurulu hedefleri. |
 | 10 | `public/js/engine/tenders.js` | 8.7 KB | İhale masası, sözleşmeler, pazar payı, toplu yükseltme ve kadro planı. |
-| 11 | `public/js/engine/automation.js` | 15.4 KB | Kriz politikası, şube otomasyonu (AUTO_KEYS, newBranch), stok, uyarılar ve müdür planı (managerPlan). |
+| 11 | `public/js/engine/automation.js` | 15.5 KB | Kriz politikası, şube otomasyonu (AUTO_KEYS, newBranch), stok, uyarılar ve müdür planı (managerPlan). |
 | 12 | `public/js/engine/simulation.js` | 16.0 KB | Günlük simülasyon (simDay). |
 | 13 | `public/js/engine/director-events.js` | 5.2 KB | Sektör direktörü, olay seçimi/tetikleme ve haber bandı kaydı. |
 | 14 | `public/js/systems/news-crisis.js` | 14.6 KB | v23 Haber ve Kriz Merkezi motoru (pressTick, gündem, haber akışı). |
@@ -75,7 +75,7 @@ Oyun derleme adımı olmadan çalışır: `public/index.html`, aşağıdaki dosy
 
 ### `public/js/engine/sector-mech.js`
 
-`MECH`, `MX_KAFE_GAIN`, `MX_MARKET_DAYS`, `MX_GALERI_FREE`, `MX_LOJ_WEAR`, `mxOf`, `mxVal`, `mechDemand`, `mechCap`, `mechUnit`, `mechSpoil`, `mechBuy`, `mxKafeTarget`, `mechDemandSS`, `mechTick`, `mechNeed`, `mechCost`, `mechDo`, `mechInfo`, `pctSign`
+`clamp01`, `pctSign`, `pct0`, `mxWages`, `mxCapex`, `mxKafeTarget`, `mxTurTarget`, `MX_KAFE_GAIN`, `MX_MARKET_DAYS`, `MX_GALERI_FREE`, `MX_LOJ_WEAR`, `MX_TEL_STEP`, `MX_TEL_MAX`, `MECH`, `mxCalc`, `mxDirty`, `MX_ONE`, `mxOf`, `mxRead`, `mxC`, `mechDemand`, `mechCap`, `mechUnit`, `mechDemandSS`, `mechSS`, `mechSpoil`, `mechBuy`, `mechTick`, `mechNeed`, `mechCost`, `mechDo`, `mechInfo`
 
 ### `public/js/engine/regions-tutorial-goals.js`
 

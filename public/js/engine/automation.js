@@ -178,7 +178,7 @@ function managerPlan(st, b, strat) {
   const s = SEC[b.sec], P0 = refPrice(st, b.sec), u = branchUnit(st, b), wc = s.Wc * wageMulOf(st, b.sec), lm = leaderMul(st, b);
   const S = STRAT[strat] ? strat : stratOf(st, b.sec), pop0 = Math.max(0.3, b.pop), lv = lvAll(st, b.sec), sb = stockBand(st, b);
   const uw = u * (1 + (b.autoStock ? (sb[0] + sb[1]) / 2 : 3) * s.spoil * lv.spoil); // bozulan stok da birim maliyete eklenir
-  const nMin = b.autoStaff ? 1 : b.cashiers, nMax = b.autoStaff ? maxCashiers(b) : b.cashiers, core = demandCore(st, b), E = secE(st, b.sec), K = s.K * (b.capMul || 1) * (b.lvCap || 1) * mechCap(b), mx0 = mechDemand(b);
+  const nMin = b.autoStaff ? 1 : b.cashiers, nMax = b.autoStaff ? maxCashiers(b) : b.cashiers, core = demandCore(st, b), E = secE(st, b.sec), K = s.K * (b.capMul || 1) * (b.lvCap || 1) * mechCap(b), mx0 = mechDemand(b), ssF = mechSS(b), mxm = ssF && mxRead(b);
   const bLo = S === 'sadakat' ? 0.85 : 0, bHi = S === 'pay' ? 1.0 : S === 'sadakat' ? 1.2 : 9; // stratejinin fiyat bandı (× piyasa fiyatı)
   // (fiyat, ekip) taraması; her aday için bugünkü kâr v, itibar yerleşince kâr vl, itibar hedefi ps, uzun vadeli satış sl
   const scan = (visit) => {
@@ -189,7 +189,7 @@ function managerPlan(st, b, strat) {
       for (let n = nMin; n <= nMax; n++) {
         const cap = n * K, v = Math.min(d, cap) * m - n * wc; // Pazar Lideri cirosu dahil (v24: kapasite kolu ve uzmanlaşma dahil)
         const qf = d > cap ? (d - cap) / d : 0, ps = Math.max(0.3, Math.min(1.5, t0 - 2.5 * qf));
-        const dl = d * ps / pop0 * (MECH[b.sec] ? mechDemandSS(b, pr, qf) / mx0 : 1), sl = Math.min(dl, cap); // v25: kafe müdavimleri de uzun vadede yerleşir
+        const dl = d * ps / pop0 * (ssF ? ssF(mxm, pr, qf) / mx0 : 1), sl = Math.min(dl, cap); // v25: fiyata/kuyruğa bağlı sektör göstergeleri de uzun vadede yerleşir (mechDemandSS)
         visit(p, n, v, sl * m - n * wc, ps, sl, dl > cap * 1.0001, band);
       }
       if (!b.autoPrice) break;

@@ -2484,6 +2484,30 @@ async function run() {
     assert.ok(await page.evaluate((l0) => G.st.branches[0].mx.l > l0, l0));
   });
 
+  await test('Sektör mekanikleri: 16 sektörün hepsinde canlı gösterge; kötü koşulda eylem gerekir, eylem göstergeyi düzeltir, motor çarpanları sınırlı', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      const out = { missing: [], noNeed: [], badAct: [], noFix: [], range: [], info: [] };
+      const worst = { d: 150, cap: 100, sold: 50, load: 1.5, util: 1, out: 0.5, q: 0.33, pr: 1.6 };
+      for (const s of G.SECTORS) {
+        const M = G.MECH[s.id]; if (!M) { out.missing.push(s.id); continue; }
+        const st = G.createState(21); st.cash = s.C * 10; st.rankIdx = 6; st.nextCard = 1e9; st.nextEvent = 1e9; G.act(st, 'enter', s.id);
+        const b = st.branches[0]; b.mx = M.init(); b.stock = 10 * (b.avgSales || 1); b.avgSales = b.avgSales || 1;
+        for (let d = 0; d < 300 && !M.need(b.mx); d++) { st.day++; if (s.id === 'market') b.stock = b.avgSales * 12; M.tick(st, b, b.mx, worst); }
+        if (s.id === 'galeri') b.mx.a = 100; // stok yaşı yalnızca bekleyen stokla artar
+        if (!M.need(b.mx)) { out.noNeed.push(s.id); continue; }
+        const g0 = M.good(b.mx), k0 = b.mx.k || 0;
+        const res = G.act(st, 'mech', b.id); if (res !== true) { out.badAct.push(s.id + ': ' + res); continue; }
+        if (!(M.good(b.mx) > g0 || (b.mx.k || 0) > k0)) out.noFix.push(s.id);
+        for (let i = 0; i < 2; i++) { const mm = i ? M.def : b.mx; const dm = M.dem ? M.dem(mm) : 1, cp = M.cap ? M.cap(mm) : 1, un = M.unit ? M.unit(mm) : 1;
+          if (!(dm >= 0.75 && dm <= 1.2 && cp >= 0.2 && cp <= 1.6 && un >= 1 && un <= 1.35)) out.range.push(s.id + ' ' + [dm, cp, un].join('/')); }
+        const inf = G.mechInfo(st, b); if (!inf || !(inf.v >= 0 && inf.v <= 1) || !inf.val || !inf.fx) out.info.push(s.id);
+      }
+      return out;
+    });
+    for (const k in r) assert.deepEqual(r[k], [], k + ': ' + JSON.stringify(r[k]));
+  });
+
   // ---- v24 Aşama E: ilk 200 gün, sonuçların görünmesi, bildirimler ----
   await test('E kadro: kuyruktaki şubede kaçan kâr gösterilir, rehber adımı ancak kuyruk çözülünce geçer', async () => {
     await fresh('&auto');
