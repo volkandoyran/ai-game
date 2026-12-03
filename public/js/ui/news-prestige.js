@@ -95,7 +95,7 @@ function renderSettings() {
 }
 
 function renderPanel() {
-  const tip = tipText();
+  const tip = tab === 'report' ? '' : tipText(); // v26: Panel'de uyarılar Öncelikli konular kartında
   $('tip').innerHTML = tip; $('tip').classList.toggle('hidden', !tip);
   let h = '';
   if (st.restructuringDays > 0) h += `<div class="card restr"><h3>⚖️ Kayyum / Yeniden Yapılandırma</h3>

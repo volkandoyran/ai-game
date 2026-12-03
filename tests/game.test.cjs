@@ -2042,8 +2042,8 @@ async function run() {
     assert.ok(co.rank.length > 2 && /^\d$/.test(co.lvl) && /Sıradaki rütbe/.test(co.next) && co.w >= 0 && co.w <= 100, JSON.stringify(co));
     await p.click('[data-tab="report"]');
     assert.equal(await p.textContent('#pageTitle'), 'Panel');
-    const D = await p.evaluate(() => { const c = [...document.querySelectorAll('.dash > .card')].slice(0, 2).map(x => x.getBoundingClientRect()); return { sameRow: Math.abs(c[0].top - c[1].top) < 2, wide: c[0].width > c[1].width, spk: document.querySelectorAll('.kpiHero .spk').length, donut: document.querySelectorAll('.donut circle[data-tip]').length }; });
-    assert.ok(D.sameRow && D.wide, 'tahmin ve gider kartları yan yana olmalı');
+    const D = await p.evaluate(() => { const c = ['.dash > .fc', '.dash > .prio'].map(q => document.querySelector(q).getBoundingClientRect()); return { sameRow: Math.abs(c[0].top - c[1].top) < 2, wide: c[0].width > c[1].width, right: c[1].left > c[0].left, spk: document.querySelectorAll('.kpiHero .spk').length, donut: document.querySelectorAll('.donut circle[data-tip]').length }; });
+    assert.ok(D.sameRow && D.wide && D.right, 'tahmin grafiği ve öncelikli konular yan yana, öncelikler sağda olmalı ' + JSON.stringify(D));
     assert.ok(D.spk >= 3, 'KPI mini grafikleri'); assert.ok(D.donut >= 2, 'gider dağılımı dilimleri');
     const txt = await p.textContent('#panel');
     assert.ok(txt.includes('Nakit akışı tahmini') && /kasa için risk görünmüyor|eksiye/.test(txt), 'tahmin ve risk notu');
@@ -2765,6 +2765,60 @@ async function run() {
     assert.equal(await page.evaluate(() => G.st.sectors.kafe.strat), 'sadakat');
     assert.ok(/Sadakat ve kalite/.test(await page.textContent('[data-mplan]')), 'şube kartı müdürün stratejisini söyler');
     assert.equal(await page.evaluate(() => G.stockBand(G.st, G.st.branches[0])[1]), 7);
+  });
+
+  await test('v26 tasarım: dokunulabilir KPI, öncelikli konular şubeye götürür, sektör portföyü ve kategori filtresi', async () => {
+    await fresh();
+    await page.evaluate(() => { G.newGame(126); G.setSpeed(0); const st = G.st; st.tut.off = st.tut.done = true; st.cash = 80e6; st.rankIdx = 3; st.nextCard = 1e9; st.unlockedTabs.holding = st.unlockedTabs.finance = true;
+      G.act(st, 'enter', 'bufe'); for (let i = 0; i < 2; i++) G.act(st, 'open', 'bufe'); G.act(st, 'enter', 'lojistik'); G.act(st, 'setAll', 'autoStock', true); G.days(20);
+      const b = st.branches.filter(x => x.sec === 'bufe')[1]; b.autoStock = false; b.stock = 0; G.days(1); });
+    await page.click('[data-tab="report"]');
+    // dört ana gösterge; Şube ve Toplam borç ana sırada
+    const hero = await page.$$eval('.kpiHero .kpi .kl', l => l.map(x => x.textContent));
+    assert.deepEqual(hero, ['Toplam şirket değeri', 'Günlük net kâr', 'Şube', 'Toplam borç']);
+    assert.equal(await page.locator('.kpiHero button.kpiGo').count(), 4, 'ana göstergeler dokunulabilir');
+    assert.ok(await page.isHidden('#tip'), 'Panel\'de uyarılar ayrı şeritte tekrar edilmez');
+    // öncelikli konu: stok bitti → ilgili sektöre ve şube kartına gider
+    const row = page.locator('.prioRow', { hasText: /stoğu bitti|stok bitti/ }).first();
+    assert.ok(await row.isVisible(), 'stok uyarısı öncelikli konularda');
+    const bid = await row.locator('.prioGo').getAttribute('data-br');
+    await row.locator('.prioGo').click();
+    assert.equal(await page.evaluate(() => document.body.dataset.page), 'sectors');
+    assert.ok(await page.isVisible('.branchCard[data-branch="' + bid + '"]'), 'ilgili şube kartı görünür');
+    assert.match(await page.textContent('#panel'), /Tüm sektörler/);
+    // borç göstergesi Finans > Banka'yı açar
+    await page.click('[data-tab="report"]'); await page.click('.kpiHero button.kpiGo:nth-child(4)');
+    assert.equal(await page.evaluate(() => document.body.dataset.page), 'finance');
+    // sektör portföyü: sağlık göstergeleri, canlı gösterge, şube açma; kategori filtresi
+    await page.click('[data-tab="sectors"]');
+    const pf = await page.evaluate(() => { const c = document.querySelector('.pfCard[data-open="bufe"]'); return { hc: c.querySelectorAll('.hc').length, stok: c.querySelector('.hc:nth-child(2)').className, mech: !!c.querySelector('.pfMech'), open: !!c.querySelector('[data-a="open"][data-sec="bufe"]') }; });
+    assert.equal(pf.hc, 4); assert.match(pf.stok, /bad/, 'stok sorunu kırmızı'); assert.ok(pf.mech && pf.open);
+    const n0 = await page.evaluate(() => G.st.branches.length);
+    await page.click('.pfCard[data-open="bufe"] [data-a="open"]');
+    assert.equal(await page.evaluate(() => G.st.branches.length), n0 + 1, 'karttan yeni şube açılır');
+    await page.evaluate(() => { const v = document.querySelector('[data-a="back"]'); if (v) v.click(); });
+    await page.click('.catChip[data-k="altyapi"]');
+    const f = await page.evaluate(() => ({ mine: [...document.querySelectorAll('.pfCard')].map(c => c.dataset.open), anyBufe: !!document.querySelector('.secGrid [data-sec="bufe"], .secGrid [data-open="bufe"]'), tek: !!document.querySelector('[data-a="enter"][data-sec="tekno"]') }));
+    assert.deepEqual(f.mine, ['lojistik']); assert.ok(!f.anyBufe && f.tek, 'filtre sahip olunan ve yeni sektörleri süzer ' + JSON.stringify(f));
+    await page.click('.catChip[data-k="all"]');
+  });
+
+  await test('v26 tasarım: 390 px telefonda Panel ve Sektörler yatay taşmaz, dokunma hedefleri 44 px', async () => {
+    const m = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); const p = await m.newPage();
+    p.on('pageerror', e => errors.push(e.message));
+    await p.goto(FILE + '?fresh&mute&nocards&seed=42'); await p.waitForFunction(() => window.G);
+    await p.evaluate(() => { G.newGame(7); G.setSpeed(0); const st = G.st; st.tut.off = st.tut.done = true; st.cash = 60e6; st.rankIdx = 3; st.unlockedTabs.holding = st.unlockedTabs.finance = true;
+      G.act(st, 'enter', 'bufe'); for (let i = 0; i < 4; i++) G.act(st, 'open', 'bufe'); G.act(st, 'enter', 'kafe'); G.act(st, 'enter', 'lojistik'); G.days(20); });
+    for (const t of ['report', 'sectors']) {
+      await p.click('[data-tab="' + t + '"]');
+      const r = await p.evaluate(() => ({ ov: document.documentElement.scrollWidth - innerWidth,
+        small: [...document.querySelectorAll('.kpiGo,.prioGo,.catChip,.pfAct .btn')].filter(e => e.offsetParent && e.getBoundingClientRect().height < 43.5).length }));
+      assert.ok(r.ov <= 0, t + ' yatay taşma ' + r.ov); assert.equal(r.small, 0, t + ': 44 px altında dokunma hedefi');
+    }
+    await p.click('[data-tab="report"]');
+    const o = await p.evaluate(() => ({ term: document.querySelector('.term').getBoundingClientRect().top, prio: document.querySelector('.prio').getBoundingClientRect().top, fc: document.querySelector('.fc').getBoundingClientRect().top, city: getComputedStyle(document.getElementById('cityWrap')).display }));
+    assert.ok(o.term < o.prio && o.prio < o.fc, 'telefonda göstergeler, sonra öncelikler, sonra grafikler'); assert.equal(o.city, 'none');
+    await m.close();
   });
 
   await test('konsolda hata yok', async () => {

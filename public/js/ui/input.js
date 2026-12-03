@@ -6,10 +6,19 @@ document.addEventListener('pointerdown', () => { pointerDown = true; });
 document.addEventListener('pointerup', () => { pointerDown = false; holdUntil = performance.now() + 120; });
 document.addEventListener('pointercancel', () => { pointerDown = false; });
 const CONFIRM_A = new Set(['buyRival', 'buyTurn', 'buyHome', 'buildMega', 'loan', 'holdBuy', 'holdTake', 'holdMerge', 'ipo', 'ipoIssue']);
+// v26: öncelikli konudan gelince ilgili şube kartı ekrana getirilir ve kısa süre vurgulanır
+function focusBranch(id) {
+  if (id == null || id === '') { window.scrollTo({ top: 0 }); return; }
+  const c = document.querySelector('.branchCard[data-branch="' + id + '"]');
+  if (!c) { window.scrollTo({ top: 0 }); return; }
+  c.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  c.classList.add('focusFlash'); holdUntil = performance.now() + 1500;
+  setTimeout(() => c.classList.remove('focusFlash'), 1600);
+}
 function panelClick(e) {
   const el = e.target.closest('[data-a],[data-open],[data-tabgo]');
   if (!el || !st) return;
-  if (el.dataset.tabgo && !el.dataset.a) { if (tabLock(el.dataset.tabgo)) { SFX.error(); toast(tabLockText(el.dataset.tabgo), 'bad'); return; } tab = el.dataset.tabgo; if (el.dataset.ht) holdTab = el.dataset.ht; if (el.dataset.ft) finTab = el.dataset.ft; view = null; SFX.click(); renderAll(true); return; }
+  if (el.dataset.tabgo && !el.dataset.a) { if (tabLock(el.dataset.tabgo)) { SFX.error(); toast(tabLockText(el.dataset.tabgo), 'bad'); return; } tab = el.dataset.tabgo; if (el.dataset.ht) holdTab = el.dataset.ht; if (el.dataset.ft) finTab = el.dataset.ft; view = el.dataset.open || null; if (view) { brFilter = 'all'; brView = null; brOpen.clear(); } SFX.click(); renderAll(true); focusBranch(el.dataset.br); return; }
   if (el.dataset.open && !el.dataset.a) { if (st && st.tut && !st.tut.done) { st.tut.f.view = true; tutTick(st); } if (view !== el.dataset.open) { brFilter = 'all'; brView = null; brOpen.clear(); } view = el.dataset.open; SFX.click(); renderAll(true); window.scrollTo({ top: 0 }); return; }
   const a = el.dataset.a, id = el.dataset.id ? +el.dataset.id : null, d = el.dataset.d ? +el.dataset.d : 0;
   // v18: pahalı ve geri dönüşü zor işlemler ikinci dokunuşta onaylanır (3 sn içinde)
@@ -19,6 +28,8 @@ function panelClick(e) {
     case 'muteAlert': doAction('muteAlert', el.dataset.k); return;
     case 'setLever': doAction('setLever', el.dataset.sec, el.dataset.k, +el.dataset.i); return;
     case 'alertsOpen': alertsOpen = !alertsOpen; SFX.click(); renderAll(true); return;
+    case 'prioOpen': prioOpen = !prioOpen; SFX.click(); renderAll(true); return;
+    case 'secCat': secCat = el.dataset.k; SFX.click(); renderAll(true); return;
     case 'setTpl': doAction('setTpl', el.dataset.sec, el.dataset.id ? +el.dataset.id : null); return;
     case 'tutOff': st.tut.off = true; SFX.click(); renderAll(true); save(); return;
     case 'tutToggle': if (!st.tut.done || st.tut.off) { if (st.tut.off) { st.tut.done = false; tutTick(st); st.tut.off = false; } else st.tut.off = true; } /* açarken geçilmiş adımlar ödülsüz işaretlenir */ SFX.click(); renderAll(true); save(); return;

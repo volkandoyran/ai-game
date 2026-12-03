@@ -4,8 +4,12 @@
 // ============================ v18: HOLDİNG TERMİNALİ VE GRAFİKLER ============================
 const CH_IN = '#0284c7', CH_OUT = '#ea580c'; // gelir/nakit ve gider/borç: koyu yüzeyde renk körlüğü denetiminden geçen çift
 const avgOf = (a, k) => (a.length ? a.reduce((t, x) => t + (x[k] || 0), 0) / a.length : 0);
-function kpiTile(label, val, cls, sub, tip, spk) {
-  return `<div class="kpi"${tip ? ` data-tip="${esc(tip)}"` : ''}><span class="kl">${label}</span><b class="kv2 ${cls || ''}">${val}</b>${sub ? `<span class="ks">${sub}</span>` : ''}${spk || ''}</div>`;
+function kpiTile(label, val, cls, sub, tip, spk, go) {
+  const inner = `<span class="kl">${label}</span><b class="kv2 ${cls || ''}">${val}</b>${sub ? `<span class="ks">${sub}</span>` : ''}${spk || ''}`;
+  const t = tip ? ` data-tip="${esc(tip)}"` : '';
+  // v26: ana göstergeler dokunulabilir; ilgili ayrıntı ekranını açar (kilitli sekmeye bağlanmaz)
+  if (go && !tabLock(go[0])) return `<button class="kpi kpiGo" data-tabgo="${go[0]}"${go[1] ? ` data-${go[0] === 'finance' ? 'ft' : 'ht'}="${go[1]}"` : ''}${t} aria-label="${esc(label)}: ayrıntılar">${inner}<span class="kGo" aria-hidden="true">›</span></button>`;
+  return `<div class="kpi"${t}>${inner}</div>`;
 }
 // v24: KPI kartlarında mini eğilim çizgisi (son 30 gün); eksen yok, son nokta işaretli
 function spark(vals, color) {
@@ -25,27 +29,57 @@ function growthPct(st) { // son 30 günde net değer değişimi
 function renderTerminal() {
   const ws = wealthSheet(st), h7 = st.hist.slice(-7), h30 = st.hist.slice(-30);
   const p7 = avgOf(h7, 'profit'), r7 = avgOf(h7, 'r'), g = growthPct(st);
-  const debt = loanDebt(st) + Math.max(0, -st.cash) + personalDebt(st);
+  const debt = loanDebt(st) + (st.taxDebt || 0) + Math.max(0, -st.cash) + personalDebt(st);
   const rep = Math.round(st.rep == null ? 50 : st.rep);
   const sg = (v) => (v >= 0 ? '+' : '−') + money(Math.abs(v));
   const col = (v) => v >= 0 ? 'var(--accent-emerald)' : 'var(--accent-crimson)';
+  const nSec = ownedSecs(st).length;
+  // v26 (tasarım rehberi): üstte dört ana gösterge (şirket değeri, günlük net kâr, şube, toplam borç), altta ikincil göstergeler
   return `<section class="term" aria-label="Holding terminali">
-    <div class="termHead"><span>📈 HOLDİNG TERMİNALİ</span><span>Gün ${st.day} · ${RANK_INFO[curRank(st)].icon} ${RANKS[curRank(st)][1]}</span></div>
+    <div class="termHead"><span>📈 HOLDİNG TERMİNALİ</span><span>Gün ${st.day} · ${RANK_INFO[curRank(st)].icon} ${RANKS[curRank(st)][1]} · Net değer ${money(ws.total)}</span></div>
     <div class="kpiHero">
-      ${kpiTile('Toplam şirket değeri', money(ws.holdingNet), 'gold', g == null ? '30 günlük değişim için veri yok' : `<span class="${g >= 0 ? 'pos' : 'neg'}">${g >= 0 ? '▲' : '▼'} ${pct(Math.abs(g)).slice(1)}</span> son 30 gün`, 'Kasa + şubeler + yatırımlar − şirket borcu', spark(h30.map(x => x.nw), 'var(--accent-gold)'))}
-      ${kpiTile('Günlük net kâr', sg(p7), p7 >= 0 ? 'pos' : 'neg', '7 günlük ortalama', 'Vergi, faiz ve tek seferlik kalemler dahil', spark(h30.map(x => x.profit), col(p7)))}
-      ${kpiTile('Günlük ciro', money(r7), '', '7 günlük ortalama', 'Şubelerin satış hasılatı', spark(h30.map(x => x.r), CH_IN))}
-      ${kpiTile('Şirket kasası', money(st.cash), st.cash < 0 ? 'neg' : '', st.cash < 0 ? 'eksi bakiye, günlük %1 faiz' : 'nakit', 'Şirketin elindeki nakit', spark(h30.map(x => x.c), st.cash < 0 ? 'var(--accent-crimson)' : '#2dd4bf'))}
+      ${kpiTile('Toplam şirket değeri', money(ws.holdingNet), 'gold', g == null ? '30 günlük değişim için veri yok' : `<span class="${g >= 0 ? 'pos' : 'neg'}">${g >= 0 ? '▲' : '▼'} ${pct(Math.abs(g)).slice(1)}</span> son 30 gün`, 'Kasa + şubeler + yatırımlar − şirket borcu', spark(h30.map(x => x.nw), 'var(--accent-gold)'), ['holding', 'personal'])}
+      ${kpiTile('Günlük net kâr', sg(p7), p7 >= 0 ? 'pos' : 'neg', '7 günlük ortalama', 'Vergi, faiz ve tek seferlik kalemler dahil', spark(h30.map(x => x.profit), col(p7)), ['finance', 'bank'])}
+      ${kpiTile('Şube', String(st.branches.length), '', nSec ? nSec + ' sektörde' : 'henüz şube yok', 'Bütün sektörlerdeki şube sayısı', '', ['sectors'])}
+      ${kpiTile('Toplam borç', money(debt), debt > 0 ? 'neg' : 'pos', debt > 0 ? 'kredi + vergi + eksi bakiye + konut' : 'borç yok', 'Şirket kredileri, vergi borcu, eksi kasa ve konut kredisi', spark(h30.map(x => x.d), 'var(--accent-crimson)'), ['finance', 'bank'])}
     </div>
     <div class="kpis">
+      ${kpiTile('Şirket kasası', money(st.cash), st.cash < 0 ? 'neg' : '', st.cash < 0 ? 'eksi bakiye, günlük %1 faiz' : 'nakit', 'Şirketin elindeki nakit')}
+      ${kpiTile('Günlük ciro', money(r7), '', '7 günlük ortalama', 'Şubelerin satış hasılatı')}
       ${kpiTile('Kişisel servet', money(ws.personal), '', 'Başkanın cüzdanı')}
-      ${kpiTile('Toplam borç', money(debt), debt > 0 ? 'neg' : '', debt > 0 ? 'kredi + eksi bakiye + konut' : 'borç yok')}
-      ${kpiTile('İtibar', '⭐ ' + rep, rep >= 60 ? 'pos' : rep >= 35 ? 'gold' : 'neg', rep >= 60 ? 'güçlü' : rep >= 35 ? 'orta' : 'zayıf')}
+      ${kpiTile('İtibar', '⭐ ' + rep, rep >= 60 ? 'pos' : rep >= 35 ? '' : 'neg', rep >= 60 ? 'güçlü' : rep >= 35 ? 'orta' : 'zayıf')}
       ${kpiTile('Büyüme oranı', g == null ? '—' : (g >= 0 ? '+' : '−') + pct(Math.abs(g)).slice(1), g == null ? '' : g >= 0 ? 'pos' : 'neg', '30 günlük net değer')}
-      ${st.ipo ? kpiTile('Hisse değeri', money(st.ipo.price), 'gold', IPO_TICKER + ' · piyasa değeri ' + money(st.ipo.price * st.ipo.total), 'Borsada işlem gören hissenin fiyatı') : kpiTile('Hisse değeri', money(marketValue(st)), 'gold', 'Piyasa değerlemesi · halka arz yok', 'Defter değerine her kârlı şubenin ' + VAL_DAYS + ' günlük kârı (itibarla) eklenir, zarar eden şube değer kaybeder. Satın almalarda bu yöntem kullanılır.')}
-      ${kpiTile('Net değer', money(ws.total), 'gold', 'şirket + kişisel')}
+      ${st.ipo ? kpiTile('Hisse değeri', money(st.ipo.price), '', IPO_TICKER + ' · piyasa değeri ' + money(st.ipo.price * st.ipo.total), 'Borsada işlem gören hissenin fiyatı') : kpiTile('Hisse değeri', money(marketValue(st)), '', 'Piyasa değerlemesi · halka arz yok', 'Defter değerine her kârlı şubenin ' + VAL_DAYS + ' günlük kârı (itibarla) eklenir, zarar eden şube değer kaybeder. Satın almalarda bu yöntem kullanılır.')}
     </div>
   </section>`;
+}
+// v26: öncelikli konular. Şube uyarıları ve yaklaşan finans işleri tek listede, önem sırasıyla; her satır ilgili yere götürür.
+const PRIO_SHOW = 4;
+function priorityItems(st) {
+  const out = [], fin = !tabLock('finance');
+  const go = fin ? { tabgo: 'finance', ft: 'bank' } : null;
+  if (st.cash < 0) out.push({ sev: 6, icon: '⚠️', text: 'Kasa eksi: ' + money(st.cash), fix: (DEBT_DAYS_PER_HEART - st.debtDays) + ' gün içinde artıya geçmezsen ❤ gider. Kredi ya da varlık satışı düşün.', go });
+  const miss = st.loans.filter(l => l.missed > 0).length;
+  if (miss) out.push({ sev: 6, icon: '🏦', text: miss + ' kredi taksiti ödenemiyor', fix: LOAN_MISS_DAYS + ' gün üst üste ödenmezse ❤ gider.', go });
+  if ((st.taxDebt || 0) > 0.5) out.push({ sev: 4, icon: '🧾', text: 'Vergi borcu ' + money(st.taxDebt), fix: 'Kasa artıdayken kendiliğinden ödenir; gecikme faiz işletir.', go });
+  const cs = cashStatus(st);
+  if (st.cash > 0 && cs.runway < 14) out.push({ sev: 4, icon: '💧', text: 'Kasa yaklaşık ' + Math.max(1, Math.round(cs.runway)) + ' gün içinde tükenebilir', fix: 'Son 30 günde kasa günde ' + money(-cs.flowDay) + ' eriyor.', go });
+  for (const a of alertsOf(st)) out.push({ sev: a.sev, icon: a.icon, text: a.text, fix: a.fix, open: a.sec, br: a.ids[0], mute: a.key });
+  const tax = payCalendar(st, 7).find(x => x.kind === 'tax');
+  if (tax) { const n = tax.day - st.day; out.push({ sev: 1.5, icon: '🧾', text: 'Vergi ödemesi ' + (n <= 0 ? 'bugün' : n + ' gün sonra') + ' (~' + money(tax.amt) + ')', fix: tax.amt > Math.max(0, st.cash) ? 'Kasa bu ödemeye yetmiyor, nakit ayır.' : 'Kasa ödemeye yetiyor.', go, warn: tax.amt > Math.max(0, st.cash) }); }
+  return out.sort((a, b) => b.sev - a.sev);
+}
+let prioOpen = false;
+function renderPriority() {
+  const L = priorityItems(st), shown = prioOpen ? L : L.slice(0, PRIO_SHOW);
+  const cls = (x) => x.sev >= 4 || x.warn ? 'crit' : x.sev >= 2 ? 'warn' : 'info';
+  const row = (x) => {
+    const attr = x.open ? `data-tabgo="sectors" data-open="${x.open}" data-br="${x.br}"` : x.go ? `data-tabgo="${x.go.tabgo}" data-ft="${x.go.ft}"` : '';
+    return `<li class="prioRow ${cls(x)}">${attr ? `<button class="prioGo" ${attr}>` : '<div class="prioGo">'}<span class="pi" aria-hidden="true">${x.icon}</span><span class="pt"><b>${esc(x.text)}</b><span class="sub">${esc(x.fix)}</span></span>${attr ? '<span class="kGo" aria-hidden="true">›</span></button>' : '</div>'}${x.mute ? `<button class="btn small prioMute" data-a="muteAlert" data-k="${esc(x.mute)}" title="${ALERT_MUTE_DAYS} gün gösterme; sorun başka şubeye yayılırsa yeniden çıkar" aria-label="Sustur">🔕</button>` : ''}</li>`;
+  };
+  const body = L.length ? `<ul class="prioList">${shown.map(row).join('')}</ul>${L.length > PRIO_SHOW ? `<button class="btn small alertMore" data-a="prioOpen">${prioOpen ? 'Daha az göster' : '+' + (L.length - PRIO_SHOW) + ' konu daha'}</button>` : ''}`
+    : '<p class="prioOk">✅ Çözülmesi gereken acil bir konu yok.</p>';
+  return `<div class="card s4 prio" id="prioCard"><h3>🎯 Öncelikli konular ${L.length ? `<span class="cnt">${L.length}</span>` : ''}</h3>${body}<h3 class="prioNewsH">📰 Son gelişmeler</h3>${recentNews()}</div>`;
 }
 function recentNews() {
   const kinds = { bad: 'neg', good: 'pos', lux: 'gold', deal: 'gold', rank: 'gold', unlock: 'gold' };
@@ -256,10 +290,11 @@ function chartExpense() {
 function renderCharts() {
   const card = (t, sub, body, cls) => `<div class="card chCard ${cls || ''}"><h3>${t}</h3>${sub ? `<div class="sub" style="font-size:12px">${sub}</div>` : ''}${body}</div>`;
   const D = isDesk(), W = (fn) => D ? wideChart(720, 250, fn) : fn(), W6 = (fn) => D ? wideChart(560, 220, fn) : fn();
-  return card('💧 Nakit akışı tahmini', 'Son 60 günün kasası ve sonraki ' + FC_DAYS + ' günün tahmini (son ' + FC_BASE + ' günün eğilimi)', W(chartForecast), 's8')
-    + card('🧾 Gider dağılımı', 'Dünkü giderlerin kalemlere dağılımı', chartExpense(), 's4')
+  // v26: mobilde öncelikli konular göstergelerin hemen altında; masaüstünde tahmin grafiğinin sağında (CSS order)
+  return renderPriority()
+    + card('💧 Nakit akışı tahmini', 'Son 60 günün kasası ve sonraki ' + FC_DAYS + ' günün tahmini (son ' + FC_BASE + ' günün eğilimi)', W(chartForecast), 's8 fc')
     + card('Son 7 gün: gelir ve gider', 'Gider: mal maliyeti, maaş, kira, faiz, vergi ve tek seferlik giderler', W(chartIncExp), 's8')
-    + `<div class="card s4"><h3>📰 Son gelişmeler</h3>${recentNews()}</div>`
+    + card('🧾 Gider dağılımı', 'Dünkü giderlerin kalemlere dağılımı', chartExpense(), 's4')
     + card('Şirket değeri geçmişi', 'Haftalık, en fazla 10 yıl', W6(chartValue), 's6')
     + card('Kasa ve borç', 'Son 120 gün', W6(chartCashDebt), 's6')
     + card('Sektöre göre ciro', 'Dünkü ciro', W6(chartSectorRev), 's6')
@@ -278,7 +313,7 @@ function drawChart() {
   x.strokeStyle = 'rgba(255,255,255,.15)'; x.beginPath(); x.moveTo(0, mid); x.lineTo(w, mid); x.stroke();
   data.forEach((v, i) => {
     const bh = v / mx * (h / 2 - 6);
-    x.fillStyle = v >= 0 ? '#66bb6a' : '#ef5350';
+    x.fillStyle = v >= 0 ? '#35c58a' : '#f06b72';
     x.fillRect(i * bw, v >= 0 ? mid - bh : mid, Math.max(1, bw - 1), Math.abs(bh));
   });
   x.fillStyle = '#9aa8c7'; x.font = '11px system-ui'; x.fillText(money(mx), 4, 12); x.fillText(money(-mx), 4, h - 4);
