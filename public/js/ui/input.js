@@ -25,6 +25,7 @@ function panelClick(e) {
     case 'open': { const c = copySel[el.dataset.sec]; doAction('open', el.dataset.sec, c ? +c : null); return; }
     case 'enter': case 'campaign': case 'director': doAction(a, el.dataset.sec); return;
     case 'upgrade': doAction(a, id); return;
+    case 'mech': doAction(a, id); return; // sektöre özgü gösterge eylemi
     case 'stock': doAction(a, id, stockDaysSel); return;
     case 'stockDays': stockDaysSel = +el.dataset.k; SFX.click(); renderAll(true); return;
     case 'stockAll': doAction('stockAll', el.dataset.sec, stockDaysSel); return;

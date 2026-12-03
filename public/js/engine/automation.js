@@ -140,6 +140,7 @@ function buyStockQty(st, b, qty, minCash) {
   qty = Math.max(0, Math.min(qty, Math.max(0, st.cash - Math.min(0, minCash || 0)) / u));
   const c0 = st.cash; st.cash -= qty * u;
   if (minCash < 0) supplierDrew(st, c0); // v25: tedarikçi vadesinin bugünkü kullanımı
+  mechBuy(b, qty); // galeri: yeni araç stok yaşını düşürür
   b.stock += qty;
   return qty;
 }
@@ -164,7 +165,10 @@ function popSS(st, b, pr, capFrac, popT) {
   return Math.max(0.3, Math.min(1.5, t));
 }
 // otomatik stokun yenileme eşiği ve hedefi (gün): sadakat stratejisi stoksuz kalmayı göze almaz
-const stockBand = (st, b) => (stratOf(st, b.sec) === 'sadakat' ? [3, 7] : [2, 5]);
+const stockBand = (st, b) => {
+  const B = stratOf(st, b.sec) === 'sadakat' ? [3, 7] : [2, 5];
+  return b.sec === 'market' ? [Math.min(B[0], 2.5), MX_MARKET_DAYS] : B; // market: raf tazeliği için 4 günden fazla stok tutulmaz
+};
 
 // Müdürün fiyat ve kadro kararı: talep modeline göre (fiyat, ekip) çiftlerini tarar, sektörün stratejisine göre seçer.
 // Dönen v bugünkü günlük kâr, vl itibar yerleştiğinde beklenen günlük kâr, ps itibar hedefi, sl uzun vadeli satış.
@@ -174,7 +178,7 @@ function managerPlan(st, b, strat) {
   const s = SEC[b.sec], P0 = refPrice(st, b.sec), u = branchUnit(st, b), wc = s.Wc * wageMulOf(st, b.sec), lm = leaderMul(st, b);
   const S = STRAT[strat] ? strat : stratOf(st, b.sec), pop0 = Math.max(0.3, b.pop), lv = lvAll(st, b.sec), sb = stockBand(st, b);
   const uw = u * (1 + (b.autoStock ? (sb[0] + sb[1]) / 2 : 3) * s.spoil * lv.spoil); // bozulan stok da birim maliyete eklenir
-  const nMin = b.autoStaff ? 1 : b.cashiers, nMax = b.autoStaff ? maxCashiers(b) : b.cashiers, core = demandCore(st, b), E = secE(st, b.sec), K = s.K * (b.capMul || 1) * (b.lvCap || 1);
+  const nMin = b.autoStaff ? 1 : b.cashiers, nMax = b.autoStaff ? maxCashiers(b) : b.cashiers, core = demandCore(st, b), E = secE(st, b.sec), K = s.K * (b.capMul || 1) * (b.lvCap || 1) * mechCap(b), mx0 = mechDemand(b);
   const bLo = S === 'sadakat' ? 0.85 : 0, bHi = S === 'pay' ? 1.0 : S === 'sadakat' ? 1.2 : 9; // stratejinin fiyat bandı (× piyasa fiyatı)
   // (fiyat, ekip) taraması; her aday için bugünkü kâr v, itibar yerleşince kâr vl, itibar hedefi ps, uzun vadeli satış sl
   const scan = (visit) => {
@@ -184,7 +188,8 @@ function managerPlan(st, b, strat) {
       const t0 = 1.25 + lv.popT + popPriceFx(pr) - (pr > 1.6 ? 5 * (pr - 1.6) : 0); // popSS ile aynı denklem, döngü dışına alındı
       for (let n = nMin; n <= nMax; n++) {
         const cap = n * K, v = Math.min(d, cap) * m - n * wc; // Pazar Lideri cirosu dahil (v24: kapasite kolu ve uzmanlaşma dahil)
-        const ps = Math.max(0.3, Math.min(1.5, t0 - (d > cap ? 2.5 * (d - cap) / d : 0))), dl = d * ps / pop0, sl = Math.min(dl, cap);
+        const qf = d > cap ? (d - cap) / d : 0, ps = Math.max(0.3, Math.min(1.5, t0 - 2.5 * qf));
+        const dl = d * ps / pop0 * (MECH[b.sec] ? mechDemandSS(b, pr, qf) / mx0 : 1), sl = Math.min(dl, cap); // v25: kafe müdavimleri de uzun vadede yerleşir
         visit(p, n, v, sl * m - n * wc, ps, sl, dl > cap * 1.0001, band);
       }
       if (!b.autoPrice) break;

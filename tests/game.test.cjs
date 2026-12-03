@@ -2417,6 +2417,73 @@ async function run() {
     for (const [k, v] of Object.entries(r)) for (const x of v) assert.ok(x > 0.7 && x < 1.3, k + ' ' + JSON.stringify(v));
   });
 
+  await test('Sektör farkı: 16 sektörün hepsinde strateji kararı, sektör kartı ve sektör olayı var; kartlar yalnızca o sektöre sahipken gelir', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      const ids = G.SECTORS.map(s => s.id), out = { noLever: [], noCard: [], noEvent: [], badKey: [], unsafeDef: [], leak: [] };
+      const keys = new Set(['demand', 'unit', 'rent', 'wage', 'spoil', 'vol', 'cap', 'E', 'popT']);
+      for (const id of ids) {
+        if (!G.SEC_LEVERS[id]) out.noLever.push(id);
+        else for (const L of G.SEC_LEVERS[id]) for (const o of L.opts) for (const k in o.fx) if (!keys.has(k)) out.badKey.push(id + '.' + o.id + '.' + k);
+        if (!G.CARDS.some(c => c.sector === id)) out.noCard.push(id);
+        if (!G.EVENTS.some(e => e.secs && e.secs.includes(id))) out.noEvent.push(id);
+      }
+      for (const c of G.CARDS) { const d = c.opts[c.def]; if (d.risky || (d.fx && d.fx.hearts) || (d.risk && d.risk.bad.hearts)) out.unsafeDef.push(c.id); }
+      // yalnızca büfesi olan oyuncuya başka sektörün kartı gelmez; büfe kartının etkisi büfeye uygulanır
+      const st = G.createState(5); G.act(st, 'enter', 'bufe'); st.day = 40;
+      const pool = G.CARDS.filter(c => c.sector && c.when(st)).map(c => c.id);
+      const sectorOf = (id) => (G.CARDS.find(c => c.id === id) || {}).sector;
+      for (let i = 0; i < 60; i++) { st.pending = null; st.lastCard = null; G.spawnCard(st, null); if (sectorOf(st.lastCard) && sectorOf(st.lastCard) !== 'bufe') out.leak.push(st.lastCard); }
+      st.pending = null; st.autoPolicies.crisis = 'manual'; G.spawnCard(st, 'bufe_mac'); const secs = st.pending && st.pending.secs;
+      return Object.assign(out, { pool, secs });
+    });
+    for (const k of ['noLever', 'noCard', 'noEvent', 'badKey', 'unsafeDef', 'leak']) assert.deepEqual(r[k], [], k + ': ' + JSON.stringify(r[k]));
+    assert.deepEqual(r.pool, ['bufe_mac']); assert.deepEqual(r.secs, ['bufe']);
+  });
+
+  await test('Sektör mekanikleri: müdavim fiyata, raf tazeliği stok fazlasına, araç yaşı bekletmeye, filo yıpranması kullanıma tepki verir; eylemler ve tedarik kesintisi', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      const mk = (sec) => { const st = G.createState(9); st.cash = G.SEC[sec].C * 20; st.rankIdx = 6; st.nextCard = 1e9; st.nextEvent = 1e9; G.act(st, 'enter', sec); const b = st.branches[0]; b.cashiers = 3; return { st, b }; };
+      const out = {};
+      // kafe: ucuz fiyat müdavim kazandırır, pahalı fiyat kaybettirir
+      { const a = mk('kafe'), c = mk('kafe'); a.b.price = G.SEC.kafe.P * 0.95; c.b.price = G.SEC.kafe.P * 1.4;
+        for (let d = 0; d < 60; d++) { for (const x of [a, c]) { x.b.stock = 1e6; G.simDay(x.st); } }
+        out.kafe = [a.b.mx.l, c.b.mx.l]; const l0 = c.b.mx.l, cash0 = c.st.cash; out.kafeAct = G.act(c.st, 'mech', c.b.id); out.kafeUp = c.b.mx.l - l0; out.kafePaid = cash0 - c.st.cash; }
+      // market: 20 günlük stok rafı bayatlatır ve fireyi artırır; reyon tazeleme düzeltir
+      { const m = mk('market'); for (let d = 0; d < 10; d++) G.simDay(m.st); m.b.stock = m.b.avgSales * 20;
+        for (let d = 0; d < 6; d++) G.simDay(m.st); out.fresh = m.b.mx.f; out.need = G.mechNeed(m.st, m.b); out.mAct = G.act(m.st, 'mech', m.b.id); out.fresh2 = m.b.mx.f; }
+      // galeri: bekleyen araç yaşlanır ve satışı düşürür; toptancıya verince yaş yarıya iner, nakit girer
+      { const g = mk('galeri'); g.b.stock = G.SEC.galeri.D * 200; for (let d = 0; d < 90; d++) G.simDay(g.st); out.age = g.b.mx.a; out.gDem = G.mechDemand(g.b);
+        const c0 = g.st.cash, s0 = g.b.stock; out.gAct = G.act(g.st, 'mech', g.b.id); out.age2 = g.b.mx.a; out.gCash = g.st.cash - c0; out.gVal = (s0 - g.b.stock) * G.unitCost(g.st, 'galeri'); }
+      // lojistik: elle yönetilen yoğun şubede yıpranma birikir, kapasite düşer; bakım sıfırlar. Kadro otomasyonu açıksa müdür kendisi yapar
+      { const l = mk('lojistik'); l.b.cashiers = 1; for (let d = 0; d < 120; d++) { l.b.stock = 1e9; G.simDay(l.st); } out.wear = l.b.mx.w; out.capM = G.mechCap(l.b);
+        out.lAct = G.act(l.st, 'mech', l.b.id); out.wear2 = l.b.mx.w;
+        const a = mk('lojistik'); a.b.cashiers = 1; a.b.autoStaff = true; let mx = 0; for (let d = 0; d < 200; d++) { a.b.stock = 1e9; G.simDay(a.st); mx = Math.max(mx, a.b.mx.w); } out.autoMax = mx; out.autoDid = a.b.mxAuto > 0; }
+      // tedarik: gıda üretimi stoksuz kalınca market iç tedariki kesilir ve haber verilir
+      { const st = G.createState(4); st.cash = 50e6; st.rankIdx = 6; st.nextCard = 1e9; st.nextEvent = 1e9; G.act(st, 'enter', 'market'); G.act(st, 'enter', 'gidauretim');
+        for (const b of st.branches) b.stock = 1e7; for (let d = 0; d < 5; d++) G.simDay(st); const cov1 = G.supplyFlow(st, 'gidauretim').cov;
+        const f = st.branches.find(b => b.sec === 'gidauretim'); f.stock = 0; G.simDay(st); G.simDay(st); const fl = G.supplyFlow(st, 'gidauretim');
+        out.sup = { cov1, cov2: fl.cov, dry: fl.dry, logged: st.log.some(x => /stoksuz kaldı/.test(x.text || x.t || x)) }; }
+      return out;
+    });
+    assert.ok(r.kafe[0] > 0.6 && r.kafe[1] < 0.2, 'müdavim ' + JSON.stringify(r.kafe));
+    assert.equal(r.kafeAct, true); assert.ok(Math.abs(r.kafeUp - 0.15) < 1e-9 && r.kafePaid > 0);
+    assert.ok(r.fresh < 0.8 && r.need, 'raf tazeliği ' + r.fresh); assert.equal(r.mAct, true); assert.equal(r.fresh2, 1);
+    assert.ok(r.age > 60 && r.gDem < 0.9, 'araç yaşı ' + r.age + ' ' + r.gDem); assert.equal(r.gAct, true);
+    assert.ok(Math.abs(r.age2 - r.age / 2) < 1e-6); assert.ok(Math.abs(r.gCash - r.gVal * 0.85) / r.gVal < 1e-6);
+    assert.ok(r.wear > 0.5 && r.capM < 0.85, 'yıpranma ' + r.wear); assert.equal(r.lAct, true); assert.equal(r.wear2, 0);
+    assert.ok(r.autoDid && r.autoMax < 0.56, 'müdür bakımı ' + r.autoMax);
+    assert.ok(r.sup.cov1 > 0.9 && r.sup.cov2 < 0.1 && r.sup.dry === 1 && r.sup.logged, JSON.stringify(r.sup));
+    // arayüz: şube kartında gösterge ve düğme
+    await page.evaluate(() => { const st = G.st; st.cash = 5e6; G.act(st, 'enter', 'kafe'); G.days(2); });
+    await page.click('[data-tab="sectors"]'); await page.click('[data-open="kafe"]');
+    assert.ok(await page.isVisible('#mechCard')); assert.ok(await page.isVisible('[data-mx]'));
+    const l0 = await page.evaluate(() => G.st.branches[0].mx.l);
+    await page.click('[data-a="mech"]');
+    assert.ok(await page.evaluate((l0) => G.st.branches[0].mx.l > l0, l0));
+  });
+
   // ---- v24 Aşama E: ilk 200 gün, sonuçların görünmesi, bildirimler ----
   await test('E kadro: kuyruktaki şubede kaçan kâr gösterilir, rehber adımı ancak kuyruk çözülünce geçer', async () => {
     await fresh('&auto');
@@ -2644,6 +2711,23 @@ async function run() {
     assert.equal(r.tipS, 'pay'); assert.ok(r.payP <= 1.0001 && r.karP > r.payP, 'öneri stratejinin fiyat bandında');
     assert.equal(r.def, 'dengeli'); assert.equal(r.oldS, 'dengeli'); assert.equal(r.oldK, null); assert.equal(r.keepS, 'pay');
     assert.deepEqual(r.band, [2, 5]);
+  });
+
+  await test('v25 strateji: kafe müdürü müdavimleri hesaba katar; kısa vadeli kâr onları eritir, dengeli korur', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const out = {};
+      for (const S of ['kar', 'dengeli']) {
+        const st = G.createState(7); st.cash = 1e9; st.nextEvent = 1e9; st.sectors.kafe.entered = true; st.sectors.kafe.strat = S;
+        st.branches.push({ id: st.nextId++, sec: 'kafe', reg: 'mahalle', lvl: 2, pop: 1, cashiers: 1, price: G.basePrice(st, 'kafe'), stock: G.SEC.kafe.D * 5, invested: 1,
+          autoStock: true, autoPrice: true, autoStaff: true, avgSales: G.SEC.kafe.D * 0.5, avgProfit: 0, last: { demand: 0, sold: 0, rev: 0, profit: 0 }, born: -99 });
+        let late = 0; for (let d = 0; d < 300; d++) { G.simDay(st); if (d >= 150) late += st.branches[0].last.profit; }
+        out[S] = { l: st.branches[0].mx.l, late: late / 150 };
+      }
+      return out;
+    });
+    assert.ok(r.dengeli.l > r.kar.l + 0.15, 'dengeli müdür müdavimleri korur ' + JSON.stringify(r));
+    assert.ok(r.dengeli.late > r.kar.late, 'uzun vadede dengeli kafe daha kârlı');
   });
 
   await test('v25 strateji arayüzü: sektör sayfasında seçilir, karşılaştırma ve şube kartında müdür planı görünür', async () => {

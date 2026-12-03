@@ -25,12 +25,13 @@ function simDay(st) {
     const lv = lvAll(st, b.sec); // v24: sektör kolu çarpanları
     const d = closed ? 0 : demandAt(st, b, b.price) * (1 + Math.min(0.9, s.vol * lv.vol) * hashNoise(st.seed, st.day, b.id)); // v8: sektöre özgü günlük dalgalanma
     const cap = capacity(b) * (1 - Math.min(LOAD_MAX, loadBySec[b.sec] || 0)); // v12: sözleşme işi şube kapasitesini bağlar
-    const sold = Math.min(d, cap, b.stock);
+    const s0 = b.stock, sold = Math.min(d, cap, b.stock);
     const rev = sold * b.price * leaderMul(st, b); // Pazar Lideri bölgelerde ciro +%15
     b.stock -= sold;
     const wages = closed ? 0 : wagesOf(st, b), rent = rentOf(st, b);
     st.cash += rev - wages - rent; report.wages += wages; report.brRent += rent;
-    const waste = closed ? 0 : b.stock * s.spoil * lv.spoil * (1 - 0.1 * csl(st, 'logi')); b.stock -= waste; // v8: taze ürün bozulur; fazla stok tutmak maliyetlidir
+    const ms = mechSpoil(b); // sektör mekaniği: market raf tazeliği fireyi, galeride bekleyen araç değer kaybını artırır
+    const waste = closed ? 0 : b.stock * (s.spoil * lv.spoil * (1 - 0.1 * csl(st, 'logi')) * (ms ? ms.mul : 1) + (ms ? ms.add : 0)); b.stock -= waste; // v8: taze ürün bozulur; fazla stok tutmak maliyetlidir
     const profit = rev - sold * u - waste * u - wages - rent;
     dayProfit += profit; report.bySec[b.sec] = (report.bySec[b.sec] || 0) + profit;
     report.rev += rev; report.revBySec[b.sec] = (report.revBySec[b.sec] || 0) + rev; // v18: panel grafikleri için ciro
@@ -54,6 +55,7 @@ function simDay(st) {
       const q = buyStockQty(st, b, b.avgSales * sb[1] - b.stock, branchProfitable(b) ? supFloor : 0);
       if (q > 0) { b.last.restocked = q; report.restocks.push(b.id); }
     }
+    if (!closed) mechTick(st, b, d, cap, sold); // sektöre özgü canlı gösterge
     // v24: stok bittiğinde (otomatik stokta nakit yetmediğinde de) bir kez bildir; stok gelince yeniden kurulur
     if (b.last.stockout && !b.outWarn) { b.outWarn = true; report.stockOut.push(b.id); } else if (!b.last.stockout && b.stock > 0) b.outWarn = false;
     // v9: elle stoklanan şubede stok azalınca bir kez uyar (stok toparlanınca uyarı yeniden kurulur)
