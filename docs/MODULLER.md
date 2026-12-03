@@ -6,8 +6,8 @@ Oyun derleme adımı olmadan çalışır: `public/index.html`, aşağıdaki dosy
 
 | # | Dosya | Boyut | İçerik |
 |---|---|---|---|
-| 1 | `public/js/data/sectors.js` | 15.8 KB | Sektör tanımları (SECTORS), ekonomik profiller, sektör kaldıraçları (SEC_LEVERS) ve temel sabitler. |
-| 2 | `public/js/data/events-cards.js` | 16.3 KB | Kariyer merdiveni (RANKS), pasif olaylar (EVENTS), karar kartları (CARDS) ve holding sinerjileri. |
+| 1 | `public/js/data/sectors.js` | 24.0 KB | Sektör tanımları (SECTORS), ekonomik profiller, sektör kaldıraçları (SEC_LEVERS) ve temel sabitler. |
+| 2 | `public/js/data/events-cards.js` | 30.4 KB | Kariyer merdiveni (RANKS), pasif olaylar (EVENTS), karar kartları (CARDS) ve holding sinerjileri. |
 | 3 | `public/js/data/finance-assets.js` | 8.8 KB | Kredi süreleri, prestij perkleri, kulis haberleri, hisseler, gayrimenkul, koleksiyon ve vergi dilimleri. |
 | 4 | `public/js/engine/macro-supply.js` | 11.4 KB | v19 makroekonomi (enflasyon, kur, petrol, faiz, econTick) ve v20 tedarik zinciri. |
 | 5 | `public/js/data/holding-defs.js` | 13.1 KB | C-Level, kurul, mega projeler, bölgeler, bölge kuralları, profiller, uzmanlaşma, ihale ve pazarlık sabitleri, RNG. |
@@ -50,7 +50,7 @@ Oyun derleme adımı olmadan çalışır: `public/index.html`, aşağıdaki dosy
 
 ### `public/js/data/events-cards.js`
 
-`RANKS`, `RANK_INFO`, `SECTOR_RANK`, `BANK_RANK`, `MA_RANK`, `CSUITE_RANK`, `MEGA_RANK`, `EVENTS`, `FOOD`, `ownedSecs`, `pickOwned`, `secNames`, `noMgrFrac`, `CARDS`, `CARD`, `SYNERGIES`, `SYN`, `synergyProgress`, `refreshSynergy`
+`RANKS`, `RANK_INFO`, `SECTOR_RANK`, `BANK_RANK`, `MA_RANK`, `CSUITE_RANK`, `MEGA_RANK`, `EVENTS`, `FOOD`, `ownedSecs`, `pickOwned`, `secNames`, `noMgrFrac`, `CARDS`, `hasSec`, `secCard`, `CARD`, `SYNERGIES`, `SYN`, `synergyProgress`, `refreshSynergy`
 
 ### `public/js/data/finance-assets.js`
 

@@ -2417,6 +2417,30 @@ async function run() {
     for (const [k, v] of Object.entries(r)) for (const x of v) assert.ok(x > 0.7 && x < 1.3, k + ' ' + JSON.stringify(v));
   });
 
+  await test('Sektör farkı: 16 sektörün hepsinde strateji kararı, sektör kartı ve sektör olayı var; kartlar yalnızca o sektöre sahipken gelir', async () => {
+    await fresh('&auto');
+    const r = await page.evaluate(() => {
+      const ids = G.SECTORS.map(s => s.id), out = { noLever: [], noCard: [], noEvent: [], badKey: [], unsafeDef: [], leak: [] };
+      const keys = new Set(['demand', 'unit', 'rent', 'wage', 'spoil', 'vol', 'cap', 'E', 'popT']);
+      for (const id of ids) {
+        if (!G.SEC_LEVERS[id]) out.noLever.push(id);
+        else for (const L of G.SEC_LEVERS[id]) for (const o of L.opts) for (const k in o.fx) if (!keys.has(k)) out.badKey.push(id + '.' + o.id + '.' + k);
+        if (!G.CARDS.some(c => c.sector === id)) out.noCard.push(id);
+        if (!G.EVENTS.some(e => e.secs && e.secs.includes(id))) out.noEvent.push(id);
+      }
+      for (const c of G.CARDS) { const d = c.opts[c.def]; if (d.risky || (d.fx && d.fx.hearts) || (d.risk && d.risk.bad.hearts)) out.unsafeDef.push(c.id); }
+      // yalnızca büfesi olan oyuncuya başka sektörün kartı gelmez; büfe kartının etkisi büfeye uygulanır
+      const st = G.createState(5); G.act(st, 'enter', 'bufe'); st.day = 40;
+      const pool = G.CARDS.filter(c => c.sector && c.when(st)).map(c => c.id);
+      const sectorOf = (id) => (G.CARDS.find(c => c.id === id) || {}).sector;
+      for (let i = 0; i < 60; i++) { st.pending = null; st.lastCard = null; G.spawnCard(st, null); if (sectorOf(st.lastCard) && sectorOf(st.lastCard) !== 'bufe') out.leak.push(st.lastCard); }
+      st.pending = null; st.autoPolicies.crisis = 'manual'; G.spawnCard(st, 'bufe_mac'); const secs = st.pending && st.pending.secs;
+      return Object.assign(out, { pool, secs });
+    });
+    for (const k of ['noLever', 'noCard', 'noEvent', 'badKey', 'unsafeDef', 'leak']) assert.deepEqual(r[k], [], k + ': ' + JSON.stringify(r[k]));
+    assert.deepEqual(r.pool, ['bufe_mac']); assert.deepEqual(r.secs, ['bufe']);
+  });
+
   // ---- v24 Aşama E: ilk 200 gün, sonuçların görünmesi, bildirimler ----
   await test('E kadro: kuyruktaki şubede kaçan kâr gösterilir, rehber adımı ancak kuyruk çözülünce geçer', async () => {
     await fresh('&auto');

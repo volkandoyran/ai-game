@@ -152,6 +152,111 @@ const SEC_LEVERS = {
         { id: 'fine', name: 'Fine dining', txt: 'Kapasite −%40, birim maliyet +%40; müşteri fiyata az duyarlı, sadakat yüksek. Fiyatı yükseltmeden kâr etmez.', fx: { cap: 0.6, unit: 1.4, E: 0.75, popT: 0.2 } },
       ] },
   ],
+  // ---- sektör kararları, 2. bölüm: kalan sekiz sektör ----
+  butik: [
+    { id: 'koleksiyon', icon: '👗', name: 'Koleksiyon', txt: 'Ne sıklıkla ve hangi kalitede ürün getirdiğin moda riskini belirler.',
+      opts: [
+        { id: 'sezon', name: 'Sezonluk', txt: 'Yılda iki koleksiyon: dengeli.', fx: {} },
+        { id: 'hizli', name: 'Hızlı moda', txt: 'Her ay yeni ürün: talep +%18, birim maliyet −%10; ama trend kaçarsa satış çok dalgalı ve sadakat düşük.', fx: { demand: 1.18, unit: 0.9, vol: 1.6, popT: -0.1 } },
+        { id: 'tasarim', name: 'Tasarımcı işbirliği', txt: 'Talep −%25, birim maliyet +%20; müşteri fiyata az duyarlı ve sadık. Fiyatı yükseltmezsen zarar.', fx: { demand: 0.75, unit: 1.2, E: 0.7, popT: 0.15 } },
+      ] },
+    { id: 'kanal', icon: '🛍️', name: 'Satış kanalı', txt: 'Online satış vitrini büyütür ama iade ve kargo ekibi ister.',
+      opts: [
+        { id: 'magaza', name: 'Yalnız mağaza', txt: 'Dengeli.', fx: {} },
+        { id: 'online', name: 'Mağaza + online', txt: 'Talep +%14, mağaza küçülür (kira −%20), ama kargo ve iade ekibiyle maaş +%20, satış daha dalgalı.', fx: { demand: 1.14, rent: 0.8, wage: 1.2, vol: 1.3 } },
+      ] },
+  ],
+  tekstil: [
+    { id: 'uretim', icon: '🧵', name: 'Üretim modeli', txt: 'Fason üretim güvenli, kendi markan riskli ama kârlı.',
+      opts: [
+        { id: 'fason', name: 'Fason üretim', txt: 'Markalar için dikersin: dengeli.', fx: {} },
+        { id: 'marka', name: 'Kendi markan', txt: 'Talep −%12, tasarım maliyeti +%8; müşteri fiyata az duyarlı, sadakat yüksek.', fx: { demand: 0.88, unit: 1.08, E: 0.8, popT: 0.1 } },
+        { id: 'ihracat', name: 'İhracata yönel', txt: 'Talep +%20, ama yabancı alıcı pazarlıkçı (fiyata duyarlı) ve siparişler dalgalı.', fx: { demand: 1.2, E: 1.15, vol: 1.6 } },
+      ] },
+    { id: 'makine', icon: '⚙️', name: 'Atölye', txt: 'Makineleşme işçilik maliyetini düşürür ama büyük tesis ister.',
+      opts: [
+        { id: 'emek', name: 'Emek yoğun', txt: 'Dengeli.', fx: {} },
+        { id: 'makine', name: 'Makineleşmiş hat', txt: 'İşçilik −%30, ekip kapasitesi +%10; tesis kirası ×1,8.', fx: { wage: 0.7, cap: 1.1, rent: 1.8 } },
+      ] },
+  ],
+  gidauretim: [
+    { id: 'urun', icon: '🥫', name: 'Ürün hattı', txt: 'Hangi ürünü ürettiğin marjı ve kime satabildiğini belirler.',
+      opts: [
+        { id: 'temel', name: 'Temel gıda', txt: 'Un, makarna, konserve: dengeli.', fx: {} },
+        { id: 'organik', name: 'Organik', txt: 'Hammadde +%22, talep −%10; müşteri fiyata az duyarlı ve sadık.', fx: { unit: 1.22, demand: 0.9, E: 0.75, popT: 0.1 } },
+        { id: 'ozel', name: 'Market özel markası', txt: 'Zincir marketler için üretirsin: talep +%18 ve istikrarlı, ama alıcı fiyat kırar (fiyata çok duyarlı).', fx: { demand: 1.18, E: 1.3, vol: 0.6 } },
+      ] },
+    { id: 'paket', icon: '📦', name: 'Paketleme', txt: 'Uzun raf ömrü fireyi azaltır ama ambalaj pahalıdır.',
+      opts: [
+        { id: 'standart', name: 'Standart', txt: 'Dengeli.', fx: {} },
+        { id: 'uzun', name: 'Uzun raf ömrü', txt: 'Bozulma −%80, ambalaj maliyeti +%4.', fx: { spoil: 0.2, unit: 1.04 } },
+      ] },
+  ],
+  saglik: [
+    { id: 'kurum', icon: '🏥', name: 'Kurum tipi', txt: 'Kimden para aldığın hasta sayısını ve fiyat serbestliğini belirler.',
+      opts: [
+        { id: 'ozel', name: 'Özel hastane', txt: 'Dengeli.', fx: {} },
+        { id: 'sgk', name: 'SGK anlaşmalı', txt: 'Hasta +%30 ve çok istikrarlı, ama fiyatı devlet belirler (fiyata çok duyarlı), itibar biraz düşer.', fx: { demand: 1.3, E: 1.35, vol: 0.5, popT: -0.05 } },
+        { id: 'butik', name: 'Butik klinik', txt: 'Hasta −%20, uzman maaşı +%10; hasta fiyata çok az duyarlı, sadakat yüksek.', fx: { demand: 0.8, wage: 1.1, E: 0.6, popT: 0.15 } },
+      ] },
+    { id: 'kadro', icon: '🩺', name: 'Hekim kadrosu', txt: 'Kadrolu hekim ucuzdur; ünlü uzmanlar hasta çeker ama pahalıdır.',
+      opts: [
+        { id: 'kadrolu', name: 'Kadrolu hekimler', txt: 'Dengeli.', fx: {} },
+        { id: 'unlu', name: 'Ünlü uzmanlar', txt: 'Talep +%12 ve sadakat yüksek, maaş +%45.', fx: { demand: 1.12, wage: 1.45, popT: 0.1 } },
+      ] },
+  ],
+  turizm: [
+    { id: 'konsept', icon: '🏨', name: 'Otel konsepti', txt: 'Konsept doluluğu, maliyeti ve mevsim etkisini değiştirir.',
+      opts: [
+        { id: 'sehir', name: 'Şehir oteli', txt: 'Dengeli.', fx: {} },
+        { id: 'hepsi', name: 'Her şey dahil', txt: 'Doluluk +%25, yiyecek-içecek maliyeti +%22; müşteri fiyata duyarlı, sezon dalgalanması büyük.', fx: { demand: 1.25, unit: 1.22, E: 1.15, vol: 1.4 } },
+        { id: 'butik', name: 'Butik otel', txt: 'Oda −%35 (kapasite), müşteri fiyata az duyarlı ve sadık; kira +%40.', fx: { cap: 0.65, E: 0.8, popT: 0.15, rent: 1.4 } },
+      ] },
+    { id: 'kanal', icon: '🧳', name: 'Satış kanalı', txt: 'Acenteler oda doldurur ama komisyon alır.',
+      opts: [
+        { id: 'acente', name: 'Tur acenteleri', txt: 'Dengeli.', fx: {} },
+        { id: 'direkt', name: 'Kendi siten', txt: 'Komisyon yok (birim maliyet −%12), ama doluluk −%10 ve satış daha dalgalı.', fx: { unit: 0.88, demand: 0.9, vol: 1.3 } },
+      ] },
+  ],
+  enerji: [
+    { id: 'kaynak', icon: '⚡', name: 'Üretim kaynağı', txt: 'Santralin yakıtı maliyeti, istikrarı ve itibarı belirler.',
+      opts: [
+        { id: 'gaz', name: 'Doğalgaz', txt: 'Dengeli.', fx: {} },
+        { id: 'yenilenebilir', name: 'Güneş ve rüzgâr', txt: 'Yakıt yok (birim maliyet −%12), ama tesis kirası ×1,8 ve üretim hava durumuna göre dalgalı; itibar yükselir.', fx: { unit: 0.88, rent: 1.8, vol: 3, popT: 0.1 } },
+        { id: 'komur', name: 'Kömür', txt: 'Birim maliyet −%6, ama çevre tepkisi: itibar düşük, müşteri fiyata daha duyarlı.', fx: { unit: 0.94, popT: -0.15, E: 1.1 } },
+      ] },
+    { id: 'satis', icon: '📈', name: 'Satış', txt: 'Uzun vadeli anlaşma istikrar verir; spot piyasa fırsatları yakalar.',
+      opts: [
+        { id: 'spot', name: 'Spot piyasa', txt: 'Dengeli.', fx: {} },
+        { id: 'anlasma', name: 'Uzun vadeli anlaşma', txt: 'Satış çok istikrarlı (oynaklık −%70) ve alıcı fiyata az duyarlı, ama talep −%6.', fx: { vol: 0.3, E: 0.85, demand: 0.94 } },
+      ] },
+  ],
+  medya: [
+    { id: 'yayin', icon: '📺', name: 'Yayın çizgisi', txt: 'İçerik reklamverenin kim olacağını ve izleyici sadakatini belirler.',
+      opts: [
+        { id: 'genel', name: 'Genel eğlence', txt: 'Dengeli.', fx: {} },
+        { id: 'haber', name: 'Haber kanalı', txt: 'İzleyici sadık ve istikrarlı (oynaklık −%50), ama reklam talebi −%10.', fx: { vol: 0.5, popT: 0.1, demand: 0.9 } },
+        { id: 'dijital', name: 'Dijital platform', txt: 'Reklam talebi +%18, içerik üretimi maaşı +%20; izleyici kolay kaçar (dalgalı).', fx: { demand: 1.18, wage: 1.2, vol: 1.6, popT: -0.05 } },
+      ] },
+    { id: 'icerik', icon: '🎬', name: 'İçerik', txt: 'Kendi yapımın pahalı ama izleyiciyi bağlar.',
+      opts: [
+        { id: 'satin', name: 'Satın alınan içerik', txt: 'Dengeli.', fx: {} },
+        { id: 'yapim', name: 'Kendi yapımların', txt: 'Yapım maliyeti +%40; reklamveren fiyata az duyarlı, talep +%5, sadakat yüksek.', fx: { unit: 1.4, E: 0.9, demand: 1.05, popT: 0.1 } },
+      ] },
+  ],
+  telekom: [
+    { id: 'ag', icon: '📡', name: 'Şebeke', txt: 'Kendi şebeken pahalı ama hızlı; kiralık altyapı ucuz ama sınırlı.',
+      opts: [
+        { id: 'kendi', name: 'Kendi şebeken', txt: 'Dengeli.', fx: {} },
+        { id: 'kiralik', name: 'Kiralık altyapı', txt: 'Tesis kirası −%40, ama hat başı ücret +%15 ve kapasite −%10.', fx: { rent: 0.6, unit: 1.15, cap: 0.9 } },
+        { id: 'fiber', name: 'Fiber yatırımı', txt: 'Talep +%8, abone fiyata az duyarlı ve sadık; teknik ekip maaşı +%40.', fx: { demand: 1.08, E: 0.9, popT: 0.1, wage: 1.4 } },
+      ] },
+    { id: 'tarife', icon: '💳', name: 'Tarife', txt: 'Faturalı abone sadık, faturasız abone çok ama kararsız.',
+      opts: [
+        { id: 'faturali', name: 'Faturalı', txt: 'Dengeli.', fx: {} },
+        { id: 'faturasiz', name: 'Faturasız kampanyalar', txt: 'Abone +%22, ama fiyata çok duyarlı, sadakat düşük, satış dalgalı.', fx: { demand: 1.22, E: 1.2, popT: -0.1, vol: 2 } },
+      ] },
+  ],
 };
 const leverOf = (st, sec, L) => { const sc = st.sectors[sec], i = sc && sc.lv && sc.lv[L.id]; return L.opts[i != null && L.opts[i] ? i : (L.def || 0)]; };
 // sıcak yol: çarpanlar sektör başına önbelleğe alınır; kol değişince (setLever/migrate) lvVer artar
