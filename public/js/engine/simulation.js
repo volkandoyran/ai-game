@@ -15,7 +15,7 @@ function simDay(st) {
   // v6: dalgalı tedarik bölgelerinde günün maliyet çarpanı
   st.supplyDay = {};
   for (const id in REG_RULES) { const sp = REG_RULES[id].supply; if (sp) st.supplyDay[id] = sp[0] + rnd(st) * (sp[1] - sp[0]); }
-  const supFloor = Math.min(0, st.cash) - supplierLine(st);
+  const supFloor = supplierFloor(st);
   const loadBySec = {}; for (const c of st.contracts) if (c.load && !loadBySec[c.sec]) loadBySec[c.sec] = secLoad(st, c.sec); // v7: bugün tedarikçi vadesiyle inilebilecek en düşük kasa
   for (const b of st.branches) {
     const s = SEC[b.sec];
@@ -51,7 +51,7 @@ function simDay(st) {
     // otomatik stok: stok 2 günlük satışın altına inerse 5 günlüğe tamamla
     const sb = b.autoStock ? stockBand(st, b) : null; // v25: sadakat stratejisi daha geniş stok tutar
     if (sb && b.stock < b.avgSales * sb[0]) {
-      const q = buyStockQty(st, b, b.avgSales * sb[1] - b.stock, (b.avgProfit == null ? b.last.profit : b.avgProfit) > 0 ? supFloor : 0);
+      const q = buyStockQty(st, b, b.avgSales * sb[1] - b.stock, branchProfitable(b) ? supFloor : 0);
       if (q > 0) { b.last.restocked = q; report.restocks.push(b.id); }
     }
     // v24: stok bittiğinde (otomatik stokta nakit yetmediğinde de) bir kez bildir; stok gelince yeniden kurulur
@@ -130,6 +130,11 @@ function simDay(st) {
 
   // kurumlar vergisi: 30 günde bir, dönem kârının %20'si; zarar sonraki döneme devreder
   st.taxAcc += dayProfit;
+  // v25: vergi günü yaklaşırken tahmini tutar kasayı aşıyorsa önceden uyar (büyümeye harcamadan önce kasayı korusun)
+  if ((st.day + TAX_WARN_DAYS) % TAX_PERIOD === 0 && st.taxAcc > 0) {
+    const est = periodTax(st, st.taxAcc * TAX_PERIOD / (TAX_PERIOD - TAX_WARN_DAYS)) * econOf(st).taxAdj;
+    if (est > Math.max(0, st.cash) * 0.8) log(st, '🧾 ' + TAX_WARN_DAYS + ' gün sonra kurumlar vergisi: tahminen ' + money(est) + ', kasada ' + money(Math.max(0, st.cash)) + ' var. Yeni yatırım yapmadan önce vergiyi ayır; kasa yetmezse kalan vergi borcuna yazılır (aylık %2,5 zam).', 'bad');
+  }
   if (st.day % TAX_PERIOD === 0) {
     if (st.taxAcc > 0) {
       const inc = Math.max(0, Math.min(1, st.taxIncAcc / st.taxAcc)); // v19: teşvikli sektör payı

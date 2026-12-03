@@ -256,16 +256,16 @@ Sadece teknik tasarım planını yaz.
   console.log('Oyun başarıyla public/index.html olarak kaydedildi!');
 
   if (process.env.SUMMARY_FILE) {
-    const link = process.env.PAGES_URL ? `\n\n🎮 Oyna: ${process.env.PAGES_URL}` : '';
+    const link = process.env.PAGES_URL ? `\n\n🎮 PR birleştirilince oyun burada güncellenir: ${process.env.PAGES_URL}` : '';
     const team = geminiModel ? `${CLAUDE_MODEL} + ${geminiModel}` : `${CLAUDE_MODEL}, Gemini kullanılamadı`;
     const qaLine = qaSkipped
       ? '⚠️ **YAPILMADI** (Gemini kullanılamadı). Bu sürüm yapay zekâ QA onayı almadı; yalnızca sözdizimi kontrolü ve otomatik tarayıcı testleri çalıştı.'
       : 'ONAYLANDI';
     const summary =
-      `${qaSkipped ? '⚠️ Oyun güncellendi, ancak kalite kontrol atlandı' : '✅ Oyun güncellendi'} (${team}).${link}\n\n` +
+      `${qaSkipped ? '⚠️ Yeni sürüm hazır, ancak kalite kontrol atlandı' : '✅ Yeni sürüm hazır'} (${team}). Henüz yayında değil: açılan PR'ı birleştirdiğinde yayınlanır.${link}\n\n` +
       `**Kalite kontrol:** ${qaLine}` +
       (fixed ? '\n\n_İlk sürümde hata bulundu, otomatik bir düzeltme turu yapıldı._' : '') +
-      `\n\nDeğişiklik istemek için bu issue'ya yorum yazman yeterli.`;
+      `\n\nDeğişiklik istemek için bu issue'ya yorum yazman yeterli; yeni sürüm aynı PR'a eklenir.`;
     fs.writeFileSync(process.env.SUMMARY_FILE, summary, 'utf8');
   }
 }
@@ -389,17 +389,17 @@ Mevcut oyunu koru; yalnızca istenen değişiklikleri ve gerekli düzeltmeleri p
   console.log('Yazılan dosyalar:', written.join(', '));
 
   if (process.env.SUMMARY_FILE) {
-    const link = process.env.PAGES_URL ? `\n\n🎮 Oyna: ${process.env.PAGES_URL}` : '';
+    const link = process.env.PAGES_URL ? `\n\n🎮 PR birleştirilince oyun burada güncellenir: ${process.env.PAGES_URL}` : '';
     const team = geminiModel ? `${CLAUDE_MODEL} + ${geminiModel}` : `${CLAUDE_MODEL}, Gemini kullanılamadı`;
     const qaLine = qaSkipped
       ? '⚠️ **YAPILMADI** (Gemini kullanılamadı). Bu sürüm yapay zekâ QA onayı almadı; yalnızca yapı/sözdizimi kontrolü ve otomatik tarayıcı testleri çalıştı.'
       : 'ONAYLANDI';
     const summary =
-      `${qaSkipped ? '⚠️ Oyun güncellendi, ancak kalite kontrol atlandı' : '✅ Oyun güncellendi'} (${team}).${link}\n\n` +
+      `${qaSkipped ? '⚠️ Yeni sürüm hazır, ancak kalite kontrol atlandı' : '✅ Yeni sürüm hazır'} (${team}). Henüz yayında değil: açılan PR'ı birleştirdiğinde yayınlanır.${link}\n\n` +
       `**Değişen dosyalar:** ${written.map((f) => '`' + f + '`').join(', ')}\n\n` +
       `**Kalite kontrol:** ${qaLine}` +
       (fixed ? '\n\n_İlk sürümde hata bulundu, otomatik bir düzeltme turu yapıldı._' : '') +
-      `\n\nDeğişiklik istemek için bu issue'ya yorum yazman yeterli.`;
+      `\n\nDeğişiklik istemek için bu issue'ya yorum yazman yeterli; yeni sürüm aynı PR'a eklenir.`;
     fs.writeFileSync(process.env.SUMMARY_FILE, summary, 'utf8');
   }
 }

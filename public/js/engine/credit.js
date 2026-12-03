@@ -13,16 +13,28 @@ function loanLimit(st) { return bankOpen(st) ? creditRoom(st) : 0; }
 // Esnaf kredisi: Banka açılmadan önce, aktif kredin yokken tek seferde küçük bir başlangıç kredisi (90 gün, sabit faiz).
 const STARTER_LOAN = 50e3, STARTER_TERM = 1;
 const starterLoan = (st) => (bankOpen(st) || st.loans.length ? 0 : Math.min(STARTER_LOAN, Math.floor(creditRoom(st) / 1000) * 1000));
-// v7: tedarikçi vadesi. Otomatik stok, kasa geçici olarak eksiye düşse de kârlı şubeleri günde en çok 3 günlük satışla besleyebilir;
+// v7: tedarikçi vadesi. Kasa geçici olarak eksiye düşse de kârlı şubeler günde en çok 3 günlük satış kadar stok alabilir;
 // toplam eksi bakiye şirket varlıklarının %60'ını (kredi borcu düşülmüş) aşamaz: kredi limitini delmenin yolu değildir.
 // Eksi bakiyenin güven (❤) cezası aynen sürer; vade yalnızca kârlı şubelerin stoksuz kalıp batma sarmalını keser.
+// v25: vade elle stoklanan şubelere de açık (📦 Stok al ve Toplu Stok Siparişi). Otomasyon bir kolaylıktır, finansman ayrıcalığı değil:
+// büyük bir vergi ya da kart gideri kasayı eksiye düşürünce elle oynayan oyuncu da şubelerini besleyip toparlanabilir.
 const SUPPLIER_DAYS = 3;
+const branchProfitable = (b) => (b.avgProfit == null ? b.last.profit : b.avgProfit) > 0;
 function supplierLine(st) {
   let need = 0;
-  for (const b of st.branches) if (b.autoStock && (b.avgProfit == null ? b.last.profit : b.avgProfit) > 0) need += b.avgSales * branchUnit(st, b) * SUPPLIER_DAYS;
+  for (const b of st.branches) if (branchProfitable(b)) need += b.avgSales * branchUnit(st, b) * SUPPLIER_DAYS;
   const gross = Math.max(0, companyValue(st) + loanDebt(st) - Math.min(0, st.cash));
   return Math.min(need, Math.max(0, gross * 0.6 - loanDebt(st) - Math.max(0, -st.cash)));
 }
+// Bugün tedarikçi vadesiyle inilebilecek en düşük kasa. Aynı gün otomatik ve elle alımlar toplamda bir günlük vadeyi
+// (3 günlük satış) aşamaz: buyStockQty kasayı eksiye ne kadar ittiğini günün sayacına yazar. Sayaç kayda yazılmaz.
+const SUP_USED = new WeakMap();
+const supUsedToday = (st) => { const u = SUP_USED.get(st); return u && u.d === st.day ? u.v : 0; };
+function supplierFloor(st) { return Math.min(0, st.cash) - Math.max(0, supplierLine(st) - supUsedToday(st)); }
+function supplierDrew(st, cashBefore) {
+  const v = Math.max(0, -st.cash) - Math.max(0, -cashBefore); if (v > 0) SUP_USED.set(st, { d: st.day, v: supUsedToday(st) + v });
+}
+const stockFloor = (st, b) => (branchProfitable(b) ? supplierFloor(st) : 0);
 const propPrice = (st, type) => PROP[type].price * st.priceMul * capexMul(st) * (1 + 0.1 * st.props.filter(x => x.type === type).length) * crisisMul(st, 'prop');
 const periodTax = (st, profit) => bracketTax(profit) * (1 - 0.04 * csl(st, 'cfo'));
 const loanRate = (st, t) => LOAN_TERMS[t].rate * (1 + (50 - st.rep) / 100) * (1 - 0.2 * pk(st, 'bank')) * (1 - 0.08 * csl(st, 'cfo')) * (megaDone(st, 'banka') ? 0.6 : 1) * crisisMul(st, 'rate') * rateIdx(st);
@@ -116,7 +128,7 @@ function payCalendar(st, days) {
 function altFinance(st) {
   const out = [];
   if (st.personalWealth >= 1000) out.push({ k: 'inject', text: '👛 Sermaye artırımı: kişisel servetinden (' + money(st.personalWealth) + ') şirkete faizsiz aktar.', amt: st.personalWealth });
-  const sl = supplierLine(st); if (sl > 0) out.push({ k: 'supplier', text: '🚚 Tedarikçi vadesi: otomatik stoklu kârlı şubeler kasa eksiye düşse de ' + money(sl) + ' kadar stok alabilir (eksi kasa günlük faiz ve ❤ riski taşır).', amt: sl });
+  const sl = supplierLine(st); if (sl > 0) out.push({ k: 'supplier', text: '🚚 Tedarikçi vadesi: kârlı şubeler (otomatik ya da elle stoklu) kasa eksiye düşse de ' + money(sl) + ' kadar stok alabilir (eksi kasa günlük faiz ve ❤ riski taşır).', amt: sl });
   const weak = st.branches.filter(b => b.avgProfit < 0 && st.day - (b.born || 0) > (SEC[b.sec].ramp || 0) + LOSS_ALERT_DAYS).sort((a, b) => a.avgProfit - b.avgProfit)[0];
   if (weak && st.branches.length > 1) out.push({ k: 'sell', id: weak.id, text: '📉 Zarar eden ' + SEC[weak.sec].name + ' #' + weak.id + ' (günde ' + money(weak.avgProfit) + '): satarsan ' + money(weak.invested * 0.5) + ' nakit.', amt: weak.invested * 0.5 });
   const pv = portfolioValue(st); if (pv > 0) out.push({ k: 'stocks', text: '📈 Borsadaki hisselerin: ' + money(pv) + ' (Finans › Borsa).', amt: pv });
