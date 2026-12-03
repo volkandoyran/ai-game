@@ -38,19 +38,22 @@ const ACTIONS = {
     days = STOCK_DAYS.includes(days) ? days : 5;
     const want = Math.max(0, stockDaily(b) * days - b.stock);
     if (want < 1e-6) return 'Stok zaten ' + days + ' günlük.';
-    const q = buyStockQty(st, b, want);
+    const q = buyStockQty(st, b, want, stockFloor(st, b)); // v25: kârlı şubede tedarikçi vadesi
     if (q > 0) b.lowWarn = false;
-    return q > 0 ? true : 'Stok alacak nakit yok.';
+    return q > 0 ? true : 'Stok alacak nakit yok' + (branchProfitable(b) ? ' ve tedarikçi vadesi dolu.' : '. Şube zarar ettiği için tedarikçi vade vermiyor.');
   },
   // v9: toplu stok siparişi. Sektördeki (sec yoksa tüm) elle stoklanan şubeleri hedef güne tamamlar; nakit yetmezse eşit oranda dağıtır.
   stockAll(st, sec, days) {
     days = STOCK_DAYS.includes(days) ? days : 5;
     const plan = stockAllPlan(st, sec, days);
     if (!plan.items.length) return 'Elle stoklanan ve eksiği olan şube yok.';
-    if (st.cash <= 0) return 'Stok alacak nakit yok.';
-    const f = Math.min(1, st.cash / plan.cost);
-    for (const it of plan.items) { buyStockQty(st, it.b, it.q * f); it.b.lowWarn = false; }
-    log(st, '📦 Toplu stok siparişi: ' + plan.items.length + ' şube, ' + days + ' günlük, ' + money(plan.cost * f) + (f < 1 ? ' (nakit yettiği kadar %' + Math.round(f * 100) + ')' : '') + '.', '');
+    // v25: kârlı şubeler tedarikçi vadesiyle (kasa eksiye düşse de) alır; zarar edenler yalnızca nakitle
+    const floor = plan.items.some(it => branchProfitable(it.b)) ? supplierFloor(st) : 0;
+    if (st.cash - floor <= 0) return 'Stok alacak nakit yok' + (floor < 0 ? ' ve tedarikçi vadesi dolu.' : '.');
+    const c0 = st.cash, f = Math.min(1, (st.cash - floor) / plan.cost);
+    for (const it of plan.items) { buyStockQty(st, it.b, it.q * f, branchProfitable(it.b) ? floor : 0); it.b.lowWarn = false; }
+    const spent = c0 - st.cash; if (spent <= 0) return 'Stok alacak nakit yok.';
+    log(st, '📦 Toplu stok siparişi: ' + plan.items.length + ' şube, ' + days + ' günlük, ' + money(spent) + (f < 1 ? ' (nakit ve vade yettiği kadar %' + Math.round(f * 100) + ')' : '') + (st.cash < 0 ? '. Bir kısmı tedarikçi vadesiyle: kasa eksiye düştü, 10 günde artıya dönmeli' : '') + '.', st.cash < 0 ? 'bad' : '');
     return true;
   },
   price(st, id, dir) {
