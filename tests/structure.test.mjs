@@ -61,6 +61,15 @@ test('docs/MODULLER.md güncel (npm run map)', () => {
   assert.equal(cur, renderMap(readModules(PUB)), 'docs/MODULLER.md güncel değil; çalıştır: npm run map');
 });
 
+test('yapay zekâ iş akışı main\'e yazmaz, PR açar', () => {
+  const wf = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'build-game.yml'), 'utf8');
+  assert.match(wf, /gh pr create/, 'build-game.yml PR açmalı');
+  for (const line of wf.split('\n').filter((l) => /\bgit push\b/.test(l) && !l.trim().startsWith('#'))) {
+    assert.match(line, /HEAD:refs\/heads\/\$BRANCH/, 'git push yalnızca PR dalına gidebilir: ' + line.trim());
+  }
+  assert.match(wf, /b="ai\/issue-/, 'PR dalı ai/issue-N olmalı');
+});
+
 for (const [s, n] of results) console.log(s + ' ' + n);
 const failed = results.filter((r) => r[0] === '✗').length;
 console.log('\n' + (results.length - failed) + '/' + results.length + ' yapı testi geçti');

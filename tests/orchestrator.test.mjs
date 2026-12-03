@@ -52,7 +52,7 @@ function run(name, { html, qa, gemini = true }, check) {
 }
 
 run('QA onaylarsa oyun yazılır, özet ✅', { html: GOOD, qa: 'ONAYLANDI' }, (o) => {
-  assert.equal(o.code, 0); assert.equal(o.game, GOOD); assert.match(o.summary, /✅ Oyun güncellendi/); assert.ok(!o.tmpLeft);
+  assert.equal(o.code, 0); assert.equal(o.game, GOOD); assert.match(o.summary, /✅ Yeni sürüm hazır/); assert.match(o.summary, /PR'ı birleştirdiğinde yayınlanır/); assert.ok(!o.tmpLeft);
 });
 run('QA iki kez hata bulursa işlem başarısız, eski oyun korunur, rapor yazılır', { html: GOOD, qa: 'HATA: döngü kırık||HATA: hâlâ kırık' }, (o) => {
   assert.notEqual(o.code, 0); assert.equal(o.game, OLD); assert.match(o.summary, /DEĞİŞTİRİLMEDİ/); assert.match(o.summary, /hâlâ kırık/);
@@ -109,7 +109,7 @@ runMod('modüler: yalnızca değişen dosya yazılır, seçilmeyen dosyanın iç
   assert.equal(o.R('public/js/a/two.js'), M_TWO.replace('n * PRICE;', 'n * PRICE * 2;'));
   assert.equal(o.R('public/js/a/one.js'), M_ONE); assert.equal(o.R('public/index.html'), M_HTML); assert.equal(o.R('public/sw.js'), M_SW);
   assert.match(o.R('docs/MODULLER.md'), /public\/js\/a\/two\.js/);
-  assert.match(o.summary, /✅ Oyun güncellendi/); assert.match(o.summary, /public\/js\/a\/two\.js/); assert.ok(!o.tmpLeft);
+  assert.match(o.summary, /✅ Yeni sürüm hazır/); assert.match(o.summary, /public\/js\/a\/two\.js/); assert.ok(!o.tmpLeft);
   assert.equal(o.prompts.length, 2);
   assert.match(o.prompts[1], /n \* PRICE;/); assert.doesNotMatch(o.prompts[1], /GIZLI_BIR_GOVDE/);
   assert.match(o.prompts[0], /secretOne/, 'harita üst düzey adları içermeli');

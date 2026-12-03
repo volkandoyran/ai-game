@@ -1,6 +1,6 @@
 # ai-game — Otonom Bulut Oyun Stüdyosu
 
-Telefondan bir **Issue** açarsın → GitHub Actions uyanır → **Gemini** oyunu tasarlar → **Claude** kodlar → Gemini kontrol eder (hata varsa Claude bir kez düzeltir) → değişen dosyalar commit'lenir → **Cloudflare Pages** yayınlar → bot issue'ya sonucu ve oyun linkini yazar.
+Telefondan bir **Issue** açarsın → GitHub Actions uyanır → **Gemini** oyunu tasarlar → **Claude** kodlar → Gemini kontrol eder (hata varsa Claude bir kez düzeltir) → testler geçerse değişiklik `ai/issue-N` dalına gönderilir ve bir **PR** açılır → bot issue'ya sonucu ve PR linkini yazar → **sen PR'ı birleştirince** Cloudflare yayınlar. Oyun main'e senin onayın olmadan yazılmaz.
 
 ## Kurulum (sadece tarayıcıdan)
 
@@ -18,12 +18,13 @@ Telefondan bir **Issue** açarsın → GitHub Actions uyanır → **Gemini** oyu
    - `GEMINI_MODEL` — önce bu denenir; sonra `gemini-4-argon`, sonra `gemini-3.8-flash`. Hiçbiri çalışmazsa Claude tek başına devam eder (ücretsiz Gemini katmanında Pro kotası 0 olabilir)
    - `CLAUDE_MODEL` — varsayılan `claude-sonnet-5-5`
 
-Workflow kendi yazma iznini dosya içinde tanımlar; *Workflow permissions* ayarını değiştirmen gerekmez.
+Workflow kendi yazma iznini dosya içinde tanımlar. PR'ı kendisinin açabilmesi için bir kez şu kutuyu işaretle: Settings → Actions → General → *Workflow permissions* → **Allow GitHub Actions to create and approve pull requests**. Kapalıysa dal yine gönderilir ve bot issue'ya PR'ı tek tıkla açacağın bağlantıyı yazar.
 
 ## Kullanım
 
 - **Yeni oyun:** Issues → New issue. Başlık örneği: *"Neon uzay temalı, aşağıdan yukarı ateş eden, 3 canlı, boss savaşlı ve ses efektli 2D arcade oyunu"*
-- **Değişiklik:** Aynı issue'ya yorum yaz: *"Lazerler daha hızlı gitsin, dokunmatik butonlar büyüsün"*
+- **Değişiklik:** Aynı issue'ya yorum yaz: *"Lazerler daha hızlı gitsin, dokunmatik butonlar büyüsün"*. PR hâlâ açıksa yeni sürüm aynı PR'a eklenir; birleştirilmişse main'den yeni bir PR açılır.
+- **Yayın:** PR'daki değişikliği beğenirsen *Merge* et; Cloudflare main'i yayınlar. Beğenmezsen PR'ı kapat, yayındaki oyun değişmez. Not: bot'un açtığı PR'da *Tests* kontrolü görünmez (GitHub kendi token'ıyla açılan PR'larda iş akışı tetiklemez); aynı testler PR açılmadan önce çalışıp geçmiştir, bağlantısı PR açıklamasında.
 - Sadece repo sahibinin açtığı issue'lar ve yazdığı yorumlar tetikler (başkaları API bütçeni harcayamaz).
 
 ## Şu anki oyun: Holding Başkanı
@@ -101,7 +102,7 @@ Oyun modüler olduğu için `scripts/orchestrator.mjs` artık oyunun tamamını 
 3. Claude yalnızca değişiklikleri `<<<<<<< FIND yol` / `=======` / `>>>>>>> REPLACE` blokları (yeni dosya için `CREATE`) olarak döndürür. Her FIND metni dosyada tam bir kez geçmelidir.
 4. Bloklar bellekte uygulanır ve doğrulanır: yalnızca `public/` altı, JS sözdizimi, dosya başlığı, 64 KB sınırı, index.html script listesi, üst düzey ad tekrarı. Bloklar tutmazsa Claude hatayı görüp bir kez daha dener. `sw.js` listesi ve modül haritası otomatik güncellenir.
 5. Gemini yalnızca farkı denetler; hata bulursa Claude düzeltme blokları yazar. İkinci denetim de başarısızsa hiçbir dosya yazılmaz.
-6. Workflow `npm test` ile yapı, tarayıcı ve orkestratör testlerini çalıştırır; geçerse `public/` ve `docs/` commit'lenir.
+6. Workflow `npm test` ile yapı, tarayıcı ve orkestratör testlerini çalıştırır; geçerse `public/` ve `docs/` `ai/issue-N` dalına commit'lenir ve PR açılır (main'e doğrudan yazılmaz).
 
 Böylece Claude'un çıktısı yalnızca değişiklik kadar olur ve 32k token çıktı sınırı oyunun büyüklüğünden bağımsızdır. Oyun henüz modüler değilse (tek dosyalık yeni bir oyun) eski tam dosya modu çalışır.
 
@@ -122,7 +123,7 @@ Kurallar:
 
 ## Dosyalar
 
-- `.github/workflows/build-game.yml` — tetikleyici ve commit/yorum adımları
+- `.github/workflows/build-game.yml` — tetikleyici, PR dalı, PR ve yorum adımları
 - `scripts/orchestrator.mjs` — Gemini ↔ Claude köprüsü (harici paket yok, Node 20)
 - `scripts/modular-edit.mjs` — FIND/REPLACE bloklarını ayrıştırma, uygulama ve doğrulama
 - `public/index.html` — oyunun HTML iskeleti; stil ve kod dosyalarını sırayla yükler
