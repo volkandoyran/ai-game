@@ -1,6 +1,6 @@
 # ai-game — Otonom Bulut Oyun Stüdyosu
 
-Telefondan bir **Issue** açarsın → GitHub Actions uyanır → **Gemini** oyunu tasarlar → **Claude** kodlar → Gemini kontrol eder (hata varsa Claude bir kez düzeltir) → `public/index.html` commit'lenir → **Cloudflare Pages** yayınlar → bot issue'ya sonucu ve oyun linkini yazar.
+Telefondan bir **Issue** açarsın → GitHub Actions uyanır → **Gemini** oyunu tasarlar → **Claude** kodlar → Gemini kontrol eder (hata varsa Claude bir kez düzeltir) → değişen dosyalar commit'lenir → **Cloudflare Pages** yayınlar → bot issue'ya sonucu ve oyun linkini yazar.
 
 ## Kurulum (sadece tarayıcıdan)
 
@@ -28,7 +28,7 @@ Workflow kendi yazma iznini dosya içinde tanımlar; *Workflow permissions* ayar
 
 ## Şu anki oyun: Holding Başkanı
 
-`public/index.html` tek dosyalık bir holding yönetim oyunu (issue #1):
+`public/` altında derleme adımı gerektirmeyen bir holding yönetim oyunu (issue #1). Kod yapısı için bkz. [Kod yapısı](#kod-yapısı).
 
 - Mahalle esnafı olarak 150 Bin ₺ ile başla; Büfe, Kafe, Market, Restoran, Butik, Oto Galeri, Lojistik, Teknoloji ve Enerji sektörlerine gir. Her sektörde 8 şubeye kadar aç, şubeleri 5 seviyeye kadar yükselt, reklam kampanyası yap.
 - **Kariyer merdiveni:** Mahalle Esnafı → Semt Tüccarı (500 Bin) → Zincir Patronu (5 Mn) → Sanayici (50 Mn) → Holding Başkanı (1 Mr). Her terfi kutlanır ve yeni sektörlerin, Banka & Kredi'nin, Rakip Satın Alma'nın kilidini açar.
@@ -92,10 +92,38 @@ node tests/game.test.cjs
 
 Testler oyunu gerçek Chromium'da açar; stok, fiyat ve kadro otomasyonunu, direktörü, karar kartlarını, sinerjileri, krediyi, vergiyi, satın almayı, rütbe kilitlerini, prestiji, eski kayıt taşımayı, iflas ve kazanma ekranlarını, telefon ekranında taşmayı ve bot simülasyonuyla ekonomi dengesini kontrol eder; borsa, gayrimenkul, koleksiyon, haber bandı, çevrimdışı kazanç ve PWA (service worker ile çevrimdışı açılış) testleri de vardır.
 
+## AI boru hattı: yalnızca değişen dosyalar
+
+Oyun modüler olduğu için `scripts/orchestrator.mjs` artık oyunun tamamını yeniden yazdırmaz:
+
+1. Gemini (varsa) isteği ve `docs/MODULLER.md`'deki dosya haritasını görür, kısa bir teknik plan yazar. Kodun tamamını görmez.
+2. Claude haritaya bakıp okuması gereken dosyaları seçer (en fazla 10 dosya, ~260 KB).
+3. Claude yalnızca değişiklikleri `<<<<<<< FIND yol` / `=======` / `>>>>>>> REPLACE` blokları (yeni dosya için `CREATE`) olarak döndürür. Her FIND metni dosyada tam bir kez geçmelidir.
+4. Bloklar bellekte uygulanır ve doğrulanır: yalnızca `public/` altı, JS sözdizimi, dosya başlığı, 64 KB sınırı, index.html script listesi, üst düzey ad tekrarı. Bloklar tutmazsa Claude hatayı görüp bir kez daha dener. `sw.js` listesi ve modül haritası otomatik güncellenir.
+5. Gemini yalnızca farkı denetler; hata bulursa Claude düzeltme blokları yazar. İkinci denetim de başarısızsa hiçbir dosya yazılmaz.
+6. Workflow `npm test` ile yapı, tarayıcı ve orkestratör testlerini çalıştırır; geçerse `public/` ve `docs/` commit'lenir.
+
+Böylece Claude'un çıktısı yalnızca değişiklik kadar olur ve 32k token çıktı sınırı oyunun büyüklüğünden bağımsızdır. Oyun henüz modüler değilse (tek dosyalık yeni bir oyun) eski tam dosya modu çalışır.
+
+## Kod yapısı
+
+Oyun eskiden tek bir 500 KB'lık `public/index.html` dosyasıydı. Artık stil `public/css/game.css` dosyasında, kod ise `public/js/` altında 35 dosyaya bölünmüş durumda (her biri 64 KB sınırının altında). Derleme adımı ve paket yok: `index.html` dosyaları düz `<script src>` etiketleriyle sırayla yükler, hepsi aynı global kapsamı paylaşır. Bu yüzden oyun `file://` ile de açılır ve Cloudflare `public/` klasörünü olduğu gibi yayınlar.
+
+Kurallar:
+- Yeni dosya eklersen `public/index.html` içindeki script listesine ve `public/sw.js` içindeki `ASSETS` listesine de ekle; sonra `npm run map`.
+- Her dosya `'use strict';` ve `// <yol> — açıklama` satırıyla başlar.
+- Bir dosyanın yüklenirken hemen çalışan kodu (ör. `const X = f()`) yalnızca kendinden önce yüklenen dosyalardaki tanımları kullanabilir. Fonksiyon gövdelerinin içi serbesttir.
+- Aynı üst düzey ad iki dosyada tanımlanamaz (`tests/structure.test.mjs` yakalar).
+
 ## Dosyalar
 
 - `.github/workflows/build-game.yml` — tetikleyici ve commit/yorum adımları
 - `scripts/orchestrator.mjs` — Gemini ↔ Claude köprüsü (harici paket yok, Node 20)
-- `public/index.html` — yayınlanan oyun (tek dosya)
+- `scripts/modular-edit.mjs` — FIND/REPLACE bloklarını ayrıştırma, uygulama ve doğrulama
+- `public/index.html` — oyunun HTML iskeleti; stil ve kod dosyalarını sırayla yükler
+- `public/css/game.css` — oyunun bütün stilleri
+- `public/js/` — oyun kodu: `data/` (sabit tablolar), `engine/` (simülasyon, formüller, eylemler), `systems/` (haber, borsa, rakipler, yöneticiler), `ui/` (ekranlar, grafikler, girdi, döngü). Dosya listesi ve her dosyadaki tanımlar: [docs/MODULLER.md](docs/MODULLER.md)
+- `scripts/module-map.mjs` — modül haritasını üretir (`npm run map`)
+- `tests/structure.test.mjs` — modüler yapı kontrolleri (yükleme listesi, sözdizimi, dosya boyutu, service worker listesi)
 - `public/manifest.json`, `public/sw.js`, `public/icon-*.png` — PWA dosyaları
 - `tests/game.test.cjs` — oyunun tarayıcı testleri

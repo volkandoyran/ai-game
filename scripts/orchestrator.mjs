@@ -3,6 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { renderMap, readModules } from './module-map.mjs';
+import { EDIT_FORMAT, parseEdits, Workspace, compactMap, pickFiles, filesBlock } from './modular-edit.mjs';
 
 const GEMINI_KEY = process.env.GEMINI_API_KEY;
 const CLAUDE_KEY = process.env.ANTHROPIC_API_KEY;
@@ -31,6 +33,9 @@ const currentCode = hasGame
   ? existing
   : 'Henüz kod yok. Sıfırdan mobil ve masaüstü uyumlu tek dosya HTML5 Canvas oyunu oluşturulacak.';
 
+// Oyun public/js + public/css dosyalarına bölünmüşse (index.html script dosyalarını yüklüyorsa) modüler mod çalışır:
+// Claude tam dosya yazmaz, yalnızca değişen yerleri "bul / değiştir" bloklarıyla döndürür.
+const modular = /<script\s+src="js\//.test(existing);
 if (!CLAUDE_KEY) { writeSummaryEarly('❌ ANTHROPIC_API_KEY secret tanımlı değil; oyun güncellenmedi.'); throw new Error('ANTHROPIC_API_KEY secret tanımlı değil.'); }
 function writeSummaryEarly(text) { if (process.env.SUMMARY_FILE) fs.writeFileSync(process.env.SUMMARY_FILE, text, 'utf8'); }
 if (!GEMINI_KEY) console.warn('GEMINI_API_KEY yok; Gemini adımları atlanacak, Claude tek başına çalışacak.');
@@ -76,7 +81,7 @@ async function callGemini(model, prompt) {
 }
 
 // ---------- CLAUDE (streaming: uzun oyun kodlarında zaman aşımı olmasın) ----------
-async function askClaude(systemPrompt, userPrompt) {
+async function askClaude(systemPrompt, userPrompt, maxTokens = CLAUDE_MAX_TOKENS) {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -86,7 +91,7 @@ async function askClaude(systemPrompt, userPrompt) {
     },
     body: JSON.stringify({
       model: CLAUDE_MODEL,
-      max_tokens: CLAUDE_MAX_TOKENS,
+      max_tokens: maxTokens,
       stream: true,
       system: systemPrompt,
       messages: [{ role: 'user', content: userPrompt }],
@@ -119,7 +124,7 @@ async function askClaude(systemPrompt, userPrompt) {
   }
 
   if (stopReason === 'max_tokens') {
-    throw new Error(`Claude çıktısı ${CLAUDE_MAX_TOKENS} token sınırında kesildi; oyun yarım kalırdı, kaydedilmedi.`);
+    throw new Error(`Claude çıktısı ${maxTokens} token sınırında kesildi; oyun yarım kalırdı, kaydedilmedi.`);
   }
   return text;
 }
@@ -181,7 +186,7 @@ Sorun yoksa sadece "ONAYLANDI" yaz. Kritik bir hata varsa "HATA:" ile başlayıp
 ${code}
 `;
 
-async function run() {
+async function runLegacy() {
   console.log(`Modeller: Gemini=${GEMINI_MODELS.join(' → ')}, Claude=${CLAUDE_MODEL}`);
   const updateNote = hasGame
     ? 'Bu bir GÜNCELLEME: mevcut oyunu koru, sadece istenen değişiklikleri ve gerekli düzeltmeleri uygula.'
@@ -263,11 +268,139 @@ Sadece teknik tasarım planını yaz.
   }
 }
 
-run().catch((err) => {
+// ---------- MODÜLER MOD: yalnızca değişen dosyalar ----------
+const MOD_SYSTEM =
+  'Sen Holding Başkanı adlı tarayıcı oyununun kıdemli geliştiricisisin. Oyun public/ altında derleme adımı olmadan çalışır: ' +
+  'public/index.html HTML iskeletidir, stiller public/css/game.css dosyasında, kod public/js altındaki dosyalardadır. ' +
+  'Mevcut davranışı ve kayıt uyumluluğunu koru, yalnızca isteneni yap. Harici kütüphane ya da CDN kullanma. Metinler Türkçe.';
+const SELECT_MAX_TOKENS = 2000;
+
+function editFailure(text, kind) {
+  const report = `❌ ${kind} Oyun dosyaları DEĞİŞTİRİLMEDİ; önceki sağlam sürüm korunuyor.\n\n**Ayrıntı:**\n${String(text).slice(0, 1500)}`;
+  writeSummary(report);
+  return new Error(kind + ' ' + String(text).slice(0, 300));
+}
+
+// Claude'dan blok iste, uygula, doğrula. Bloklar tutmazsa hatayı göstererek bir kez daha dener.
+async function editRound(base, prompt, label) {
+  let lastErr = null, raw = '';
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const p = attempt === 1 ? prompt
+      : `${prompt}\n\nÖnceki yanıtın uygulanamadı:\n${lastErr}\n\nBütün blokları dosyaların yukarıdaki haline göre düzeltilmiş olarak yeniden yaz.`;
+    raw = await askClaude(MOD_SYSTEM + '\n\n' + EDIT_FORMAT, p);
+    try {
+      const edits = parseEdits(raw);
+      if (!edits.length) throw new Error('Yanıtta hiç FIND/CREATE bloğu yok.');
+      const ws = base.apply(edits);
+      ws.syncServiceWorker();
+      const errs = ws.validate();
+      if (errs.length) throw new Error(errs.join('\n'));
+      console.log(`${label}: ${edits.length} blok uygulandı (${attempt}. deneme), değişen dosyalar: ${[...ws.changed.keys()].join(', ')}`);
+      return ws;
+    } catch (err) {
+      lastErr = err.message;
+      console.warn(`${label} ${attempt}. deneme uygulanamadı: ${lastErr.slice(0, 500)}`);
+    }
+  }
+  throw editFailure(lastErr, 'Claude\'un değişiklikleri dosyalara uygulanamadı ya da doğrulamadan geçmedi.');
+}
+
+const qaDiffPrompt = (map, diff) => `
+Aşağıda bir tarayıcı oyununun dosyalarında yapılan değişiklikler var ("-" eski satır, "+" yeni satır).
+Oyun public/js altındaki dosyalardan oluşur ve hepsi aynı global kapsamda sırayla yüklenir. Dosya haritası:
+${map}
+
+Değişiklikleri sözdizimi hatası, tanımsız ada başvuru, eksik kapanış ya da oyunun çalışmasını engelleyecek bariz bir bug açısından kontrol et.
+Sorun yoksa sadece "ONAYLANDI" yaz. Kritik bir hata varsa "HATA:" ile başlayıp kısaca açıkla.
+
+${diff}
+`;
+
+async function runModular() {
+  const map = compactMap('.');
+  const base = new Workspace('.');
+  console.log(`Modeller: Gemini=${GEMINI_MODELS.join(' → ')}, Claude=${CLAUDE_MODEL} · modüler mod`);
+
+  console.log('1/4 Gemini tasarım planını hazırlıyor (yalnızca dosya haritasıyla)...');
+  const designSpec = await askGemini(`
+Sen kıdemli bir oyun tasarımcısı ve teknik mimarsın. Holding Başkanı adlı tarayıcı oyununa bir değişiklik yapılacak.
+Kullanıcı isteği:
+"""
+${task}
+"""
+
+Oyunun dosya haritası (her dosyanın içeriği ve üst düzey tanımları):
+${map}
+
+Görevin: geliştiricinin uygulayacağı kısa ve net bir teknik plan yazmak. Hangi dosyalarda neyin değişeceğini belirt.
+Mevcut oyunu koru; yalnızca istenen değişiklikleri ve gerekli düzeltmeleri planla. Sadece planı yaz.
+`);
+
+  console.log('2/4 Claude okunacak dosyaları seçiyor...');
+  const pickRaw = await askClaude(MOD_SYSTEM,
+    `Görev:\n"""\n${task}\n"""\n\n${designSpec ? `Teknik plan:\n${designSpec}\n\n` : ''}Dosya haritası:\n${map}\n\n` +
+    'Bu görev için içeriğini görmen gereken dosyaları seç (değiştireceklerin ve kullandığın tanımların bulunduğu dosyalar, en fazla 9). ' +
+    'public/index.html her zaman eklenir. Yanıt olarak yalnızca JSON dizi döndür, ör. ["public/js/engine/simulation.js", "public/css/game.css"].',
+    SELECT_MAX_TOKENS);
+  const files = pickFiles(pickRaw, base);
+  console.log('Seçilen dosyalar:', files.join(', '));
+
+  console.log('3/4 Claude değişiklik bloklarını yazıyor...');
+  const editPrompt = `Görev:\n"""\n${task}\n"""\n\n${designSpec ? `Teknik plan:\n${designSpec}\n\n` : ''}` +
+    `Dosya haritası (bütün dosyalar):\n${map}\n\nİlgili dosyaların güncel içeriği:\n\n${filesBlock(base, files)}`;
+  let ws = await editRound(base, editPrompt, 'Değişiklik');
+
+  console.log('4/4 Gemini farkı denetliyor...');
+  let qaVerdict = (await askGemini(qaDiffPrompt(map, ws.diff())))?.trim() ?? null;
+  console.log('QA Sonucu:', qaVerdict ?? 'atlandı (Gemini yok)');
+
+  let fixed = false;
+  if (qaVerdict && !qaPassed(qaVerdict)) {
+    console.log('QA hata buldu, Claude düzeltme turu yapıyor...');
+    const touched = [...new Set([...files, ...ws.changed.keys()])].filter((p) => ws.exists(p));
+    ws = await editRound(ws,
+      `Görev:\n"""\n${task}\n"""\n\nBu görev için yaptığın değişikliklerde kalite kontrol şu sorunu buldu:\n${qaVerdict}\n\n` +
+      `Yaptığın değişiklikler:\n${ws.diff()}\n\nDosyaların değişiklikten sonraki güncel içeriği (bloklarını buna göre yaz):\n\n${filesBlock(ws, touched)}\n\nSorunu düzelten blokları yaz.`,
+      'Düzeltme');
+    qaVerdict = (await askGemini(qaDiffPrompt(map, ws.diff())))?.trim() ?? qaVerdict;
+    console.log('2. QA Sonucu:', qaVerdict);
+    fixed = true;
+    if (!qaPassed(qaVerdict)) {
+      writeSummary(`❌ Kalite kontrol düzeltme turundan sonra da başarısız. Oyun dosyaları DEĞİŞTİRİLMEDİ; önceki sağlam sürüm korunuyor.\n\n**QA raporu:**\n${qaVerdict.slice(0, 1500)}`);
+      throw new Error('QA ikinci kontrolde de başarısız; oyun dosyaları yazılmadı.');
+    }
+  }
+  const qaSkipped = !qaVerdict;
+  if (qaSkipped) console.warn('UYARI: Gemini QA yapılamadı. Yalnızca yapı/sözdizimi kontrolü ve tarayıcı testleri bu sürümü doğruluyor.');
+
+  const written = ws.commit();
+  // modül haritası yazılan dosyalardan yeniden üretilir
+  const mapPath = path.join('docs', 'MODULLER.md');
+  const md = renderMap(readModules('public'));
+  if (!fs.existsSync(mapPath) || fs.readFileSync(mapPath, 'utf8') !== md) { fs.mkdirSync('docs', { recursive: true }); fs.writeFileSync(mapPath, md); written.push('docs/MODULLER.md'); }
+  console.log('Yazılan dosyalar:', written.join(', '));
+
+  if (process.env.SUMMARY_FILE) {
+    const link = process.env.PAGES_URL ? `\n\n🎮 Oyna: ${process.env.PAGES_URL}` : '';
+    const team = geminiModel ? `${CLAUDE_MODEL} + ${geminiModel}` : `${CLAUDE_MODEL}, Gemini kullanılamadı`;
+    const qaLine = qaSkipped
+      ? '⚠️ **YAPILMADI** (Gemini kullanılamadı). Bu sürüm yapay zekâ QA onayı almadı; yalnızca yapı/sözdizimi kontrolü ve otomatik tarayıcı testleri çalıştı.'
+      : 'ONAYLANDI';
+    const summary =
+      `${qaSkipped ? '⚠️ Oyun güncellendi, ancak kalite kontrol atlandı' : '✅ Oyun güncellendi'} (${team}).${link}\n\n` +
+      `**Değişen dosyalar:** ${written.map((f) => '`' + f + '`').join(', ')}\n\n` +
+      `**Kalite kontrol:** ${qaLine}` +
+      (fixed ? '\n\n_İlk sürümde hata bulundu, otomatik bir düzeltme turu yapıldı._' : '') +
+      `\n\nDeğişiklik istemek için bu issue'ya yorum yazman yeterli.`;
+    fs.writeFileSync(process.env.SUMMARY_FILE, summary, 'utf8');
+  }
+}
+
+(modular ? runModular : runLegacy)().catch((err) => {
   console.error(err);
   // özel bir rapor yazılmadıysa genel hata raporu; oyun dosyasına dokunulmadı
   if (process.env.SUMMARY_FILE && !fs.existsSync(process.env.SUMMARY_FILE)) {
-    writeSummary(`❌ Oyun güncellenemedi; public/index.html değiştirilmedi.\n\n**Hata:** ${String(err && err.message || err).slice(0, 1500)}`);
+    writeSummary(`❌ Oyun güncellenemedi; oyun dosyaları değiştirilmedi.\n\n**Hata:** ${String(err && err.message || err).slice(0, 1500)}`);
   }
   process.exit(1);
 });
