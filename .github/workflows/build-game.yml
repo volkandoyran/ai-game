@@ -7,9 +7,12 @@ on:
     types: [created]
 
 # Workflow'un kendi token'ına gereken izinler (repo ayarına dokunmaya gerek kalmaz)
+# Oyun main'e doğrudan yazılmaz: her issue için ai/issue-N dalı ve bir PR açılır.
+# Sen PR'ı birleştirince Cloudflare main'i yayınlar.
 permissions:
   contents: write
   issues: write
+  pull-requests: write
 
 # Aynı anda iki görev gelirse sırayla çalışsın, push çakışmasın
 concurrency:
@@ -31,6 +34,25 @@ jobs:
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
+
+      # Bu issue için açık bir PR varsa onun dalından devam edilir (yorumdaki değişiklik aynı PR'a eklenir);
+      # yoksa main'den yeni ai/issue-N dalı açılır.
+      - name: Prepare PR branch
+        id: branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          b="ai/issue-${ISSUE_NUMBER}"
+          pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$b" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$pr" ]; then
+            git fetch origin "$b"
+            git checkout -B "$b" FETCH_HEAD
+          else
+            git checkout -B "$b"
+          fi
+          echo "name=$b" >> "$GITHUB_OUTPUT"
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -63,7 +85,17 @@ jobs:
         id: tests
         run: npm test
 
-      - name: Commit & Push Updated Game
+      # main'e dokunulmaz: değişiklik PR dalına gider, PR yoksa açılır.
+      - name: Commit & open pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.branch.outputs.name }}
+          EXISTING_PR: ${{ steps.branch.outputs.pr }}
+          BASE: ${{ github.event.repository.default_branch }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          SUMMARY: ${{ runner.temp }}/summary.md
         run: |
           git config user.name "AI-Game-Studio"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -71,17 +103,64 @@ jobs:
           git add public docs
           if git diff --staged --quiet; then
             echo "Değişiklik yok."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          git commit -m "feat: update game from issue #${{ github.event.issue.number }}"
-          git pull --rebase origin "${GITHUB_REF_NAME}"
-          git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          git commit -m "feat: update game from issue #${ISSUE_NUMBER}"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ -n "$EXISTING_PR" ]; then
+            git push origin "HEAD:refs/heads/$BRANCH"
+            url="$(gh pr view "$EXISTING_PR" --repo "$GITHUB_REPOSITORY" --json url --jq .url)"
+            gh pr comment "$EXISTING_PR" --repo "$GITHUB_REPOSITORY" \
+              --body "Issue #${ISSUE_NUMBER} yorumundan yeni bir sürüm eklendi. Testler geçti: $run_url"
+          else
+            # aynı adlı eski dal (kapanmış ya da birleşmiş PR'dan) varsa main'den yeniden başlatılır
+            git push --force origin "HEAD:refs/heads/$BRANCH"
+            {
+              echo "Issue #${ISSUE_NUMBER} için yapay zekâ boru hattının hazırladığı sürüm."
+              echo
+              echo "**Bu PR'ı birleştirdiğinde oyun yayınlanır.** Cloudflare bu dal için önizleme derlemesi yaptıysa, birleştirmeden önce o adresten deneyebilirsin."
+              echo
+              echo "Testler (Playwright + orkestratör) bu iş akışında geçti: $run_url"
+              echo
+              echo "---"
+              echo
+              cat "$SUMMARY" 2>/dev/null || true
+            } > "$RUNNER_TEMP/pr-body.md"
+            if url="$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$BRANCH" \
+                  --title "🎮 #${ISSUE_NUMBER}: ${ISSUE_TITLE}" --body-file "$RUNNER_TEMP/pr-body.md")"; then
+              :
+            else
+              # Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests" kapalıysa
+              # dal yine gönderilmiş olur; PR'ı tek tıkla açabilmen için karşılaştırma bağlantısı verilir.
+              url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$BASE...$BRANCH?expand=1"
+              echo "pr_failed=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
 
       - name: Report result on issue
         if: success()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh issue comment "${{ github.event.issue.number }}" --repo "$GITHUB_REPOSITORY" --body-file "${{ runner.temp }}/summary.md"
+          CHANGED: ${{ steps.pr.outputs.changed }}
+          PR_URL: ${{ steps.pr.outputs.url }}
+          PR_FAILED: ${{ steps.pr.outputs.pr_failed }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          body="$RUNNER_TEMP/comment.md"
+          if [ "$CHANGED" != "true" ]; then
+            echo "ℹ️ Yapay zekâ oyun dosyalarında bir değişiklik üretmedi; PR açılmadı." > "$body"
+          else
+            cat "$RUNNER_TEMP/summary.md" > "$body"
+            if [ "$PR_FAILED" = "true" ]; then
+              printf '\n\n⚠️ Değişiklik `%s` dalına gönderildi ama PR otomatik açılamadı. Buradan açabilirsin: %s\n\nOtomatik açılması için: Settings → Actions → General → Workflow permissions → "Allow GitHub Actions to create and approve pull requests" kutusunu işaretle.\n' "ai/issue-${ISSUE_NUMBER}" "$PR_URL" >> "$body"
+            else
+              printf '\n\n🔀 İncele ve birleştir: %s\n' "$PR_URL" >> "$body"
+            fi
+          fi
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$body"
 
       - name: Report failure on issue
         if: failure()
@@ -95,7 +174,7 @@ jobs:
           if [ "$PIPELINE" = "failure" ] && [ -s "$SUMMARY" ]; then
             body="$(cat "$SUMMARY")"
           elif [ "$TESTS" = "failure" ]; then
-            body="❌ Yeni sürüm otomatik testlerden geçemedi; yayınlanmadı. Önceki sürüm korunuyor."
+            body="❌ Yeni sürüm otomatik testlerden geçemedi; PR açılmadı, yayındaki sürüm aynen duruyor."
           else
             body="❌ Oyun güncellenemedi."
           fi
