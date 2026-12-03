@@ -18,7 +18,9 @@ const ONLY = arg('strategies', 'oto,elle-ozenli,elle-ihmalkar,borclu').split(','
 
 // Sayfa içinde çalışan stratejiler. Hepsi oyunun kendi eylemlerini (act) kullanır; kartlar danışmanla çözülür.
 const IN_PAGE = () => {
-  const { createState, simDay, act, netWorth, curRank, RANKS, SECTORS, SECTOR_RANK, openCost, upgradeCost, tipPlan, creditRoom } = G;
+  const { createState, simDay, act, netWorth, curRank, RANKS, SECTORS, SECTOR_RANK, openCost, upgradeCost, tipPlan, creditRoom, mechNeed, mechCost } = G;
+  // dikkatli oyuncu sektör göstergesini de izler: eylem gerekince ve kasa rahatsa düğmeye basar
+  const care = (st, b) => { if (mechNeed(st, b) && st.cash > mechCost(st, b) * 3) act(st, 'mech', b.id); };
   const setAll = (st) => { for (const k of ['autoStock', 'autoPrice', 'autoStaff']) act(st, 'setAll', k, true); };
   const entered = (st) => SECTORS.filter(s => st.sectors[s.id].entered).map(s => s.id);
   const nextSector = (st) => SECTORS.find(s => !st.sectors[s.id].entered && curRank(st) >= SECTOR_RANK[s.id]);
@@ -46,6 +48,7 @@ const IN_PAGE = () => {
           const t = tipPlan(st, b);
           if (b.cashiers < t.n) act(st, 'staff', b.id, 1); else if (b.cashiers > t.n) act(st, 'staff', b.id, -1);
           if (b.price < t.p * 0.97) act(st, 'price', b.id, 1); else if (b.price > t.p * 1.03) act(st, 'price', b.id, -1);
+          care(st, b);
         }
         grow(st, 1.4);
       }
@@ -91,7 +94,7 @@ const IN_PAGE = () => {
     const b = st.branches[0], c0 = st.cash; let profits = [];
     for (let d = 0; d < days && !st.over; d++) {
       if (b.stock < (b.avgSales || 1) * 2) act(st, 'stock', b.id);
-      if (d % 3 === 0) { const t = tipPlan(st, b); if (b.cashiers < t.n) act(st, 'staff', b.id, 1); else if (b.cashiers > t.n) act(st, 'staff', b.id, -1); if (b.price < t.p * 0.97) act(st, 'price', b.id, 1); else if (b.price > t.p * 1.03) act(st, 'price', b.id, -1); }
+      if (d % 3 === 0) { const t = tipPlan(st, b); if (b.cashiers < t.n) act(st, 'staff', b.id, 1); else if (b.cashiers > t.n) act(st, 'staff', b.id, -1); if (b.price < t.p * 0.97) act(st, 'price', b.id, 1); else if (b.price > t.p * 1.03) act(st, 'price', b.id, -1); care(st, b); }
       simDay(st);
       if (b.last) profits.push(b.last.profit ?? 0);
     }
@@ -153,7 +156,7 @@ async function main() {
   // ---- rapor ----
   const ranks = ['Semt Tüccarı', 'Zincir Patronu', 'Sanayici', 'Holding Başkanı'];
   let md = `# Ekonomi simülasyonu\n\n${SEEDS} tohum × ${ONLY.length} strateji × ${DAYS} gün · ${new Date().toISOString().slice(0, 10)} · ${((Date.now() - t0) / 1000).toFixed(0)} sn\n\n`;
-  md += 'Stratejiler: **oto** (tam otomasyon), **elle-ozenli** (otomasyonsuz, 3 günde bir fiyat/kadro/stok ayarı), **elle-ihmalkar** (yalnızca stok, haftada bir büyüme), **borclu** (tam otomasyon + kredi limitinin %95\'i).\n\n';
+  md += 'Stratejiler: **oto** (tam otomasyon), **elle-ozenli** (otomasyonsuz, 3 günde bir fiyat/kadro/stok ayarı ve sektör göstergesi bakımı), **elle-ihmalkar** (yalnızca stok, haftada bir büyüme), **borclu** (tam otomasyon + kredi limitinin %95\'i).\n\n';
   md += '| Strateji | İflas | Kalp kaybeden | Net değer p10 / p50 / p90 | Şube (medyan) | Sektör (medyan) | ' + ranks.map(r => r + ' (medyan gün, ulaşan)').join(' | ') + ' |\n|' + '---|'.repeat(6 + ranks.length) + '\n';
   const issues = [];
   for (const name of ONLY) {

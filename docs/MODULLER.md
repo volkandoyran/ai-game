@@ -13,7 +13,7 @@ Oyun derleme adımı olmadan çalışır: `public/index.html`, aşağıdaki dosy
 | 5 | `public/js/data/holding-defs.js` | 13.1 KB | C-Level, kurul, mega projeler, bölgeler, bölge kuralları, profiller, uzmanlaşma, ihale ve pazarlık sabitleri, RNG. |
 | 6 | `public/js/engine/state.js` | 14.3 KB | Yeni oyun durumu (createState) ve kayıt göçü (migrate). |
 | 7 | `public/js/engine/formulas.js` | 17.0 KB | Talep, maliyet, maaş, kira, doygunluk, değerleme, net değer, rütbe, log ve kalp formülleri. |
-| 8 | `public/js/engine/sector-mech.js` | 8.1 KB | Sektöre özgü canlı mekanikler: kafe sadakati, market raf tazeliği, galeri araç yaşı, lojistik filo yıpranması. |
+| 8 | `public/js/engine/sector-mech.js` | 18.8 KB | Sektöre özgü canlı göstergeler: her sektörün her gün değişen, oyuncunun davranışına tepki veren bir şube göstergesi var. |
 | 9 | `public/js/engine/regions-tutorial-goals.js` | 10.8 KB | Bölgeler, Başlangıç Rehberi (TUT), bölge kuralları ve Yönetim Kurulu hedefleri. |
 | 10 | `public/js/engine/tenders.js` | 8.7 KB | İhale masası, sözleşmeler, pazar payı, toplu yükseltme ve kadro planı. |
 | 11 | `public/js/engine/automation.js` | 10.5 KB | Kriz politikası, şube otomasyonu (AUTO_KEYS, newBranch), stok, uyarılar ve müdür planı (managerPlan). |
@@ -75,7 +75,7 @@ Oyun derleme adımı olmadan çalışır: `public/index.html`, aşağıdaki dosy
 
 ### `public/js/engine/sector-mech.js`
 
-`MECH`, `MX_KAFE_GAIN`, `MX_MARKET_DAYS`, `MX_GALERI_FREE`, `MX_LOJ_WEAR`, `mxOf`, `mxVal`, `mechDemand`, `mechCap`, `mechUnit`, `mechSpoil`, `mechBuy`, `mechTick`, `mechNeed`, `mechCost`, `mechDo`, `mechInfo`, `pctSign`
+`clamp01`, `pctSign`, `pct0`, `mxWages`, `mxCapex`, `MX_KAFE_GAIN`, `MX_MARKET_DAYS`, `MX_GALERI_FREE`, `MX_LOJ_WEAR`, `MX_TEL_STEP`, `MX_TEL_MAX`, `MECH`, `mxOf`, `mxRead`, `mechDemand`, `mechCap`, `mechUnit`, `mechSpoil`, `mechBuy`, `mechTick`, `mechNeed`, `mechCost`, `mechDo`, `mechInfo`
 
 ### `public/js/engine/regions-tutorial-goals.js`
 
