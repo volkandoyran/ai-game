@@ -31,6 +31,12 @@ const currentCode = hasGame
   ? existing
   : 'Henüz kod yok. Sıfırdan mobil ve masaüstü uyumlu tek dosya HTML5 Canvas oyunu oluşturulacak.';
 
+// Oyun public/js ve public/css altındaki dosyalara bölündü; bu sürüm yalnızca tek dosyalık HTML üretebildiği için
+// index.html'in üzerine yazıp oyunu silmek yerine durur. Dosya bazlı düzenleme orkestratörün sonraki sürümünde gelir.
+if (/<script\s+src="js\//.test(existing)) {
+  writeSummaryEarly('⏸️ Oyun modüler yapıya taşındı (public/js, public/css). Bu orkestratör sürümü tek dosyalık HTML ürettiği için çalıştırılmadı; oyun değiştirilmedi. Dosya bazlı düzenleme desteği bir sonraki güncellemede gelir.');
+  throw new Error('Modüler oyun yapısı: tek dosya üreten orkestratör çalıştırılmadı.');
+}
 if (!CLAUDE_KEY) { writeSummaryEarly('❌ ANTHROPIC_API_KEY secret tanımlı değil; oyun güncellenmedi.'); throw new Error('ANTHROPIC_API_KEY secret tanımlı değil.'); }
 function writeSummaryEarly(text) { if (process.env.SUMMARY_FILE) fs.writeFileSync(process.env.SUMMARY_FILE, text, 'utf8'); }
 if (!GEMINI_KEY) console.warn('GEMINI_API_KEY yok; Gemini adımları atlanacak, Claude tek başına çalışacak.');

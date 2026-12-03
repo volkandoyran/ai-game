@@ -3,9 +3,11 @@
   "private": true,
   "description": "Holding Başkanı tarayıcı oyunu: testler ve AI boru hattı",
   "scripts": {
-    "test": "node tests/game.test.cjs && node tests/orchestrator.test.mjs",
+    "test": "node tests/structure.test.mjs && node tests/game.test.cjs && node tests/orchestrator.test.mjs",
+    "test:structure": "node tests/structure.test.mjs",
     "test:game": "node tests/game.test.cjs",
-    "test:orchestrator": "node tests/orchestrator.test.mjs"
+    "test:orchestrator": "node tests/orchestrator.test.mjs",
+    "map": "node scripts/module-map.mjs"
   },
   "devDependencies": {
     "playwright": "1.63.0"

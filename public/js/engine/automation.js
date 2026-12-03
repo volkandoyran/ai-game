@@ -1,0 +1,164 @@
+'use strict';
+// engine/automation.js — Kriz politikası, şube otomasyonu (AUTO_KEYS, newBranch), stok, uyarılar ve müdür planı (managerPlan).
+
+// Kriz politikası: kartı kim karara bağlar
+function crisisPolicy(st) {
+  const p = st.autoPolicies && st.autoPolicies.crisis;
+  if (p && p !== 'manual') return p;
+  return st.settings.autoDecide ? 'safe' : 'manual';
+}
+// Seçeneğin beklenen nakit ve itibar etkisi (günlük ciro birimiyle); kalıcı maaş ve talep kaybı da nakit sayılır
+function expectFx(st, o, p) {
+  const one = (fx) => {
+    if (!fx) return { cash: 0, rep: 0, hearts: 0 };
+    let cash = fx.cash || 0;
+    if (fx.wage) cash -= 30 * (fx.wage - 1) * 20;
+    if (fx.mod && fx.mod.demand) cash += (fx.mod.demand - 1) * fx.mod.days * 0.5;
+    if (fx.mod && fx.mod.unit) cash -= (fx.mod.unit - 1) * fx.mod.days * 0.3;
+    if (fx.divest) cash -= fx.divest * 2;
+    return { cash, rep: fx.rep || 0, hearts: fx.hearts || 0 };
+  };
+  const a = one(o.fx);
+  if (o.risk) {
+    const q = typeof o.risk.p === 'function' ? o.risk.p(st, p) : o.risk.p, b = one(o.risk.bad), g = one(o.risk.good);
+    a.cash += q * b.cash + (1 - q) * g.cash; a.rep += q * b.rep + (1 - q) * g.rep; a.hearts += q * b.hearts;
+  }
+  return a;
+}
+function policyPick(st, c, p, pol) {
+  if (pol === 'safe') return c.def;
+  let best = c.def, bk = null;
+  c.opts.forEach((o, i) => {
+    if (o.risky) return;
+    const e = expectFx(st, o, p);
+    if (e.hearts < 0) return;
+    const k = pol === 'rep' ? [Math.round(e.rep * 10), e.cash] : [Math.round(e.cash * 100), e.rep];
+    if (!bk || k[0] > bk[0] || (k[0] === bk[0] && k[1] > bk[1])) { bk = k; best = i; }
+  });
+  return best;
+}
+const POLICY_WHO = { safe: 'danışman güvenli seçeneği seçti', rep: 'politika: itibarı koru', cash: 'politika: nakdi koru' };
+
+// v24: yeni şubenin otomasyonu tek, görünür bir kurala bağlıdır. Öncelik sırası:
+//  1) şube açarken oyuncunun seçtiği kaynak şube ("#3'ten kopyala")
+//  2) sektörün yönetim seviyesi (Manuel / Yardımcı / Yarı / Tam otomatik)
+//  3) sektörün yeni şube ayarı (bir şubeden "Yeni şubeler böyle açılsın" ile kaydedilir)
+//  4) holding varsayılanı (Ayarlar) ve sektörde en son açılan şubede açık olanlar (PR 31)
+// Kural yalnızca açılış anında uygulanır; sonradan bir şubede yapılan değişiklik başka şubeye dokunmaz.
+const AUTO_KEYS = ['autoStock', 'autoPrice', 'autoStaff'];
+const AUTO_LBL = { autoStock: 'stok', autoPrice: 'fiyat', autoStaff: 'kadro' };
+function autoTxt(set) { const on = AUTO_KEYS.filter((k, i) => set[i]).map(k => AUTO_LBL[k]); return on.length ? 'otomatik ' + on.join(', ') : 'otomasyon kapalı'; }
+function newBranchAuto(st, sec, copyFrom) {
+  const src = copyFrom != null ? st.branches.find(x => x.id === copyFrom) : null;
+  if (src) return { set: AUTO_KEYS.map(k => !!src[k]), why: SEC[src.sec].name + ' #' + src.id + ' şubesinden kopyalandı', src: 'copy' };
+  const sc = st.sectors[sec] || {}, M = MODE[sc.mode];
+  if (M) return { set: M.set.slice(), why: 'sektörün yönetim seviyesi (' + M.name + ')', src: 'mode' };
+  if (Array.isArray(sc.tpl)) return { set: AUTO_KEYS.map((k, i) => !!sc.tpl[i]), why: 'sektörün yeni şube ayarı', src: 'tpl' };
+  const sib = st.branches.filter(x => x.sec === sec).pop();
+  const set = AUTO_KEYS.map(k => !!(st.settings[k] || (sib && sib[k])));
+  const fromSib = sib && AUTO_KEYS.some((k, i) => set[i] && !st.settings[k]);
+  return { set, why: fromSib ? 'son açılan #' + sib.id + ' şubesinin ayarları' : 'holding varsayılanı (Ayarlar)', src: fromSib ? 'sibling' : 'holding' };
+}
+// Sektör seviyesi seçiliyken bir şube ondan ayrılırsa seviye "Karma"ya döner; yeni şube kuralı seviyenin ayarı olarak korunur.
+function modeCheck(st, sec) {
+  const sc = st.sectors[sec], M = sc && MODE[sc.mode]; if (!M) return;
+  if (st.branches.some(b => b.sec === sec && AUTO_KEYS.some((k, i) => !!b[k] !== M.set[i]))) { sc.tpl = M.set.slice(); sc.mode = null; }
+}
+function newBranch(st, sec, cost, reg, copyFrom) {
+  const s = SEC[sec];
+  const A = newBranchAuto(st, sec, copyFrom);
+  const b = {
+    id: st.nextId++, sec, reg: reg || st.regions.expand || 'mahalle', lvl: 1, pop: 1, cashiers: 1,
+    price: basePrice(st, sec), stock: s.D * 4, invested: cost,
+    autoStock: A.set[0], autoPrice: A.set[1], autoStaff: A.set[2],
+    avgSales: s.D * 0.5, avgProfit: 0,
+    last: { demand: 0, sold: 0, rev: 0, profit: 0, stockout: false, restocked: 0 }, born: st.day,
+  };
+  const sp = specOf(st, sec); if (sp) b.capMul = sp.cap;
+  { const lc = lvMul(st, sec, 'cap'); if (lc !== 1) b.lvCap = lc; } // v24: sektör kolu
+  st.branches.push(b);
+  st.cash -= cost;
+  newBranch.why = A.why; // yalnızca açılış günlüğü için (kayda yazılmaz)
+  return b;
+}
+
+// v9: stok yönetimi yardımcıları
+const STOCK_DAYS = [3, 5, 7, 14], LOW_STOCK_DAYS = 1.5;
+const stockDaily = (b) => Math.max(b.avgSales, SEC[b.sec].D * 0.5);
+const stockDaysLeft = (b) => (b.avgSales > 0 ? b.stock / b.avgSales : 99);
+// v24: uyarı merkezi. Uyarılar her gün şube durumundan yeniden hesaplanır: sorun çözülünce kendiliğinden kaybolur.
+// Aynı türdeki uyarılar birleşir; oyuncu bir uyarıyı 10 gün susturabilir. Susturma, uyarının şube kümesine bağlıdır:
+// başka bir şubede aynı sorun çıkarsa uyarı yeniden görünür.
+const ALERT_MUTE_DAYS = 10, LOSS_ALERT_DAYS = 14, PRICE_HI = 1.6;
+const ALERT_DEF = {
+  out:      { sev: 4, icon: '📦', one: 'stoğu bitti, müşteri kaçıyor', many: 'şubede stok bitti', fix: 'Stok al ya da otomatik stoğu aç.' },
+  autoOut:  { sev: 4, icon: '💸', one: 'otomatik stok için kasada nakit yok', many: 'şubede otomatik stok nakit bulamadı', fix: 'Kasaya nakit gir (Finans) ya da zarar eden şubeyi gözden geçir.' },
+  queue:    { sev: 3, icon: '👥', one: 'kuyruk var, satış ekibi yetmiyor', many: 'şubede kuyruk var', fix: 'Satış ekibi ekle ya da otomatik kadroyu aç.' },
+  low:      { sev: 2, icon: '📦', one: 'stoğu 1,5 günden az', many: 'şubede stok azalıyor', fix: 'Toplu stok siparişi ver.' },
+  priceLo:  { sev: 2, icon: '🏷️', one: 'maliyetinin altında satıyor', many: 'şube maliyetin altında satıyor', fix: 'Fiyatı artır ya da otomatik fiyatı aç.' },
+  queueMax: { sev: 1, icon: '⬆️', one: 'en kalabalık ekiple bile yetişemiyor', many: 'şube kapasitesinin sınırında', fix: 'Şubeyi yükselt: kapasite ve ekip sınırı artar.' },
+  priceHi:  { sev: 1, icon: '🏷️', one: 'fiyatı çok yüksek, itibarı düşüyor', many: 'şubede fiyat çok yüksek', fix: 'Fiyatı düşür ya da otomatik fiyatı aç.' },
+  loss:     { sev: 1, icon: '📉', one: 'iki haftadır zarar ediyor', many: 'şube iki haftadır zarar ediyor', fix: 'Fiyat, ekip ve stoğu gözden geçir; düzelmezse sat.' },
+};
+// v24 (Aşama E): kuyruk yüzünden kaçan günlük kâr (talep − kapasite) × birim marj. Oyuncuya kadronun değerini rakamla gösterir.
+function lostProfit(st, b) { const L = b.last || {}, gap = Math.max(0, (L.demand || 0) - capacity(b)); return gap * Math.max(0, b.price * leaderMul(st, b) - branchUnit(st, b)); }
+function branchIssues(st, b) {
+  const L = b.last || {}, out = [];
+  if (L.stockout) out.push(b.autoStock ? 'autoOut' : 'out');
+  else if (!b.autoStock && b.avgSales > 0 && stockDaysLeft(b) < LOW_STOCK_DAYS) out.push('low');
+  if (st.day > 2 && L.demand > capacity(b) * 1.15) { if (b.cashiers >= maxCashiers(b)) out.push('queueMax'); else if (!b.autoStaff) out.push('queue'); }
+  if (!b.autoPrice) { if (b.price > refPrice(st, b.sec) * PRICE_HI) out.push('priceHi'); else if (b.price < branchUnit(st, b)) out.push('priceLo'); }
+  if (!L.stockout && b.avgProfit < 0 && st.day - (b.born || 0) > (SEC[b.sec].ramp || 0) + LOSS_ALERT_DAYS) out.push('loss');
+  return out;
+}
+function alertsOf(st, all) {
+  const by = {};
+  for (const b of st.branches) for (const k of branchIssues(st, b)) (by[k] = by[k] || []).push(b);
+  const mute = st.alertMute || {}, list = [];
+  for (const k in by) {
+    const D = ALERT_DEF[k], bs = by[k], key = k + ':' + bs.map(b => b.id).sort((x, y) => x - y).join(',');
+    const name = (b) => SEC[b.sec].name + ' #' + b.id;
+    let text = bs.length === 1 ? name(bs[0]) + ' ' + D.one : bs.length + ' ' + D.many + ' (' + bs.slice(0, 3).map(name).join(', ') + (bs.length > 3 ? '…' : '') + ')';
+    if (k === 'queue' || k === 'queueMax') { const lp = bs.reduce((x, b) => x + lostProfit(st, b), 0); if (lp >= 1) text += ' · günde ~' + money(lp) + ' kâr kaçıyor'; }
+    const muted = (mute[key] || 0) > st.day;
+    if (muted && !all) continue;
+    list.push({ k, key, sev: D.sev, icon: D.icon, text, fix: D.fix, ids: bs.map(b => b.id), sec: bs[0].sec, muted });
+  }
+  return list.sort((a, b) => b.sev - a.sev || b.ids.length - a.ids.length);
+}
+function stockAllPlan(st, sec, days) {
+  const items = []; let cost = 0;
+  for (const b of st.branches) {
+    if (b.autoStock || (sec && b.sec !== sec)) continue;
+    const q = Math.max(0, stockDaily(b) * days - b.stock); if (q < 1e-6) continue;
+    const c = q * branchUnit(st, b); items.push({ b, q, c }); cost += c;
+  }
+  return { items, cost };
+}
+function buyStockQty(st, b, qty, minCash) {
+  const u = branchUnit(st, b);
+  qty = Math.max(0, Math.min(qty, Math.max(0, st.cash - Math.min(0, minCash || 0)) / u));
+  st.cash -= qty * u;
+  b.stock += qty;
+  return qty;
+}
+
+// Müdürün fiyat ve kadro kararı: talep modeline göre en kârlı (fiyat, ekip) çiftini arar.
+// v10: Yardımcı mod için tam arama (şubede müdür olmasa da fiyat ve ekibi birlikte önerir)
+function tipPlan(st, b) { const pl = managerPlan(st, Object.assign({}, b, { autoPrice: true, autoStaff: true })); return { p: pl.p, n: Math.max(1, Math.min(maxCashiers(b), pl.n)), v: pl.v }; }
+function managerPlan(st, b) {
+  const s = SEC[b.sec], P0 = refPrice(st, b.sec), u = branchUnit(st, b), wc = s.Wc * wageMulOf(st, b.sec), lm = leaderMul(st, b);
+  let best = { p: b.price, n: b.cashiers, v: -Infinity };
+  const nMin = b.autoStaff ? 1 : b.cashiers, nMax = b.autoStaff ? maxCashiers(b) : b.cashiers, core = demandCore(st, b), E = secE(st, b.sec), K = s.K * (b.capMul || 1) * (b.lvCap || 1);
+  for (let f = 0.6; f <= 1.6001; f += 0.05) {
+    const p = b.autoPrice ? P0 * f : b.price;
+    const d = core * regDemand(st, b, p) * Math.pow(P0 / p, E);
+    for (let n = nMin; n <= nMax; n++) {
+      const v = Math.min(d, n * K) * (p * lm - u) - n * wc; // Pazar Lideri cirosu dahil (v24: kapasite kolu ve uzmanlaşma dahil)
+      if (v > best.v) best = { p, n, v };
+    }
+    if (!b.autoPrice) break;
+  }
+  return best;
+}
+

@@ -1,7 +1,51 @@
 // Holding Başkanı service worker: oyunu çevrimdışı da açar.
+// Oyun dosyaları (css/, js/) tests/structure.test.mjs tarafından bu listeyle karşılaştırılır; yeni dosya eklenince buraya da yaz.
 // Ağ öncelikli: internet varsa her zaman en güncel sürüm gelir ve önbelleğe yazılır; yoksa önbellekten açılır.
-const CACHE = 'holding-v4';
-const ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
+const CACHE = 'holding-v5'; // v5: oyun public/js ve public/css altındaki dosyalara bölündü
+const ASSETS = [
+  './',
+  './index.html',
+  './css/game.css',
+  './js/data/sectors.js',
+  './js/data/events-cards.js',
+  './js/data/finance-assets.js',
+  './js/engine/macro-supply.js',
+  './js/data/holding-defs.js',
+  './js/engine/state.js',
+  './js/engine/formulas.js',
+  './js/engine/regions-tutorial-goals.js',
+  './js/engine/tenders.js',
+  './js/engine/automation.js',
+  './js/engine/simulation.js',
+  './js/engine/director-events.js',
+  './js/systems/news-crisis.js',
+  './js/systems/market-offline-cards.js',
+  './js/systems/rival-holdings.js',
+  './js/systems/valuation-ma.js',
+  './js/systems/execs-ipo.js',
+  './js/engine/credit.js',
+  './js/engine/actions.js',
+  './js/engine/act.js',
+  './js/ui/format-audio.js',
+  './js/ui/app-save.js',
+  './js/ui/offline-hud.js',
+  './js/ui/top-cards.js',
+  './js/ui/sectors.js',
+  './js/ui/holding.js',
+  './js/ui/wealth-board.js',
+  './js/ui/finance-tenders.js',
+  './js/ui/bank.js',
+  './js/ui/news-prestige.js',
+  './js/ui/charts.js',
+  './js/ui/city.js',
+  './js/ui/input.js',
+  './js/ui/loop.js',
+  './js/ui/debug.js',
+  './manifest.json',
+  './icon-192.png',
+  './icon-512.png',
+  './icon-maskable-512.png',
+];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));

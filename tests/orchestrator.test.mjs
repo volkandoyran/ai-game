@@ -32,10 +32,10 @@ globalThis.fetch = async (url, opts) => {
 };`;
 
 const results = [];
-function run(name, { html, qa, gemini = true }, check) {
+function run(name, { html, qa, gemini = true, old = OLD }, check) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-'));
   fs.mkdirSync(path.join(dir, 'public'));
-  fs.writeFileSync(path.join(dir, 'public', 'index.html'), OLD);
+  fs.writeFileSync(path.join(dir, 'public', 'index.html'), old);
   fs.writeFileSync(path.join(dir, 'mock.mjs'), MOCK);
   const summary = path.join(dir, 'summary.md');
   const r = spawnSync(process.execPath, ['--import', path.join(dir, 'mock.mjs'), ORCH], {
@@ -72,6 +72,11 @@ run('eksik/kesik HTML yazılmaz', { html: '<!DOCTYPE html><html><body><script>le
 });
 run('"ONAYLANMADI" onay sayılmaz', { html: GOOD, qa: 'ONAYLANMADI, HATA: x||ONAYLANMADI' }, (o) => {
   assert.notEqual(o.code, 0); assert.equal(o.game, OLD);
+});
+
+const MODULAR = '<!DOCTYPE html><html><body><script src="js/a.js"></script></body></html>';
+run('modüler oyunda tek dosya üretilmez, index.html korunur', { html: GOOD, qa: 'ONAYLANDI', old: MODULAR }, (o) => {
+  assert.notEqual(o.code, 0); assert.equal(o.game, MODULAR); assert.match(o.summary, /modüler/);
 });
 
 for (const [s, n] of results) console.log(s + ' ' + n);
