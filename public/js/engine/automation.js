@@ -138,7 +138,8 @@ function stockAllPlan(st, sec, days) {
 function buyStockQty(st, b, qty, minCash) {
   const u = branchUnit(st, b);
   qty = Math.max(0, Math.min(qty, Math.max(0, st.cash - Math.min(0, minCash || 0)) / u));
-  st.cash -= qty * u;
+  const c0 = st.cash; st.cash -= qty * u;
+  if (minCash < 0) supplierDrew(st, c0); // v25: tedarikçi vadesinin bugünkü kullanımı
   b.stock += qty;
   return qty;
 }

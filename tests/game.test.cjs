@@ -2561,6 +2561,40 @@ async function run() {
     assert.equal(m, 0);
   });
 
+  await test('v25 vergi sonrası: elle stoklanan kârlı şube de tedarikçi vadesiyle stok alır, zarar eden alamaz; vergi öncesi uyarı', async () => {
+    await fresh();
+    const r = await page.evaluate(() => {
+      const o = {};
+      const s = G.createState(301); s.cash = 5e6; s.nextCard = 1e9; s.nextEvent = 1e9; G.act(s, 'enter', 'kafe'); G.act(s, 'open', 'kafe');
+      for (const b of s.branches) { b.autoStock = b.autoPrice = b.autoStaff = false; }
+      for (let i = 0; i < 20; i++) { for (const b of s.branches) if (b.stock < b.avgSales * 2) G.act(s, 'stock', b.id); G.simDay(s); }
+      const [a, z] = s.branches; z.avgProfit = -500; // ikinci şube zarar ediyor
+      s.cash = -50e3; a.stock = 0; z.stock = 0;
+      const line = G.supplierLine(s), floor = G.supplierFloor(s);
+      o.line = line > 0; o.single = G.act(s, 'stock', a.id, 3); o.aStock = a.stock > 0; o.cashAfter = s.cash;
+      o.floorOk = s.cash >= floor - 1;
+      o.loser = G.act(s, 'stock', z.id, 3); o.zStock = z.stock;
+      // aynı gün tekrar tekrar sipariş vadeyi büyütmez
+      a.stock = 0; G.act(s, 'stock', a.id, 14); a.stock = 0; G.act(s, 'stock', a.id, 14); o.dayFloor = s.cash >= floor - 1;
+      // toplu sipariş de vadeyi kullanır
+      const t = G.createState(302); t.cash = 5e6; t.nextCard = 1e9; t.nextEvent = 1e9; G.act(t, 'enter', 'kafe'); G.act(t, 'open', 'kafe');
+      for (const b of t.branches) { b.autoStock = b.autoPrice = b.autoStaff = false; }
+      for (let i = 0; i < 20; i++) { G.act(t, 'stockAll', 'kafe', 5); G.simDay(t); }
+      t.cash = 0; for (const b of t.branches) b.stock = 0;
+      o.all = G.act(t, 'stockAll', 'kafe', 5); o.allStock = t.branches.every(b => b.stock > 0); o.allFloor = t.cash >= G.supplierFloor(t) - 1;
+      // vergi öncesi uyarı: tahmini vergi kasayı aşıyorsa 5 gün önce
+      const v = G.createState(303); v.cash = 1e3; v.taxAcc = 5e6; v.day = 24; v.nextCard = 1e9; v.nextEvent = 1e9; G.simDay(v);
+      o.warn = v.log.some(x => /5 gün sonra kurumlar vergisi/.test(x.t || x.text || ''));
+      return o;
+    });
+    assert.ok(r.line, 'kârlı elle stoklu şube vade hattına girer');
+    assert.equal(r.single, true); assert.ok(r.aStock, 'eksi kasada elle stok alındı'); assert.ok(r.cashAfter < -50e3);
+    assert.ok(r.floorOk && r.dayFloor, 'günlük vade tavanı aşılmaz');
+    assert.equal(typeof r.loser, 'string'); assert.equal(r.zStock, 0, 'zarar eden şube vadeyle alamaz');
+    assert.equal(r.all, true); assert.ok(r.allStock && r.allFloor, 'toplu sipariş vadeyle tüm kârlı şubeleri besler');
+    assert.ok(r.warn, 'vergi öncesi uyarı');
+  });
+
   await test('konsolda hata yok', async () => {
     assert.deepEqual(errors, []);
   });
