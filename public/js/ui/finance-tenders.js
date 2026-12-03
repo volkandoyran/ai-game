@@ -46,7 +46,7 @@ function renderTenders() {
         <div class="row between sub"><span>Ucuz teklif: kolay kazanır, zarar riski</span><span>Pahalı: yüksek kâr, zor kazanır</span></div>
         <div class="seg" style="margin-top:6px">${[[0, '🚚 Normal teslim · ' + t.days + ' gün'], [1, '⚡ Hızlı · ' + Math.max(5, Math.round(t.days * FAST_DAYS)) + ' gün, şans +%10, iş yükü ×1,4']].map(([f, l]) => `<button class="${!!tenderFast[t.id] === !!f ? 'on' : ''}" data-a="tfast" data-id="${t.id}" data-k="${f}" aria-pressed="${!!tenderFast[t.id] === !!f}">${l}</button>`).join('')}</div>
         <div class="tq" id="tq-${t.id}">${tenderQuoteHTML(t, m)}</div>
-        <button class="btn ${can ? 'gold' : ''}" style="width:100%;margin-top:6px" data-a="bid" data-id="${t.id}" ${can ? '' : 'disabled'}>✉️ Teklif ver · teminat ${money(t.deposit)}</button>`;
+        <button class="btn ${can ? 'act' : ''}" style="width:100%;margin-top:6px" data-a="bid" data-id="${t.id}" ${can ? '' : 'disabled'}>✉️ Teklif ver · teminat ${money(t.deposit)}</button>`;
     }
     return `<div class="stk"><div class="row between"><span>${S.icon} <b>${esc(t.name)}</b></span><span class="chip ${t.gov ? 'gold' : ''}">${t.gov ? '🏛️ Devlet' : '🏢 Özel'}</span></div>
       <div class="sub" style="margin-top:4px">Tahmini maliyet ${money(t.budget)} · iş süresi ${t.days} gün · teklifler ${Math.max(0, t.until - st.day)} gün içinde kapanır</div>
@@ -143,7 +143,7 @@ function renderEstate() {
     const locked = rank < P.rank;
     return `<div class="stk"><div class="row between"><span style="font-size:15px">${P.icon} <b>${esc(P.name)}</b></span><span class="sub">${n}/${PROP_MAX}</span></div>
       <div class="sub" style="margin-top:4px">${locked ? '🔒 ' + RANKS[P.rank][1] + ' rütbesinde açılır' : (() => { const t = { v: price, type: P.id, reg: st.regions.expand || 'mahalle', vacant: 0 }; return (REG[t.reg] || REG.mahalle).icon + ' ' + esc((REG[t.reg] || REG.mahalle).name) + ' · günlük net kira ' + money(propNet(st, t)) + ' · net yıllık ~%' + Math.round(propNet(st, t) / price * 365 * 100) + ' · kiracı kaybı riski ' + (P.loss >= 0.005 ? 'yüksek' : P.loss >= 0.003 ? 'orta' : 'düşük'); })()}</div>
-      <div class="buyRow"><button class="btn ${!locked && n < PROP_MAX && st.cash >= price ? 'gold' : ''}" data-a="buyProp" data-k="${P.id}" ${locked || n >= PROP_MAX || st.cash < price ? 'disabled' : ''}>Satın al · ${money(price)}</button>
+      <div class="buyRow"><button class="btn ${!locked && n < PROP_MAX && st.cash >= price ? 'act' : ''}" data-a="buyProp" data-k="${P.id}" ${locked || n >= PROP_MAX || st.cash < price ? 'disabled' : ''}>Satın al · ${money(price)}</button>
       ${negoBtn('prop', P.id, locked || n >= PROP_MAX || st.cash < price * (1 - NEGO_FLOOR_MAX))}</div></div>`;
   }).join('');
   const owned = st.props.map(x => { const P = PROP[x.type]; return `<tr><td>${P.icon} ${esc(P.name)}</td><td>${money(x.v)}</td><td class="${propNet(st, x) >= 0 ? 'pos' : 'neg'}">${money(propNet(st, x))}${x.vacant > 0 ? ' <span class="sub">(boş · ' + x.vacant + ' g)</span>' : ''}</td><td><button class="btn small" data-a="sellProp" data-id="${x.id}" title="Satış: ${money(x.v * propSellMul(st, x))}">Sat · ${money(x.v * propSellMul(st, x))}</button></td></tr>`; }).join('');

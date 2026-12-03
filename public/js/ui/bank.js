@@ -26,13 +26,17 @@ function renderCashCard() {
   }
   const rows = cal.slice(0, 8).map(it => `<tr><td>${it.until ? 'Gün ' + it.day + '–' + it.until : 'Gün ' + it.day}</td><td>${esc(it.text)}${it.daily ? '<div class="sub">günde ' + money(it.daily) + '</div>' : ''}</td><td>${it.amt ? money(it.amt) : ''}</td></tr>`).join('');
   const due30 = cal.reduce((x, it) => x + (it.kind === 'taxDebt' ? 0 : it.amt), 0);
+  // v26 (tasarım rehberi): dört temel nakit göstergesi kart başında; ayrıntılar altta
+  const fk = (l, v, c, sub, attr) => `<div class="kpi"><span class="kl">${l}</span><b class="kv2 ${c || ''}"${attr || ''}>${v}</b>${sub ? `<span class="ks">${sub}</span>` : ''}</div>`;
   return `<div class="card" id="cashCard"><h3>💼 Nakit durumu</h3>
+    <div class="kpis finKpis">
+      ${fk('Şirket kasası', money(st.cash), st.cash < 0 ? 'neg' : '', 'nakit')}
+      ${fk('Ortalama günlük kâr' + (F.days ? ' (' + F.days + ' gün)' : ''), money(F.profitDay), F.profitDay >= 0 ? 'pos' : 'neg', 'vergi ve faiz dahil')}
+      ${fk('Dayanma süresi', isFinite(F.runway) ? Math.floor(F.runway) + ' gün' : 'Kasa artıyor', F.runway < 30 ? 'neg' : 'pos', 'kasa bu hızla erirse', ' data-runway')}
+      ${fk('Kredi borcu (anapara)', money(F.loanDebt), F.loanDebt > 0 ? 'neg' : '', st.loans.length ? st.loans.length + ' kredi' : 'kredi yok')}
+    </div>
     <div class="grid2" style="margin-top:8px">
-      <div class="kv"><span>Şirket kasası</span><span class="${st.cash < 0 ? 'neg' : ''}">${money(st.cash)}</span></div>
-      <div class="kv"><span>Ortalama günlük kâr${F.days ? ' (' + F.days + ' gün)' : ''}</span><span class="${F.profitDay >= 0 ? 'pos' : 'neg'}">${money(F.profitDay)}</span></div>
       <div class="kv"><span>Kasa değişimi / gün</span><span class="${F.flowDay >= 0 ? 'pos' : 'neg'}">${money(F.flowDay)}</span></div>
-      <div class="kv"><span>Dayanma süresi</span><span class="${F.runway < 30 ? 'neg' : ''}" data-runway>${isFinite(F.runway) ? Math.floor(F.runway) + ' gün' : 'Kasa artıyor'}</span></div>
-      <div class="kv"><span>Kredi borcu (anapara)</span><span>${money(F.loanDebt)}</span></div>
       <div class="kv"><span>Günlük taksit</span><span>${money(F.inst)}</span></div>
       ${st.loans.length ? `<div class="kv"><span title="Son 30 günün faiz öncesi kârı / günlük taksit. ${COV_MIN} altında ${COV_WARN} gün kalırsa banka yeni kredi vermez, ${COV_HEART} günde ❤ gider.">Borç karşılama</span><span class="${coverage(st) < COV_MIN ? 'neg' : coverage(st) < COV_OK ? 'warn' : 'pos'}" data-cov>${isFinite(coverage(st)) ? coverage(st).toFixed(1).replace('.', ',') + 'x' : '∞'}${st.cov ? ' · ' + st.cov + '/' + COV_HEART + ' gün' : ''}</span></div>` : ''}
       <div class="kv"><span>Faiz gideri (${F.days || 0} gün)</span><span>${money(F.interest)}</span></div>
@@ -70,7 +74,7 @@ function renderBank() {
     const lim = loanLimit(st);
     const terms = LOAN_TERMS.map((t, i) => `<button class="${i === loanTerm ? 'on' : ''}" data-a="term" data-t="${i}">${t.days} gün<br><span class="sub">%${(loanRate(st, i) * 100).toFixed(1)} faiz</span></button>`).join('');
     const opts = [0.25, 0.5, 1].map(f => Math.floor(lim * f / 1000) * 1000);
-    const amts = opts.map(a => `<button class="btn small ${a >= LOAN_MIN ? 'gold' : ''}" data-a="loan" data-amt="${a}" ${a < LOAN_MIN || blk.length ? 'disabled' : ''}>${money(a)} çek</button>`).join('');
+    const amts = opts.map(a => `<button class="btn small ${a >= LOAN_MIN ? 'act' : ''}" data-a="loan" data-amt="${a}" ${a < LOAN_MIN || blk.length ? 'disabled' : ''}>${money(a)} çek</button>`).join('');
     const quotes = opts.filter(a => a >= LOAN_MIN).map(a => quoteLine(loanQuote(st, a, loanTerm, loanVar))).join('');
     const rows = st.loans.map(l => `<tr><td>${money(l.amount)}${l.v ? '<div class="sub">📉 değişken</div>' : ''}</td><td>${money(l.left)}<div class="sub">anapara ${money(loanPrin(l))}</div></td><td>${money(l.daily)}</td><td>${Math.ceil(l.left / l.daily)} gün${l.missed ? ' <span class="warn">⚠️' + l.missed + '</span>' : ''}</td><td><button class="btn small" data-a="repay" data-id="${l.id}" ${st.cash < loanPayoff(l) ? 'disabled' : ''} title="Kalan anapara + %${Math.round(LOAN_EARLY_FEE * 100)} komisyon">Kapat<br><span class="sub">${money(loanPayoff(l))}</span></button></td></tr>`).join('');
     bank = `<div class="kv"><span>Kullanılabilir limit</span><span>${money(lim)}</span></div>

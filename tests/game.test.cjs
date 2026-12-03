@@ -2821,6 +2821,60 @@ async function run() {
     await m.close();
   });
 
+  await test('v26 tasarım 2: karar penceresinde odak içeride kalır, kapanınca geri döner; Boşluk seçenek seçmez', async () => {
+    await cards('&auto');
+    await page.evaluate(() => { G.setSpeed(0); G.act(G.st, 'enter', 'bufe'); });
+    await page.focus('[data-tab="report"]');
+    await page.evaluate(() => { for (let i = 0; i < 40 && !G.st.pending; i++) G.days(1); });
+    assert.ok(await page.isVisible('#cardModal'));
+    await page.waitForFunction(() => document.getElementById('cardModal').contains(document.activeElement));
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'cardModal', 'odak düğmeye değil pencereye');
+    await page.keyboard.press('Space');
+    assert.ok(await page.evaluate(() => !!G.st.pending), 'Boşluk kartı seçmemeli');
+    for (let i = 0; i < 8; i++) { await page.keyboard.press('Tab'); assert.ok(await page.evaluate(() => document.getElementById('cardModal').contains(document.activeElement)), 'Tab pencere dışına çıkmamalı ' + i + ' ' + await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120))); }
+    await page.keyboard.press('Shift+Tab');
+    assert.ok(await page.evaluate(() => document.getElementById('cardModal').contains(document.activeElement)));
+    assert.equal(await page.getAttribute('#cardModal', 'aria-label'), 'Karar kartı');
+    await page.click('#cardModal [data-a="decide"][data-i="0"]');
+    await page.waitForFunction(() => document.activeElement && document.activeElement.dataset.tab === 'report');
+  });
+
+  await test('v26 tasarım 2: azaltılmış harekette haber bandı durur; Finans göstergeleri; altın yalnızca birincil eylemde', async () => {
+    const m = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }); const p = await m.newPage();
+    p.on('pageerror', e => errors.push(e.message));
+    await p.goto(FILE + '?fresh&mute&nocards&seed=42'); await p.waitForFunction(() => window.G);
+    await p.evaluate(() => { G.newGame(7); G.setSpeed(1); const st = G.st; st.tut.off = st.tut.done = true; st.cash = 60e6; st.rankIdx = 3; st.unlockedTabs.holding = st.unlockedTabs.finance = true; G.act(st, 'enter', 'bufe'); G.days(10); });
+    const tk = await p.evaluate(() => { const t = getComputedStyle(document.getElementById('tickTrack')); return { a: t.animationName, ox: getComputedStyle(document.querySelector('#ticker .tview')).overflowX }; });
+    assert.equal(tk.a, 'none', 'bant kaymamalı'); assert.equal(tk.ox, 'auto', 'bant elle kaydırılabilmeli');
+    await p.click('[data-tab="finance"]');
+    const fk = await p.$$eval('#cashCard .finKpis .kpi .kl', l => l.map(x => x.textContent));
+    assert.ok(fk.length === 4 && fk[0] === 'Şirket kasası' && fk[2] === 'Dayanma süresi', JSON.stringify(fk));
+    assert.ok(await p.isVisible('#cashCard [data-runway]'));
+    assert.equal(await p.locator('[data-a="loan"].gold').count(), 0, 'kredi tutarları altın değil ikincil vurgulu');
+    await p.click('[data-tab="holding"]'); await p.click('[data-a="holdtab"][data-t="board"]');
+    assert.equal(await p.locator('[data-a="hireC"].gold, [data-a="acceptGoal"].gold, [data-a="div"].gold').count(), 0, 'listelerde tekrar eden eylemler altın değil');
+    assert.ok(await p.locator('[data-a="hireC"].act').count() >= 1);
+    await m.close();
+  });
+
+  await test('v26 tasarım 2: 320 ve 1920 px genişlikte bütün sekme ve alt sekmelerde yatay taşma yok', async () => {
+    for (const w of [320, 1920]) {
+      const m = await browser.newContext({ viewport: { width: w, height: 900 } }); const p = await m.newPage();
+      p.on('pageerror', e => errors.push(e.message));
+      await p.goto(FILE + '?fresh&mute&nocards&seed=42'); await p.waitForFunction(() => window.G);
+      await p.evaluate(() => { G.newGame(7); G.setSpeed(0); const st = G.st; st.tut.off = st.tut.done = true; st.cash = 60e6; st.rankIdx = 3; st.unlockedTabs.holding = st.unlockedTabs.finance = true;
+        G.act(st, 'enter', 'bufe'); for (let i = 0; i < 4; i++) G.act(st, 'open', 'bufe'); G.act(st, 'enter', 'kafe'); G.act(st, 'enter', 'lojistik'); G.days(40); });
+      const pages = [['report'], ['sectors'], ['holding', 'board'], ['holding', 'career'], ['holding', 'growth'], ['holding', 'personal'], ['holding', 'markets'], ['finance', 'bank'], ['finance', 'tenders'], ['finance', 'stocks'], ['finance', 'estate'], ['news'], ['settings']];
+      for (const [t, sub] of pages) {
+        await p.click('[data-tab="' + t + '"]');
+        if (sub) await p.click('[data-a="' + (t === 'holding' ? 'holdtab' : 'fintab') + '"][data-t="' + sub + '"]');
+        const ov = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        assert.ok(ov <= 0, w + ' px ' + t + (sub ? '/' + sub : '') + ' yatay taşma ' + ov);
+      }
+      await m.close();
+    }
+  });
+
   await test('konsolda hata yok', async () => {
     assert.deepEqual(errors, []);
   });

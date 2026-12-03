@@ -87,11 +87,11 @@ function bulkRow(sid, compact) {
   const okUp = up.n && st.cash >= up.cost && !fz, okSt = sp.n && st.cash >= sp.fee && !fz;
   const parts = [sp.stock && sp.stock + ' stokçu', sp.mgr && sp.mgr + ' müdür', sp.dir && 'direktör'].filter(Boolean).join(', ');
   if (compact && (!up.n || !sp.n)) { // tek iş: tam genişlik
-    return up.n ? `<div class="bulk one"><button class="btn small ${okUp ? 'gold' : ''}" data-a="upgradeAll" data-sec="${sid}" ${okUp ? '' : 'disabled'}>⬆ Tüm Şubeleri +1 Yükselt · <span class="sub">${up.n} şube · ${money(up.cost)}</span></button></div>`
+    return up.n ? `<div class="bulk one"><button class="btn small ${okUp ? 'act' : ''}" data-a="upgradeAll" data-sec="${sid}" ${okUp ? '' : 'disabled'}>⬆ Tüm Şubeleri +1 Yükselt · <span class="sub">${up.n} şube · ${money(up.cost)}</span></button></div>`
       : `<div class="bulk one"><button class="btn small ${okSt ? 'green' : ''}" data-a="fillStaff" data-sec="${sid}" ${okSt ? '' : 'disabled'}>🧑‍💼 Eksik Kadroları Doldur · <span class="sub">${parts} · ${money(sp.fee)}</span></button></div>`;
   }
   return `<div class="bulk">
-    <button class="btn small ${okUp ? 'gold' : ''}" data-a="upgradeAll" data-sec="${sid}" ${okUp ? '' : 'disabled'}>⬆ Tüm Şubeleri +1 Yükselt<br><span class="sub">${up.n ? up.n + ' şube · ' + money(up.cost) : 'hepsi en üst seviyede'}</span></button>
+    <button class="btn small ${okUp ? 'act' : ''}" data-a="upgradeAll" data-sec="${sid}" ${okUp ? '' : 'disabled'}>⬆ Tüm Şubeleri +1 Yükselt<br><span class="sub">${up.n ? up.n + ' şube · ' + money(up.cost) : 'hepsi en üst seviyede'}</span></button>
     <button class="btn small ${okSt ? 'green' : ''}" data-a="fillStaff" data-sec="${sid}" ${okSt ? '' : 'disabled'}>🧑‍💼 Eksik Kadroları Doldur<br><span class="sub">${sp.n ? parts + ' · ' + money(sp.fee) + ' + ' + money(sp.wage) + '/gün' : 'kadro tam'}</span></button></div>`;
 }
 
@@ -173,7 +173,7 @@ function renderSectors() {
       newH += `<div class="card"><div class="row">
         <div class="sec-icon" style="background:${s.color}22;${locked ? 'filter:grayscale(1);opacity:.6' : ''}">${s.icon}</div>
         <div style="flex:1"><h3>${s.name}</h3><div class="sub">${locked ? '🔒 ' + RANK_INFO[SECTOR_RANK[s.id]].icon + ' ' + RANKS[SECTOR_RANK[s.id]][1] + ' rütbesinde açılır' : 'Şube başına ~' + qty(s.D) + ' ' + s.unit + '/gün talep · birim fiyat ' + money(s.P * st.priceMul)}</div><div class="sub sTag">${esc(s.tag)}</div>${supplyLine(s.id)}</div>
-        <button class="btn ${can ? 'gold' : ''}" data-a="enter" data-sec="${s.id}" ${can ? '' : 'disabled'}>${locked ? '🔒' : 'Sektöre gir'}<br><span style="font-size:12px">${money(s.C)}</span></button>
+        <button class="btn ${can ? 'act' : ''}" data-a="enter" data-sec="${s.id}" ${can ? '' : 'disabled'}>${locked ? '🔒' : 'Sektöre gir'}<br><span style="font-size:12px">${money(s.C)}</span></button>
       </div></div>`;
     } else mineH += secPortfolioCard(s, sc, mine, profit);
   }
@@ -249,7 +249,7 @@ function mechRow(b) {
   return `<div data-mx style="margin-top:8px"><div class="kv"><span data-tip="${esc(M.txt)}">${M.icon} ${esc(M.name)} ⓘ</span><span class="${need ? 'neg' : ''}"><b>${mi.val}</b> · ${esc(mi.fx)}</span></div>
     <div class="bar"><i style="width:${Math.round(Math.max(0.03, mi.v) * 100)}%;background:${col}"></i></div>
     <div class="row between" style="margin-top:4px"><span class="sub">${b[M.act.auto] ? '🤖 Otomatik ' + esc(AUTO_LBL[M.act.auto]) + ' açık: gerektiğinde çalışan kendisi yapar' : esc(M.act.desc)}</span>
-    <button class="btn small ${need ? 'gold' : ''}" data-a="mech" data-id="${b.id}" ${c > st.cash ? 'disabled' : ''}>${M.act.label}${c > 0 ? ' · ' + money(c) : ''}</button></div></div>`;
+    <button class="btn small ${need ? 'act' : ''}" data-a="mech" data-id="${b.id}" ${c > st.cash ? 'disabled' : ''}>${M.act.label}${c > 0 ? ' · ' + money(c) : ''}</button></div></div>`;
 }
 // v24 (Aşama D): sektöre özgü strateji kolları
 function leverCard(sid) {

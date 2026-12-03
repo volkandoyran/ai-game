@@ -35,11 +35,11 @@ Oyun derleme adımı olmadan çalışır: `public/index.html`, aşağıdaki dosy
 | 27 | `public/js/ui/holding.js` | 14.8 KB | Holding sekmesi: uzmanlaşma, rütbe, pazarlar, kurul hedefleri, kriz, rakipler, başarımlar. |
 | 28 | `public/js/ui/wealth-board.js` | 18.7 KB | Servet tablosu, kişisel gayrimenkul ve Yönetim Kurulu paneli. |
 | 29 | `public/js/ui/finance-tenders.js` | 20.7 KB | Finans alt sekmeleri, İhale Masası, pazarlık ve batık şirket kartları. |
-| 30 | `public/js/ui/bank.js` | 16.4 KB | Banka: kredi, vergi, rakip satın alma. |
-| 31 | `public/js/ui/news-prestige.js` | 18.7 KB | Haber ve Kriz Merkezi ekranı ve prestij akışı. |
+| 30 | `public/js/ui/bank.js` | 16.7 KB | Banka: kredi, vergi, rakip satın alma. |
+| 31 | `public/js/ui/news-prestige.js` | 18.8 KB | Haber ve Kriz Merkezi ekranı ve prestij akışı. |
 | 32 | `public/js/ui/charts.js` | 30.8 KB | v18 Holding Terminali ve SVG grafik yardımcıları. |
-| 33 | `public/js/ui/city.js` | 7.2 KB | Şehir görünümü (canvas). |
-| 34 | `public/js/ui/input.js` | 15.1 KB | Girdi: tıklama, klavye ve form olayları. |
+| 33 | `public/js/ui/city.js` | 7.4 KB | Şehir görünümü (canvas). |
+| 34 | `public/js/ui/input.js` | 17.0 KB | Girdi: tıklama, klavye ve form olayları. |
 | 35 | `public/js/ui/loop.js` | 5.3 KB | Haber bandı, oyun döngüsü ve başlangıç. |
 | 36 | `public/js/ui/debug.js` | 3.2 KB | Test ve hata ayıklama arayüzü (window.G). |
 
@@ -179,7 +179,7 @@ Oyun derleme adımı olmadan çalışır: `public/index.html`, aşağıdaki dosy
 
 ### `public/js/ui/input.js`
 
-`CONFIRM_A`, `focusBranch`, `panelClick`, `showTip`, `renderTitle`
+`CONFIRM_A`, `focusBranch`, `panelClick`, `showTip`, `renderTitle`, `FOCUSABLE`, `textarea`, `shownEl`, `openModal`, `modalReturn`, `syncModalFocus`
 
 ### `public/js/ui/loop.js`
 

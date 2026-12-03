@@ -46,7 +46,7 @@ function renderNews() {
   const wars = st.mods.filter(m => m.hold);
   if (wars.length) ag.push(['⚔️ Fiyat savaşı', wars.map(m => esc(m.name) + ' (' + m.days + ' gün)').join(', ')]);
   const mods = st.mods.filter(m => !m.hold && !m.press);
-  h += `<div class="card"><h3>📅 Gündem</h3>${ag.map(([a, b]) => `<div class="kv agenda"><span>${a}</span><span style="text-align:right">${b}</span></div>`).join('')}
+  h += `<div class="card agendaCard"><h3>📅 Gündem</h3>${ag.map(([a, b]) => `<div class="kv agenda"><span>${a}</span><span style="text-align:right">${b}</span></div>`).join('')}
     <div class="sub" style="margin-top:8px">Etkin piyasa olayları</div><div class="log">${mods.map(m => `<div>📰 ${esc(m.name)} <span class="sub">(${m.days} gün kaldı)</span></div>`).join('') || '<div class="sub">Şu an etkin bir piyasa olayı yok.</div>'}</div></div>`;
   // Haber akışı
   const cats = [['all', '🗞️ Tümü']].concat(Object.entries(FEED_CATS).map(([k, v]) => [k, v[0] + ' ' + v[1]]));
@@ -166,7 +166,7 @@ function renderPrestige() {
     const perks = PERKS.map(p => {
       const l = meta.perks[p.id] || 0, cost = l < p.max ? p.cost(l) : 0;
       return `<div class="perk"><span class="pi">${p.icon}</span><span class="pl"><b>${esc(p.name)}</b> <span class="pips">${'●'.repeat(l)}${'○'.repeat(p.max - l)}</span><br><span class="sub">${esc(p.desc)}</span></span>
-        <button class="btn small ${l < p.max && meta.vision >= cost ? 'gold' : ''}" style="width:auto;margin:0;padding:6px 10px;font-size:13px" data-p="perk" data-k="${p.id}" ${l >= p.max || meta.vision < cost ? 'disabled' : ''}>${l >= p.max ? 'Tamam' : cost + ' 🔮'}</button></div>`;
+        <button class="btn small ${l < p.max && meta.vision >= cost ? 'act' : ''}" style="width:auto;margin:0;padding:6px 10px;font-size:13px" data-p="perk" data-k="${p.id}" ${l >= p.max || meta.vision < cost ? 'disabled' : ''}>${l >= p.max ? 'Tamam' : cost + ' 🔮'}</button></div>`;
     }).join('');
     h = `<div style="font-size:40px">🔮</div><h1 style="font-size:24px">KURUCU VİZYONU</h1>
       <p>Harcanabilir: <b style="color:var(--gold);font-size:20px">${meta.vision} 🔮</b></p>${perks}

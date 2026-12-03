@@ -29,7 +29,7 @@ function renderHomes() {
         <div class="row wrap" style="margin-top:6px">${h.debt ? `<button class="btn small" data-a="payHome" data-k="${H.id}" ${st.personalWealth >= h.debt.left ? '' : 'disabled'}>Krediyi kapat</button>` : ''}<button class="btn small" data-a="sellHome" data-k="${H.id}">Sat · ${money(h.v * HOME_SELL - (h.debt ? h.debt.left : 0))}</button></div></div>`;
       return `<div class="badge"><div class="row between"><span class="bi">${H.icon}</span><span class="sub">${money(price)}</span></div><b>${esc(H.name)}</b>
         <div class="sub">Kira ~%${(H.yield * 365 * 100).toFixed(1)}/yıl · değer artışı ~%${(H.app * 365 * 100).toFixed(1)}/yıl</div>
-        <div class="row wrap" style="margin-top:6px"><button class="btn small ${st.personalWealth >= price ? 'gold' : ''}" data-a="buyHome" data-k="${H.id}" ${st.personalWealth >= price ? '' : 'disabled'}>👛 Peşin al</button>
+        <div class="row wrap" style="margin-top:6px"><button class="btn small ${st.personalWealth >= price ? 'act' : ''}" data-a="buyHome" data-k="${H.id}" ${st.personalWealth >= price ? '' : 'disabled'}>👛 Peşin al</button>
         <button class="btn small" data-a="buyHome" data-k="${H.id}" data-m="1" ${st.personalWealth >= price * MORT_DOWN ? '' : 'disabled'}>🏦 Krediyle · ${money(price * MORT_DOWN)}</button></div></div>`; }).join('')}</div></div>`;
 }
 function renderHoldingMain() {
@@ -52,7 +52,7 @@ function renderHoldingMain() {
     const l = meta.perks[p.id] || 0, active = pk(st, p.id);
     const cost = l < p.max ? p.cost(l) : 0;
     return `<div class="perk"><span class="pi">${p.icon}</span><span class="pl"><b>${esc(p.name)}</b> <span class="pips">${'●'.repeat(l)}${'○'.repeat(p.max - l)}</span><br><span class="sub">${esc(p.desc)}${active ? ' · bu holdingde ' + active + '. seviye etkin' : ''}</span></span>
-      <button class="btn small ${l < p.max && meta.vision >= cost ? 'gold' : ''}" data-a="perk" data-k="${p.id}" ${l >= p.max || meta.vision < cost ? 'disabled' : ''}>${l >= p.max ? 'Tamam' : cost + ' 🔮'}</button></div>`;
+      <button class="btn small ${l < p.max && meta.vision >= cost ? 'act' : ''}" data-a="perk" data-k="${p.id}" ${l >= p.max || meta.vision < cost ? 'disabled' : ''}>${l >= p.max ? 'Tamam' : cost + ' 🔮'}</button></div>`;
   }).join('');
   const careerCard = `<div class="card"><h3>🎖️ Kariyer: ${RANK_INFO[ri].icon} ${esc(RANKS[ri][1])}</h3>
     <div class="ladder">${ladder}</div>
@@ -70,7 +70,7 @@ function renderHoldingMain() {
     <div class="lux">${LUX.map(L => { const on = st.lux.some(x => x.id === L.id);
       return `<div class="badge ${on ? 'on' : ''}"><div class="row between"><span class="bi">${L.icon}</span><span class="sub">${on ? '<b style="color:var(--gold)">SENİN</b>' : money(L.price)}</span></div>
         <b>${esc(L.name)}</b><div class="sub">🏷️ ${esc(L.title)} · ⭐ +${L.rep} · 🔮 +%${Math.round(L.vision * 100)}</div>
-        ${on ? '' : `<button class="btn small ${st.personalWealth >= L.price ? 'gold' : ''}" data-a="buyLux" data-k="${L.id}" ${st.personalWealth >= L.price && !st.restructuringDays ? '' : 'disabled'}>👛 Satın al</button>`}</div>`; }).join('')}</div></div>`;
+        ${on ? '' : `<button class="btn small ${st.personalWealth >= L.price ? 'act' : ''}" data-a="buyLux" data-k="${L.id}" ${st.personalWealth >= L.price && !st.restructuringDays ? '' : 'disabled'}>👛 Satın al</button>`}</div>`; }).join('')}</div></div>`;
   const visionCard = `<div class="card"><h3>🔮 Kurucu Vizyonu</h3>
     <p class="sub" style="margin:4px 0 6px">Kuruluş #${st.gen} · Harcanabilir vizyon: <b style="color:var(--gold)">${meta.vision} 🔮</b> · Toplam kazanılan: ${meta.total}. Burada aldığın perkler bir sonraki Global Holding kuruluşunda etkin olur.</p>
     ${perks}
@@ -93,7 +93,7 @@ function renderBoard() {
     const amt = i ? Math.max(30e3, f * Math.max(0, p30)) : 0;
     return `<button class="${bd.tier === i ? 'on' : ''}" data-a="salary" data-t="${i}" ${i && fz ? 'disabled' : ''}>${tierName[i]}<br><span class="sub">${i ? money(amt) + '/ay' : '₺0'}</span></button>`;
   }).join('');
-  const divs = [[0.25, '%25'], [0.5, '%50'], [1, 'Tümü']].map(([f, l]) => { const a = Math.floor(pool * f); return `<button class="btn small ${a >= 1000 && !fz ? 'gold' : ''}" data-a="dividend" data-f="${f}" ${a >= 1000 && !fz ? '' : 'disabled'}>💸 ${l}<br><span class="sub">${money(a)}</span></button>`; }).join('');
+  const divs = [[0.25, '%25'], [0.5, '%50'], [1, 'Tümü']].map(([f, l]) => { const a = Math.floor(pool * f); return `<button class="btn small ${a >= 1000 && !fz ? 'act' : ''}" data-a="dividend" data-f="${f}" ${a >= 1000 && !fz ? '' : 'disabled'}>💸 ${l}<br><span class="sub">${money(a)}</span></button>`; }).join('');
   const inj = [[0.5, '%50'], [1, 'Tümü']].map(([f, l]) => { const a = Math.floor(st.personalWealth * f); return `<button class="btn small" data-a="inject" data-f="${f}" ${a >= 1000 ? '' : 'disabled'}>🏦 ${l} şirkete<br><span class="sub">${money(a)}</span></button>`; }).join('');
   const rc = ratio > DIV_GREEDY ? 'var(--red)' : ratio > DIV_SAFE ? 'var(--gold)' : 'var(--green)';
   return `<div class="card"><h3>🏛️ Yönetim Kurulu</h3>
@@ -127,7 +127,7 @@ function renderCSuite() {
     return `<div class="cs"><span class="ci">${C.icon}</span><div class="cb"><b>${C.name}</b> <span class="sub">${esc(C.title)}</span> <span class="pips">${'●'.repeat(l)}${'○'.repeat(CS_MAX - l)}</span>
       <div class="sub">${l ? esc(C.desc(l)) + ' · maaş ' + money(csWage(l)) + '/gün' : 'Koltuk boş · 1. seviye: ' + esc(C.desc(1))}</div>${per}
       <div class="row wrap" style="margin-top:6px">
-        ${l < CS_MAX ? `<button class="btn small ${st.cash >= c && !fz ? 'gold' : ''}" data-a="hireC" data-k="${C.id}" ${st.cash >= c && !fz ? '' : 'disabled'}>${l ? '⬆ Seviye atlat' : '➕ İşe al'} ${money(c)}</button>` : '<span class="chip gold">En üst seviye</span>'}
+        ${l < CS_MAX ? `<button class="btn small ${st.cash >= c && !fz ? 'act' : ''}" data-a="hireC" data-k="${C.id}" ${st.cash >= c && !fz ? '' : 'disabled'}>${l ? '⬆ Seviye atlat' : '➕ İşe al'} ${money(c)}</button>` : '<span class="chip gold">En üst seviye</span>'}
         ${l < CS_TRANSFER_LVL ? `<button class="btn small" data-a="transferC" data-k="${C.id}" ${st.cash >= tc && !fz ? '' : 'disabled'}>🔁 Yıldız transferi (Sv ${CS_TRANSFER_LVL}) ${money(tc)}</button>` : ''}
         ${l && e ? `<button class="btn small" data-a="bonusC" data-k="${C.id}" ${st.cash >= csWage(l) * EXEC_BONUS_DAYS ? '' : 'disabled'}>🎁 Prim ${money(csWage(l) * EXEC_BONUS_DAYS)}</button>` : ''}
         ${l ? `<button class="btn small red" data-a="fireC" data-k="${C.id}">Görevden al · tazminat ${money(csWage(l) * EXEC_SEV_DAYS)}</button>` : ''}</div></div></div>`;
