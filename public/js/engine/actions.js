@@ -107,6 +107,13 @@ const ACTIONS = {
     for (const b of st.branches) if (b.sec === sec) { [b.autoStock, b.autoPrice, b.autoStaff] = M.set; if (b.autoStaff && b.cashiers < 1) b.cashiers = 1; }
     return true;
   },
+  setStrat(st, sec, id) { // v25: müdür stratejisi (sektördeki bütün müdürler ve Yardımcı öneri uygular)
+    if (!SEC[sec] || !STRAT[id]) return 'Geçersiz strateji.';
+    if (stratOf(st, sec) === id) return true;
+    st.sectors[sec].strat = id;
+    log(st, STRAT[id].icon + ' ' + SEC[sec].name + ' müdürleri artık "' + STRAT[id].name + '" stratejisini uyguluyor.', '');
+    return true;
+  },
   setMgrTier(st, sec, t) {
     if (!SEC[sec] || !MGR_TIERS[t]) return 'Geçersiz kademe.';
     if (st.sectors[sec].mgr === t) return true;

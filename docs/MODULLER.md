@@ -15,8 +15,8 @@ Oyun derleme adımı olmadan çalışır: `public/index.html`, aşağıdaki dosy
 | 7 | `public/js/engine/formulas.js` | 16.8 KB | Talep, maliyet, maaş, kira, doygunluk, değerleme, net değer, rütbe, log ve kalp formülleri. |
 | 8 | `public/js/engine/regions-tutorial-goals.js` | 10.8 KB | Bölgeler, Başlangıç Rehberi (TUT), bölge kuralları ve Yönetim Kurulu hedefleri. |
 | 9 | `public/js/engine/tenders.js` | 8.7 KB | İhale masası, sözleşmeler, pazar payı, toplu yükseltme ve kadro planı. |
-| 10 | `public/js/engine/automation.js` | 10.3 KB | Kriz politikası, şube otomasyonu (AUTO_KEYS, newBranch), stok, uyarılar ve müdür planı (managerPlan). |
-| 11 | `public/js/engine/simulation.js` | 15.1 KB | Günlük simülasyon (simDay). |
+| 10 | `public/js/engine/automation.js` | 14.6 KB | Kriz politikası, şube otomasyonu (AUTO_KEYS, newBranch), stok, uyarılar ve müdür planı (managerPlan). |
+| 11 | `public/js/engine/simulation.js` | 15.2 KB | Günlük simülasyon (simDay). |
 | 12 | `public/js/engine/director-events.js` | 5.2 KB | Sektör direktörü, olay seçimi/tetikleme ve haber bandı kaydı. |
 | 13 | `public/js/systems/news-crisis.js` | 14.6 KB | v23 Haber ve Kriz Merkezi motoru (pressTick, gündem, haber akışı). |
 | 14 | `public/js/systems/market-offline-cards.js` | 12.5 KB | Borsa, çevrimdışı simülasyon, karar kartı akışı ve satılık rakip işletmeler. |
@@ -24,13 +24,13 @@ Oyun derleme adımı olmadan çalışır: `public/index.html`, aşağıdaki dosy
 | 16 | `public/js/systems/valuation-ma.js` | 11.5 KB | v21 piyasa değerlemesi, rakip CEO yapay zekâsı, hisse alımı ve devralma. |
 | 17 | `public/js/systems/execs-ipo.js` | 9.6 KB | v22 kişi bazlı yöneticiler, halka arz ve başarımlar. |
 | 18 | `public/js/engine/credit.js` | 10.9 KB | Kredi limiti, esnaf kredisi, kaldıraç, borç karşılama, kredi teklifi ve nakit takvimi. |
-| 19 | `public/js/engine/actions.js` | 38.0 KB | Oyuncu eylemleri (ACTIONS). Arayüz ve testler bunları act() ile çağırır. |
+| 19 | `public/js/engine/actions.js` | 38.4 KB | Oyuncu eylemleri (ACTIONS). Arayüz ve testler bunları act() ile çağırır. |
 | 20 | `public/js/engine/act.js` | 8.4 KB | Pazarlık satıcısı, batık şirket kurtarma, act() ve botRun. |
 | 21 | `public/js/ui/format-audio.js` | 5.1 KB | Para/sayı biçimlendirme ve prosedürel ses. |
 | 22 | `public/js/ui/app-save.js` | 8.7 KB | Arayüz durumu, prestij kaydı, bildirimler, kayıt/yükleme ve startGame. |
 | 23 | `public/js/ui/offline-hud.js` | 12.8 KB | Çevrimdışı brifing, yeni oyun, doAction, akan sayılar, sekme kilitleri, özet/rehber kartları. |
 | 24 | `public/js/ui/top-cards.js` | 11.0 KB | Üst panel, şirket kartı, uyarılar, karar kartı ve pazarlık pencereleri. |
-| 25 | `public/js/ui/sectors.js` | 24.2 KB | Sektör listesi, sektör sayfası ve şube kartları. |
+| 25 | `public/js/ui/sectors.js` | 26.3 KB | Sektör listesi, sektör sayfası ve şube kartları. |
 | 26 | `public/js/ui/holding.js` | 14.8 KB | Holding sekmesi: uzmanlaşma, rütbe, pazarlar, kurul hedefleri, kriz, rakipler, başarımlar. |
 | 27 | `public/js/ui/wealth-board.js` | 18.7 KB | Servet tablosu, kişisel gayrimenkul ve Yönetim Kurulu paneli. |
 | 28 | `public/js/ui/finance-tenders.js` | 20.7 KB | Finans alt sekmeleri, İhale Masası, pazarlık ve batık şirket kartları. |
@@ -38,7 +38,7 @@ Oyun derleme adımı olmadan çalışır: `public/index.html`, aşağıdaki dosy
 | 30 | `public/js/ui/news-prestige.js` | 18.7 KB | Haber ve Kriz Merkezi ekranı ve prestij akışı. |
 | 31 | `public/js/ui/charts.js` | 26.6 KB | v18 Holding Terminali ve SVG grafik yardımcıları. |
 | 32 | `public/js/ui/city.js` | 7.2 KB | Şehir görünümü (canvas). |
-| 33 | `public/js/ui/input.js` | 14.1 KB | Girdi: tıklama, klavye ve form olayları. |
+| 33 | `public/js/ui/input.js` | 14.2 KB | Girdi: tıklama, klavye ve form olayları. |
 | 34 | `public/js/ui/loop.js` | 5.3 KB | Haber bandı, oyun döngüsü ve başlangıç. |
 | 35 | `public/js/ui/debug.js` | 3.1 KB | Test ve hata ayıklama arayüzü (window.G). |
 
@@ -82,7 +82,7 @@ Oyun derleme adımı olmadan çalışır: `public/index.html`, aşağıdaki dosy
 
 ### `public/js/engine/automation.js`
 
-`crisisPolicy`, `expectFx`, `policyPick`, `POLICY_WHO`, `AUTO_KEYS`, `AUTO_LBL`, `autoTxt`, `newBranchAuto`, `modeCheck`, `newBranch`, `STOCK_DAYS`, `LOW_STOCK_DAYS`, `stockDaily`, `stockDaysLeft`, `ALERT_MUTE_DAYS`, `LOSS_ALERT_DAYS`, `PRICE_HI`, `ALERT_DEF`, `lostProfit`, `branchIssues`, `alertsOf`, `stockAllPlan`, `buyStockQty`, `tipPlan`, `managerPlan`
+`crisisPolicy`, `expectFx`, `policyPick`, `POLICY_WHO`, `AUTO_KEYS`, `AUTO_LBL`, `autoTxt`, `newBranchAuto`, `modeCheck`, `newBranch`, `STOCK_DAYS`, `LOW_STOCK_DAYS`, `stockDaily`, `stockDaysLeft`, `ALERT_MUTE_DAYS`, `LOSS_ALERT_DAYS`, `PRICE_HI`, `ALERT_DEF`, `lostProfit`, `branchIssues`, `alertsOf`, `stockAllPlan`, `buyStockQty`, `STRATS`, `STRAT`, `STRAT_DEF`, `PAY_FLOOR`, `stratOf`, `popPriceFx`, `popSS`, `stockBand`, `tipPlan`, `managerPlan`
 
 ### `public/js/engine/simulation.js`
 
@@ -142,7 +142,7 @@ Oyun derleme adımı olmadan çalışır: `public/index.html`, aşağıdaki dosy
 
 ### `public/js/ui/sectors.js`
 
-`branchCard`, `sectorSummary`, `synChips`, `shareChip`, `bulkRow`, `supplyLine`, `renderSectors`, `renderSectorDetail`, `leverCard`, `modeCard`, `brFilter`, `brView`, `stockDaysSel`, `stockBar`, `branchRow`
+`branchCard`, `popStars`, `stratCompare`, `stratCard`, `sectorSummary`, `synChips`, `shareChip`, `bulkRow`, `supplyLine`, `renderSectors`, `renderSectorDetail`, `leverCard`, `modeCard`, `brFilter`, `brView`, `stockDaysSel`, `stockBar`, `branchRow`
 
 ### `public/js/ui/holding.js`
 

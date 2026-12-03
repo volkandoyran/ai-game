@@ -143,22 +143,66 @@ function buyStockQty(st, b, qty, minCash) {
   return qty;
 }
 
-// Müdürün fiyat ve kadro kararı: talep modeline göre en kârlı (fiyat, ekip) çiftini arar.
-// v10: Yardımcı mod için tam arama (şubede müdür olmasa da fiyat ve ekibi birlikte önerir)
-function tipPlan(st, b) { const pl = managerPlan(st, Object.assign({}, b, { autoPrice: true, autoStaff: true })); return { p: pl.p, n: Math.max(1, Math.min(maxCashiers(b), pl.n)), v: pl.v }; }
-function managerPlan(st, b) {
-  const s = SEC[b.sec], P0 = refPrice(st, b.sec), u = branchUnit(st, b), wc = s.Wc * wageMulOf(st, b.sec), lm = leaderMul(st, b);
-  let best = { p: b.price, n: b.cashiers, v: -Infinity };
-  const nMin = b.autoStaff ? 1 : b.cashiers, nMax = b.autoStaff ? maxCashiers(b) : b.cashiers, core = demandCore(st, b), E = secE(st, b.sec), K = s.K * (b.capMul || 1) * (b.lvCap || 1);
-  for (let f = 0.6; f <= 1.6001; f += 0.05) {
-    const p = b.autoPrice ? P0 * f : b.price;
-    const d = core * regDemand(st, b, p) * Math.pow(P0 / p, E);
-    for (let n = nMin; n <= nMax; n++) {
-      const v = Math.min(d, n * K) * (p * lm - u) - n * wc; // Pazar Lideri cirosu dahil (v24: kapasite kolu ve uzmanlaşma dahil)
-      if (v > best.v) best = { p, n, v };
-    }
-    if (!b.autoPrice) break;
-  }
-  return best;
+// v25: müdür stratejisi. Otomasyon oyunu oyuncunun yerine oynamaz: oyuncu sektör için bir strateji seçer,
+// müdür (ve Yardımcı moddaki öneri) o stratejiyi uygular. Fiyat ve hizmet şube itibarını (müşteri sadakati) zamanla
+// değiştirir; "Kısa vadeli kâr" dışındaki stratejiler bu uzun vadeli etkiyi hesaba katar.
+const STRATS = [
+  { id: 'kar', icon: '💰', name: 'Kısa vadeli kâr', short: 'Kâr', txt: 'Müdür yalnızca bugünün kârına bakar: fiyatı tavana yakın, ekibi dar tutar. İtibar ve müşteri zamanla erir.' },
+  { id: 'dengeli', icon: '⚖️', name: 'Dengeli', short: 'Dengeli', txt: 'Bugünkü kârla fiyatın ve hizmetin itibara uzun vadeli etkisini birlikte tartar. Varsayılan strateji.' },
+  { id: 'pay', icon: '📈', name: 'Pazar payı', short: 'Pazar payı', txt: 'Fiyatı piyasanın altında tutar, kuyruğa izin vermez: bugünden kâr verip müşteri ve itibar kazanır. Dengeli plana göre uzun vadeli kârın en çok %15 kadarından vazgeçer.' },
+  { id: 'sadakat', icon: '💎', name: 'Sadakat ve kalite', short: 'Sadakat', txt: 'Fiyatı piyasa bandında (%85–120) tutar, kuyruk ve stoksuzluğa izin vermez (stok 7 günlük tutulur); itibar en yükseğe yerleşir.' },
+];
+const STRAT = Object.fromEntries(STRATS.map(x => [x.id, x]));
+const STRAT_DEF = 'dengeli', PAY_FLOOR = 0.85, PAY_TODAY = 0.5; // pazar payı: dengeli planın uzun vadeli kârının %85'i, bugünkünün yarısı korunur
+const stratOf = (st, sec) => { const k = st.sectors[sec] && st.sectors[sec].strat; return STRAT[k] ? k : STRAT_DEF; };
+// fiyatın itibara etkisi: piyasanın altında satmak müşteri kazandırır, üstünde satmak kaçırır (itibar hedefine eklenir)
+const popPriceFx = (pr) => Math.max(-0.35, Math.min(0.2, 0.6 * (1 - pr)));
+// itibarın uzun vadede yerleşeceği seviye (simDay'deki günlük itibar denkleminin denge noktası)
+function popSS(st, b, pr, capFrac, popT) {
+  const t = 1.25 + (popT != null ? popT : lvAll(st, b.sec).popT) + popPriceFx(pr) - 2.5 * capFrac - (pr > 1.6 ? 5 * (pr - 1.6) : 0);
+  return Math.max(0.3, Math.min(1.5, t));
 }
+// otomatik stokun yenileme eşiği ve hedefi (gün): sadakat stratejisi stoksuz kalmayı göze almaz
+const stockBand = (st, b) => (stratOf(st, b.sec) === 'sadakat' ? [3, 7] : [2, 5]);
 
+// Müdürün fiyat ve kadro kararı: talep modeline göre (fiyat, ekip) çiftlerini tarar, sektörün stratejisine göre seçer.
+// Dönen v bugünkü günlük kâr, vl itibar yerleştiğinde beklenen günlük kâr, ps itibar hedefi, sl uzun vadeli satış.
+// v10: Yardımcı mod için tam arama (şubede müdür olmasa da fiyat ve ekibi birlikte önerir)
+function tipPlan(st, b, strat) { const pl = managerPlan(st, Object.assign({}, b, { autoPrice: true, autoStaff: true }), strat); return Object.assign(pl, { n: Math.max(1, Math.min(maxCashiers(b), pl.n)) }); }
+function managerPlan(st, b, strat) {
+  const s = SEC[b.sec], P0 = refPrice(st, b.sec), u = branchUnit(st, b), wc = s.Wc * wageMulOf(st, b.sec), lm = leaderMul(st, b);
+  const S = STRAT[strat] ? strat : stratOf(st, b.sec), pop0 = Math.max(0.3, b.pop), lv = lvAll(st, b.sec), sb = stockBand(st, b);
+  const uw = u * (1 + (b.autoStock ? (sb[0] + sb[1]) / 2 : 3) * s.spoil * lv.spoil); // bozulan stok da birim maliyete eklenir
+  const nMin = b.autoStaff ? 1 : b.cashiers, nMax = b.autoStaff ? maxCashiers(b) : b.cashiers, core = demandCore(st, b), E = secE(st, b.sec), K = s.K * (b.capMul || 1) * (b.lvCap || 1);
+  const bLo = S === 'sadakat' ? 0.85 : 0, bHi = S === 'pay' ? 1.0 : S === 'sadakat' ? 1.2 : 9; // stratejinin fiyat bandı (× piyasa fiyatı)
+  // (fiyat, ekip) taraması; her aday için bugünkü kâr v, itibar yerleşince kâr vl, itibar hedefi ps, uzun vadeli satış sl
+  const scan = (visit) => {
+    for (let f = 0.6; f <= 1.6001; f += 0.05) {
+      const p = b.autoPrice ? P0 * f : b.price, pr = p / P0, m = p * lm - uw;
+      const d = core * regDemand(st, b, p) * Math.pow(P0 / p, E), band = !b.autoPrice || (pr >= bLo - 1e-6 && pr <= bHi + 1e-6);
+      const t0 = 1.25 + lv.popT + popPriceFx(pr) - (pr > 1.6 ? 5 * (pr - 1.6) : 0); // popSS ile aynı denklem, döngü dışına alındı
+      for (let n = nMin; n <= nMax; n++) {
+        const cap = n * K, v = Math.min(d, cap) * m - n * wc; // Pazar Lideri cirosu dahil (v24: kapasite kolu ve uzmanlaşma dahil)
+        const ps = Math.max(0.3, Math.min(1.5, t0 - (d > cap ? 2.5 * (d - cap) / d : 0))), dl = d * ps / pop0, sl = Math.min(dl, cap);
+        visit(p, n, v, sl * m - n * wc, ps, sl, dl > cap * 1.0001, band);
+      }
+      if (!b.autoPrice) break;
+    }
+  };
+  const pick = (score) => { let best = null, bk = -Infinity, B = null; scan((p, n, v, vl, ps, sl, q, band) => { const k = score(v, vl, sl, q, band); if (k > bk) { bk = k; B = [p, n, v, vl, ps, sl]; } }); if (B) best = { p: B[0], n: B[1], v: B[2], vl: B[3], ps: B[4], sl: B[5] }; return best; };
+  const bal = (v, vl) => 0.4 * v + 0.6 * vl, NO = -Infinity;
+  let best;
+  if (S === 'kar') best = pick(v => v);
+  else if (S === 'dengeli') best = pick(bal);
+  else {
+    // bant içindeki kuyruksuz planlar; ekip yetmiyorsa bant içindeki bütün planlar
+    let okN = 0; scan((p, n, v, vl, ps, sl, q, band) => { if (band && !q) okN++; });
+    const inPool = (q, band) => band && (!okN || !q);
+    if (S === 'pay') { // dengeli planın kârından en fazla %15 (uzun vade) ve %50 (bugün) vazgeçen planlar içinde en çok müşteri
+      const top = pick(bal), floor = PAY_FLOOR * Math.max(0, top ? top.vl : 0), vMin = PAY_TODAY * Math.max(0, top ? top.v : 0);
+      best = pick((v, vl, sl, q, band) => (inPool(q, band) && vl >= floor && v >= vMin ? sl + 1e-9 * vl : NO));
+    } else { best = pick((v, vl, sl, q, band) => (inPool(q, band) ? vl : NO)); if (best && best.vl < 0) best = null; }
+    if (!best) best = pick(bal); // maliyet şokunda bant zarar ettiriyorsa müdür dengeli davranır
+  }
+  return Object.assign({ s: S }, best);
+}
