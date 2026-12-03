@@ -109,40 +109,81 @@ function supplyLine(sid, full) {
   const d = supplyDisc(st, sid);
   return `<div class="sub" style="margin-top:6px">${from.length ? '🔗 Girdi: ' + fromTxt : ''}${from.length && to.length ? ' ' : ''}${to.length ? '📦 Tedarik eder: ' + toTxt : ''}${full && d > 0 ? ` · <span class="pos">birim maliyet −${pctTxt(d)}</span>` : ''}${full && sid === 'insaat' ? ` · <span class="pos">şube açma ve mülk −${pctTxt(1 - capexMul(st))}</span>` : ''}${full && sid === 'medya' ? ` · <span class="pos">diğer sektörlerde reklam −%${MEDYA_ADS * 100}</span>` : ''}</div>${own}`;
 }
+// v26 (tasarım rehberi): sektör portföyü. Sektörler kategoriye göre süzülür; her sahip olunan sektör kendi
+// performansını, sağlık göstergelerini ve sektöre özgü canlı göstergesini özetleyen bir kart olarak görünür.
+const SEC_CATS = [['all', 'Tümü'], ['perakende', '🛍️ Perakende'], ['hizmet', '🤝 Hizmet'], ['uretim', '🏭 Üretim'], ['altyapi', '🚚 Lojistik ve altyapı']];
+const SEC_CAT = { bufe: 'perakende', market: 'perakende', butik: 'perakende', galeri: 'perakende', kafe: 'hizmet', restoran: 'hizmet', saglik: 'hizmet', turizm: 'hizmet', medya: 'hizmet',
+  tekstil: 'uretim', gidauretim: 'uretim', enerji: 'uretim', insaat: 'uretim', lojistik: 'altyapi', tekno: 'altyapi', telekom: 'altyapi' };
+let secCat = 'all';
+// dünkü kârın şubelerin yaklaşık 2 haftalık ortalama kârına göre değişimi (ortalama çok küçükse gösterilmez)
+function secTrend(mine) {
+  let now = 0, avg = 0; for (const b of mine) { now += b.last.profit; avg += b.avgProfit == null ? b.last.profit : b.avgProfit; }
+  const base = Math.abs(avg); if (base < 1 || !mine.length) return null;
+  return Math.max(-9.99, Math.min(9.99, (now - avg) / base));
+}
+// dört sağlık göstergesi: talep karşılama, stok, personel, bölgesel doygunluk (ok / warn / bad)
+function secHealth(sid, mine) {
+  let dem = 0, sold = 0, out = 0, low = 0, q = 0, qMax = 0, sat = 0;
+  for (const b of mine) {
+    dem += b.last.demand || 0; sold += b.last.sold || 0; sat += satMul(st, b);
+    for (const k of branchIssues(st, b)) { if (k === 'out' || k === 'autoOut') out++; else if (k === 'low') low++; else if (k === 'queue') q++; else if (k === 'queueMax') qMax++; }
+  }
+  const fill = dem > 0 ? sold / dem : 1, sm = mine.length ? sat / mine.length : 1;
+  return [
+    ['Talep', fill >= 0.95 ? 'ok' : fill >= 0.8 ? 'warn' : 'bad', 'Dün talebin %' + Math.round(fill * 100) + '\'i karşılandı'],
+    ['Stok', out ? 'bad' : low ? 'warn' : 'ok', out ? out + ' şubede stok bitti' : low ? low + ' şubede stok azalıyor' : 'Stok yeterli'],
+    ['Personel', q ? 'bad' : qMax ? 'warn' : 'ok', q ? q + ' şubede kuyruk var, ekip yetmiyor' : qMax ? qMax + ' şube kapasite sınırında' : 'Ekip yeterli'],
+    ['Bölge', sm >= 0.85 ? 'ok' : sm >= 0.7 ? 'warn' : 'bad', 'Bölgesel doygunluk: talep ortalama %' + Math.round((1 - sm) * 100) + ' düşük'],
+  ];
+}
+function secPortfolioCard(s, sc, mine, profit) {
+  const autos = mine.filter(b => b.autoStock && b.autoPrice && b.autoStaff).length;
+  const rivals = st.rivals.filter(r => r.sec === s.id).length;
+  const tr = secTrend(mine), H = secHealth(s.id, mine);
+  const oc = openCost(st, s.id), full = secRegCount(st, s.id) >= MAX_BRANCHES, can = !full && st.cash >= oc && !(st.restructuringDays > 0);
+  let mech = '';
+  if (MECH[s.id] && mine.length) { const M = MECH[s.id], avg = mine.reduce((a, b) => a + mechInfo(st, b).v, 0) / mine.length, n = mine.filter(b => mechNeed(st, b)).length;
+    mech = `<div class="pfMech" data-tip="${esc(M.txt)}"><span>${M.icon} ${esc(M.name)}</span><span class="mBar"><i style="width:${Math.round(avg * 100)}%;background:${avg >= 0.7 ? 'var(--accent-emerald)' : avg >= 0.4 ? 'var(--accent-gold)' : 'var(--accent-crimson)'}"></i></span><b>%${Math.round(avg * 100)}</b>${n ? `<span class="neg">· ${n} şube</span>` : ''}</div>`; }
+  return `<div class="card secCard pfCard" data-open="${s.id}" style="cursor:pointer">
+    <div class="pfTop"><div class="sec-icon" style="background:${s.color}2a">${s.icon}</div>
+      <div class="pfName"><h3>${s.name}</h3><span class="sub">${mine.length} şube${sc.director ? ' · 🧑‍💼 direktör' : ''}${rivals ? ' · ⚔️ ' + rivals + ' rakip' : ''}</span></div>
+      <div class="pfVal"><b class="${profit >= 0 ? 'pos' : 'neg'}">${(profit >= 0 ? '' : '−') + money(Math.abs(profit))}<small> / gün</small></b>${tr == null ? '<span class="sub">günlük kâr</span>' : `<span class="pfTr ${tr >= 0 ? 'pos' : 'neg'}" data-tip="Dünkü kâr, şubelerin yaklaşık 2 haftalık ortalamasına göre">${tr >= 0 ? '▲ +' : '▼ −'}${(Math.abs(tr) * 100).toLocaleString('tr-TR', { maximumFractionDigits: 1 })}%</span>`}</div></div>
+    <div class="pfHealth" role="list" aria-label="Sektör sağlığı">${H.map(([n, c, t]) => `<span role="listitem" class="hc ${c}" data-tip="${esc(t)}"><i aria-hidden="true"></i>${n}<span class="vh"> ${c === 'ok' ? 'iyi' : c === 'warn' ? 'dikkat' : 'sorun'}</span></span>`).join('')}</div>
+    ${mech}
+    <div class="pfMeta sub">${autos}/${mine.length} şube tam otomatik${sc.campaign > 0 ? ' · 📣 kampanya ' + sc.campaign + ' gün' : ''} · ${shareChip(s.id)}</div>${supplyLine(s.id)}
+    <div class="pfAct"><button class="btn small" data-open="${s.id}">Şubeler ›</button><button class="btn small ${can ? 'gold' : ''}" data-a="open" data-sec="${s.id}" ${can ? '' : 'disabled'}>＋ Yeni şube ${full ? '(bölge dolu)' : money(oc)}</button></div>${bulkRow(s.id, true)}</div>`;
+}
 function renderSectors() {
   if (view) return renderSectorDetail(view);
   let h = goalCard();
   if (st.synergy.length) h += `<div class="card" data-tabgo="holding" data-ht="growth" style="cursor:pointer;padding:8px 12px"><span class="sub">🔗 Aktif sinerjiler: </span>${st.synergy.map(id => `<span class="chip">${SYN[id].icon} ${esc(SYN[id].name)}</span>`).join('')}</div>`;
   const rank = curRank(st);
-  let mineH = '', newH = '', nMine = 0, nOpen = 0;
+  if (!SEC_CATS.some(c => c[0] === secCat)) secCat = 'all';
+  const inCat = (s) => secCat === 'all' || SEC_CAT[s.id] === secCat;
+  let mineH = '', newH = '', nMine = 0, nOpen = 0, nLocked = 0, totP = 0;
   for (const s of SECTORS) {
     const sc = st.sectors[s.id];
     const { mine, profit } = sectorSummary(s.id);
+    if (sc.entered) { nMine++; totP += profit; }
+    if (!inCat(s)) continue;
     if (!sc.entered) {
       const locked = rank < SECTOR_RANK[s.id];
       const can = !locked && st.cash >= s.C;
-      if (!locked) nOpen++;
+      if (!locked) nOpen++; else nLocked++;
       newH += `<div class="card"><div class="row">
         <div class="sec-icon" style="background:${s.color}22;${locked ? 'filter:grayscale(1);opacity:.6' : ''}">${s.icon}</div>
-        <div style="flex:1"><h3>${s.name}</h3><div class="sub">${locked ? '🔒 ' + RANK_INFO[SECTOR_RANK[s.id]].icon + ' ' + RANKS[SECTOR_RANK[s.id]][1] + ' rütbesinde açılır' : 'Şube başına ~' + qty(s.D) + ' ' + s.unit + '/gün talep · birim fiyat ' + money(s.P * st.priceMul)}</div><div class="sub" style="color:var(--gold)">${esc(s.tag)}</div>${supplyLine(s.id)}</div>
+        <div style="flex:1"><h3>${s.name}</h3><div class="sub">${locked ? '🔒 ' + RANK_INFO[SECTOR_RANK[s.id]].icon + ' ' + RANKS[SECTOR_RANK[s.id]][1] + ' rütbesinde açılır' : 'Şube başına ~' + qty(s.D) + ' ' + s.unit + '/gün talep · birim fiyat ' + money(s.P * st.priceMul)}</div><div class="sub sTag">${esc(s.tag)}</div>${supplyLine(s.id)}</div>
         <button class="btn ${can ? 'gold' : ''}" data-a="enter" data-sec="${s.id}" ${can ? '' : 'disabled'}>${locked ? '🔒' : 'Sektöre gir'}<br><span style="font-size:12px">${money(s.C)}</span></button>
       </div></div>`;
-    } else {
-      const autos = mine.filter(b => b.autoStock && b.autoPrice && b.autoStaff).length;
-      const rivals = st.rivals.filter(r => r.sec === s.id).length;
-      nMine++;
-      mineH += `<div class="card secCard" data-open="${s.id}" style="cursor:pointer"><div class="row">
-        <div class="sec-icon" style="background:${s.color}33">${s.icon}</div>
-        <div style="flex:1"><h3>${s.name} <span class="sub">${mine.length} şube</span></h3>
-          <div class="sub">${sc.director ? '🧑‍💼 Direktör aktif · ' : ''}${autos}/${mine.length} şube tam otomatik${sc.campaign > 0 ? ' · 📣 kampanya ' + sc.campaign + ' gün' : ''}${rivals ? ' · ⚔️ ' + rivals + ' rakip' : ''}${mine.some(b => b.last.stockout) ? ' · <span class="warn">stok bitti!</span>' : ''}</div>
-          <div>${shareChip(s.id)}</div>${supplyLine(s.id)}</div>
-        <div style="text-align:right"><div class="${profit >= 0 ? 'pos' : 'neg'}" style="font-weight:800">${money(profit)}</div><div class="sub">günlük kâr ›</div></div>
-      </div>${bulkRow(s.id, true)}</div>`;
-    }
+    } else mineH += secPortfolioCard(s, sc, mine, profit);
   }
+  const cats = `<div class="catBar" role="toolbar" aria-label="Sektör kategorisi">${SEC_CATS.map(([k, l]) => { const n = k === 'all' ? SECTORS.length : SECTORS.filter(x => SEC_CAT[x.id] === k).length;
+    return `<button class="catChip ${secCat === k ? 'on' : ''}" data-a="secCat" data-k="${k}" aria-pressed="${secCat === k}">${l} <span class="n">${n}</span></button>`; }).join('')}</div>`;
+  h += `<div class="pfHead"><div><h2>Sektör portföyü</h2><span class="sub">${nMine ? nMine + ' sektör · ' + st.branches.length + ' şube · toplam ' : 'Henüz bir sektöre girmedin'}${nMine ? `<b class="${totP >= 0 ? 'pos' : 'neg'}">${money(totP)}</b>/gün` : ''}</span></div></div>${cats}`;
   // v24: önce sahip olunan işletmeler, sonra girilebilecek sektörler (masaüstünde ızgara)
-  if (nMine) h += `<div class="secHead"><span>🏢 İşletmelerim</span><span class="sub">${nMine} sektör · ${st.branches.length} şube</span></div><div class="secGrid">${mineH}</div>`;
-  h += `<div class="secHead"><span>🧭 Yeni sektörler</span><span class="sub">${nOpen} sektöre girebilirsin · ${SECTORS.length - nMine - nOpen} kilitli</span></div><div class="secGrid">${newH}</div>`;
+  if (mineH) h += `<div class="secHead"><span>🏢 İşletmelerim</span><span class="sub">${mineH.split('pfCard').length - 1} sektör</span></div><div class="secGrid">${mineH}</div>`;
+  else if (nMine) h += `<p class="sub" style="margin:4px 2px 10px">Bu kategoride işletmen yok.</p>`;
+  if (newH) h += `<div class="secHead"><span>🧭 Yeni sektörler</span><span class="sub">${nOpen} sektöre girebilirsin · ${nLocked} kilitli</span></div><div class="secGrid">${newH}</div>`;
   return h;
 }
 

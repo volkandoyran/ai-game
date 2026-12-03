@@ -73,7 +73,7 @@ function stockSpark(h) { // borsa kartı; v24 KPI spark() ile aynı adı taşıd
   const span = hi - lo || 1, n = h.length - 1;
   const pts = h.map((v, i) => (i / n * 100).toFixed(1) + ',' + (32 - (v - lo) / span * 30).toFixed(1)).join(' ');
   const up = h[h.length - 1] >= h[0];
-  return `<svg class="spark" viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="${up ? '#66bb6a' : '#ef5350'}" stroke-width="1.6" vector-effect="non-scaling-stroke" points="${pts}"/></svg>`;
+  return `<svg class="spark" viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="${up ? '#35c58a' : '#f06b72'}" stroke-width="1.6" vector-effect="non-scaling-stroke" points="${pts}"/></svg>`;
 }
 const nextStep = (arr, v) => arr[(arr.indexOf(v) + 1) % arr.length];
 function renderIPO() {

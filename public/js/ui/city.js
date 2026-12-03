@@ -76,7 +76,7 @@ function drawCity(dt) {
       cx.fillStyle = 'rgba(255,213,79,' + (1 - age / 1.4) + ')';
       for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + age * 3, r = 10 + age * 30; cx.fillRect(L.x + L.w / 2 + Math.cos(a) * r - 1.5, y + bh / 2 + Math.sin(a) * r - 1.5, 3, 3); }
     }
-    if (b.last.stockout && Math.sin(cityTime * 8) > 0) { cx.fillStyle = '#ef5350'; cx.font = '800 16px system-ui'; cx.textAlign = 'center'; cx.fillText('!', L.x + L.w / 2, y + 16); cx.textAlign = 'left'; }
+    if (b.last.stockout && Math.sin(cityTime * 8) > 0) { cx.fillStyle = '#f06b72'; cx.font = '800 16px system-ui'; cx.textAlign = 'center'; cx.fillText('!', L.x + L.w / 2, y + 16); cx.textAlign = 'left'; }
     // Pazar Lideri binası: çatıda yanıp sönen ikaz ışığı
     if (st.regions.leaders[b.reg] && grow >= 1) {
       const on = Math.sin(cityTime * 5 + b.id) > 0;
@@ -85,7 +85,7 @@ function drawCity(dt) {
       if (on && night > 0.3) { cx.fillStyle = 'rgba(239,68,68,.18)'; cx.beginPath(); cx.arc(L.x + L.w / 2, y - 8, 7, 0, Math.PI * 2); cx.fill(); }
     }
     const auto = b.autoStock && b.autoPrice && b.autoStaff;
-    if (auto) { cx.fillStyle = '#66bb6a'; cx.beginPath(); cx.arc(L.x + L.w - 5, y + 5, 3, 0, Math.PI * 2); cx.fill(); }
+    if (auto) { cx.fillStyle = '#35c58a'; cx.beginPath(); cx.arc(L.x + L.w - 5, y + 5, 3, 0, Math.PI * 2); cx.fill(); }
     L.top = y;
     const rate = speed * Math.min(3, (b.last.sold / Math.max(1e-9, s.D)) * 1.2);
     if (Math.random() < rate * dt && walkers.length < 80) {

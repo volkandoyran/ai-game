@@ -64,7 +64,7 @@ function showRankUp(ri) {
   showRankUp.t2 = setTimeout(() => { box.innerHTML = ''; }, 2450);
 }
 function confetti() {
-  const colors = ['#ffd54f', '#66bb6a', '#4fc3f7', '#f06292', '#ff8a65'];
+  const colors = ['#ffd54f', '#35c58a', '#4fc3f7', '#f06292', '#ff8a65'];
   for (let i = 0; i < 36; i++) {
     const c = document.createElement('i');
     c.className = 'confetti';

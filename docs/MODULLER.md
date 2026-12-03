@@ -31,15 +31,15 @@ Oyun derleme adımı olmadan çalışır: `public/index.html`, aşağıdaki dosy
 | 23 | `public/js/ui/app-save.js` | 8.7 KB | Arayüz durumu, prestij kaydı, bildirimler, kayıt/yükleme ve startGame. |
 | 24 | `public/js/ui/offline-hud.js` | 12.8 KB | Çevrimdışı brifing, yeni oyun, doAction, akan sayılar, sekme kilitleri, özet/rehber kartları. |
 | 25 | `public/js/ui/top-cards.js` | 11.0 KB | Üst panel, şirket kartı, uyarılar, karar kartı ve pazarlık pencereleri. |
-| 26 | `public/js/ui/sectors.js` | 28.8 KB | Sektör listesi, sektör sayfası ve şube kartları. |
+| 26 | `public/js/ui/sectors.js` | 33.6 KB | Sektör listesi, sektör sayfası ve şube kartları. |
 | 27 | `public/js/ui/holding.js` | 14.8 KB | Holding sekmesi: uzmanlaşma, rütbe, pazarlar, kurul hedefleri, kriz, rakipler, başarımlar. |
 | 28 | `public/js/ui/wealth-board.js` | 18.7 KB | Servet tablosu, kişisel gayrimenkul ve Yönetim Kurulu paneli. |
 | 29 | `public/js/ui/finance-tenders.js` | 20.7 KB | Finans alt sekmeleri, İhale Masası, pazarlık ve batık şirket kartları. |
 | 30 | `public/js/ui/bank.js` | 16.4 KB | Banka: kredi, vergi, rakip satın alma. |
 | 31 | `public/js/ui/news-prestige.js` | 18.7 KB | Haber ve Kriz Merkezi ekranı ve prestij akışı. |
-| 32 | `public/js/ui/charts.js` | 26.7 KB | v18 Holding Terminali ve SVG grafik yardımcıları. |
+| 32 | `public/js/ui/charts.js` | 30.8 KB | v18 Holding Terminali ve SVG grafik yardımcıları. |
 | 33 | `public/js/ui/city.js` | 7.2 KB | Şehir görünümü (canvas). |
-| 34 | `public/js/ui/input.js` | 14.3 KB | Girdi: tıklama, klavye ve form olayları. |
+| 34 | `public/js/ui/input.js` | 15.1 KB | Girdi: tıklama, klavye ve form olayları. |
 | 35 | `public/js/ui/loop.js` | 5.3 KB | Haber bandı, oyun döngüsü ve başlangıç. |
 | 36 | `public/js/ui/debug.js` | 3.2 KB | Test ve hata ayıklama arayüzü (window.G). |
 
@@ -147,7 +147,7 @@ Oyun derleme adımı olmadan çalışır: `public/index.html`, aşağıdaki dosy
 
 ### `public/js/ui/sectors.js`
 
-`branchCard`, `popStars`, `stratCompare`, `stratCard`, `sectorSummary`, `synChips`, `shareChip`, `bulkRow`, `supplyLine`, `renderSectors`, `renderSectorDetail`, `mechRow`, `leverCard`, `modeCard`, `brFilter`, `brView`, `stockDaysSel`, `stockBar`, `branchRow`
+`branchCard`, `popStars`, `stratCompare`, `stratCard`, `sectorSummary`, `synChips`, `shareChip`, `bulkRow`, `supplyLine`, `SEC_CATS`, `SEC_CAT`, `secCat`, `secTrend`, `secHealth`, `secPortfolioCard`, `renderSectors`, `renderSectorDetail`, `mechRow`, `leverCard`, `modeCard`, `brFilter`, `brView`, `stockDaysSel`, `stockBar`, `branchRow`
 
 ### `public/js/ui/holding.js`
 
@@ -171,7 +171,7 @@ Oyun derleme adımı olmadan çalışır: `public/index.html`, aşağıdaki dosy
 
 ### `public/js/ui/charts.js`
 
-`CH_IN`, `CH_OUT`, `avgOf`, `kpiTile`, `spark`, `growthPct`, `renderTerminal`, `recentNews`, `CW`, `CHh`, `isDesk`, `wideChart`, `yScale`, `yAxis`, `legend`, `svgWrap`, `noData`, `chartIncExp`, `lineChart`, `chartValue`, `chartCashDebt`, `hBars`, `chartSectorRev`, `chartBranches`, `renderSupply`, `renderEcon`, `FC_DAYS`, `FC_BASE`, `cashForecast`, `chartForecast`, `forecastNote`, `EXP_COLORS`, `expenseParts`, `chartExpense`, `renderCharts`, `drawChart`
+`CH_IN`, `CH_OUT`, `avgOf`, `kpiTile`, `spark`, `growthPct`, `renderTerminal`, `PRIO_SHOW`, `priorityItems`, `prioOpen`, `renderPriority`, `recentNews`, `CW`, `CHh`, `isDesk`, `wideChart`, `yScale`, `yAxis`, `legend`, `svgWrap`, `noData`, `chartIncExp`, `lineChart`, `chartValue`, `chartCashDebt`, `hBars`, `chartSectorRev`, `chartBranches`, `renderSupply`, `renderEcon`, `FC_DAYS`, `FC_BASE`, `cashForecast`, `chartForecast`, `forecastNote`, `EXP_COLORS`, `expenseParts`, `chartExpense`, `renderCharts`, `drawChart`
 
 ### `public/js/ui/city.js`
 
@@ -179,7 +179,7 @@ Oyun derleme adımı olmadan çalışır: `public/index.html`, aşağıdaki dosy
 
 ### `public/js/ui/input.js`
 
-`CONFIRM_A`, `panelClick`, `showTip`, `renderTitle`
+`CONFIRM_A`, `focusBranch`, `panelClick`, `showTip`, `renderTitle`
 
 ### `public/js/ui/loop.js`
 
